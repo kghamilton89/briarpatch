@@ -104,10 +104,13 @@ licences and `zmij` uses MIT.
 The [acceptance test](tests/check.rs) copies the [sample](examples/php)
 into a temporary project and checks all three outcomes in both formats.
 [Rust checks](.github/workflows/ci.yml) run those tests on Linux.
-The [release binary workflow](.github/workflows/binaries.yml) also runs
-the sample and both integration suites against native release builds on
-Linux, macOS and Windows. Each job logs the Rust host target. These checks
-cover the runner's own architecture and do not publish artifacts.
+The [release binary workflow](.github/workflows/binaries.yml) runs both
+integration suites against native release builds on Linux, macOS and Windows.
+Each job logs the Rust host target. The [packaging script](scripts/package.py)
+collects licence notices from the locked crates and the Rust toolchain.
+It checks the archive digest, extracts the files, compares them with the
+originals and runs the sample with the extracted binary. Successful jobs
+keep [review downloads](CONTRIBUTING.md#verify-a-review-download) for seven days.
 
 ## Parser evaluation
 

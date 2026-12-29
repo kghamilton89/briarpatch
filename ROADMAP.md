@@ -38,8 +38,10 @@ Eight incomplete scans returned explicit errors. The timings cover fresh
 processes with the operating system's file cache intact.
 
 **M14 is underway.** The [release binary workflow](.github/workflows/binaries.yml)
-builds and tests Briarpatch on Linux, macOS and Windows. Next, package
-the binaries with licence notices and verify the archives before release.
+builds, packages and tests Briarpatch on Linux, macOS and Windows.
+[Review downloads](CONTRIBUTING.md#verify-a-review-download) include licence
+notices and SHA-256 checksums. Next, verify release provenance and rehearse
+the release process before publishing binaries.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
