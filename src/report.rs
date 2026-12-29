@@ -6,7 +6,11 @@ use crate::{
     duplication::{self, Token},
     engine::{Evidence, Finding, Location},
     project::{Entry, Outcome},
-    symbols::{self, Symbol},
+    symbols::{
+        self, Site, Symbol,
+        callables::{Function, Reference},
+        methods::Call,
+    },
 };
 use serde::Serialize;
 use std::{
@@ -38,9 +42,13 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     symbols: Option<Vec<Symbol>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    static_calls: Vec<symbols::methods::CallSite>,
+    static_calls: Vec<Site<Call>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    instance_calls: Vec<symbols::methods::CallSite>,
+    instance_calls: Vec<Site<Call>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    functions: Vec<Site<Function>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    callable_references: Vec<Site<Reference>>,
     #[serde(flatten)]
     composer: composer::Evidence,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,27 +110,31 @@ impl Report {
         };
         let mut symbols = Vec::new();
         let mut calls = Vec::new();
+        let mut functions = Vec::new();
+        let mut references = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
-                calls.extend(file.calls.drain(..).map(|call| symbols::methods::CallSite {
-                    path: relative_path(&entry.path),
-                    call,
-                }));
+                let path = relative_path(&entry.path);
+                calls.extend(sites(&path, &mut file.calls));
+                functions.extend(sites(&path, &mut file.functions));
+                references.extend(sites(&path, &mut file.references));
                 symbols.extend(file.types.drain(..).map(|declaration| Symbol {
-                    path: relative_path(&entry.path),
+                    path: path.clone(),
                     declaration,
                 }));
             }
         }
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
-            symbols::resolve(&mut symbols, &mut calls);
+            symbols::resolve(&mut symbols, &mut calls, &functions, &mut references);
             report.composer = composer;
         }
         report.symbols = Some(symbols);
+        report.functions = functions;
+        report.callable_references = references;
         (report.static_calls, report.instance_calls) = calls
             .into_iter()
-            .partition(|site| site.call.operator.is_scoped());
+            .partition(|site| site.item.operator.is_scoped());
         report
     }
 
@@ -185,6 +197,8 @@ impl Report {
             symbols: None,
             static_calls: Vec::new(),
             instance_calls: Vec::new(),
+            functions: Vec::new(),
+            callable_references: Vec::new(),
             composer: composer::Evidence::default(),
             baseline: None,
             exceptions: Vec::new(),
@@ -450,6 +464,13 @@ pub fn list_files(entries: &[Entry]) {
             _ => {}
         }
     }
+}
+
+fn sites<'a, T>(path: &'a str, items: &'a mut Vec<T>) -> impl Iterator<Item = Site<T>> + 'a {
+    items.drain(..).map(move |item| Site {
+        path: path.to_owned(),
+        item,
+    })
 }
 
 fn relative_path(path: &Path) -> String {

@@ -1,5 +1,6 @@
 //! Project-local type names. A unique declaration in the scan says nothing
 //! about whether PHP will load its file or execute its declaration.
+pub mod callables;
 pub mod methods;
 
 use serde::Serialize;
@@ -65,11 +66,23 @@ pub struct Symbol {
     pub declaration: Declaration,
 }
 
+#[derive(Serialize)]
+pub struct Site<T> {
+    pub path: String,
+    #[serde(flatten)]
+    pub item: T,
+}
+
 type TypeIndex = HashMap<String, Vec<(usize, Kind)>>;
 
 // Index every declaration before looking up edges, including declarations
 // that occur later or inside conditional code. Never pick the first duplicate.
-pub fn resolve(symbols: &mut [Symbol], calls: &mut [methods::CallSite]) {
+pub fn resolve(
+    symbols: &mut [Symbol],
+    calls: &mut [Site<methods::Call>],
+    functions: &[Site<callables::Function>],
+    references: &mut [Site<callables::Reference>],
+) {
     let mut index = TypeIndex::new();
     for (position, symbol) in symbols.iter().enumerate() {
         let declaration = &symbol.declaration;
@@ -105,6 +118,7 @@ pub fn resolve(symbols: &mut [Symbol], calls: &mut [methods::CallSite]) {
         }
     }
     for site in calls {
-        site.call.lookup = site.call.resolve(symbols, &index);
+        site.item.lookup = site.item.resolve(symbols, &index);
     }
+    callables::resolve(references, functions, symbols, &index);
 }
