@@ -67,11 +67,12 @@ def plan(tree, classes):
     return changes
 
 
-def insert(changes, caller, helper, via_trait=False):
+def insert(changes, caller, helper, *, via_trait=False, params=""):
     for path, original, offsets in changes:
         data = original
         for offset, name in offsets:
-            entry = r"use \PROBETrait;" if via_trait else f"public function PROBEEntry() {{ {caller} }}"
+            entry = (r"use \PROBETrait;" if via_trait else
+                     f"public function PROBEEntry({params}) {{ {caller} }}")
             code = (
                 f"\n{entry}\n"
                 f"private function PROBE($depth = 0) {{ {helper} }}\n"
@@ -114,6 +115,15 @@ def calibrate(binary, source, files, expected):
 
         for label, (caller, helper) in CASES.items():
             insert(changes, caller, helper)
+            report(label, files)
+
+        # The second version replaces the parameter with a private method
+        # pair in two steps, with no literal method name or complete array.
+        for label, assignment in [
+            ("closure", ""),
+            ("rebound", "$next = [$this]; $next[] = 'briar' . 'SUFFIX';"),
+        ]:
+            insert(changes, assignment + " return $next();", "", params=r"\Closure $next")
             report(label, files)
 
         # Move the only public caller to a different file. Pair each trait
