@@ -66,7 +66,8 @@ replace the checksum, so verify the source of the build before running it.
 
 Run **Release binaries** manually with **draft** off to rehearse. The
 `release-candidate` download contains three native archives, the
-[Composer ZIP](docs/composer.md) and `SHA256SUMS`.
+[Composer ZIP](docs/composer.md), the [Homebrew formula](docs/homebrew.md)
+and `SHA256SUMS`.
 Unzip it in an empty directory and run `sha256sum -c SHA256SUMS` on Linux
 or `shasum -a 256 -c SHA256SUMS` on macOS. This creates no signatures,
 tags or releases.
@@ -82,8 +83,10 @@ gh workflow run binaries.yml --repo kghamilton89/briarpatch --ref "$TAG" -f draf
 ```
 
 The workflow checks that the tag still points to a commit on `main`,
-signs the four archives and checksum list, then verifies each file before
-creating a draft. It marks versions with a prerelease suffix as prereleases.
+waits for the Windows Composer and both Homebrew installs to pass,
+then signs the four archives, formula and checksum list. It verifies
+each file before creating a draft. Versions with a prerelease suffix
+are marked as prereleases.
 Review the draft assets against the exact tagged commit using the
 [verification guide](docs/verify.md). Confirm the tag still matches, edit
 the release notes and publish manually. A failed upload can leave a partial

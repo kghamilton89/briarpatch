@@ -1,0 +1,39 @@
+class Briarpatch < Formula
+  desc "Check PHP code health locally and in CI"
+  homepage "https://github.com/kghamilton89/briarpatch"
+  version "$version"
+  license "MIT"
+
+  on_macos do
+    url "https://github.com/kghamilton89/briarpatch/releases/download/v$version/$macos_archive"
+    sha256 "$macos_digest"
+    depends_on arch: :arm64
+  end
+
+  on_linux do
+    url "https://github.com/kghamilton89/briarpatch/releases/download/v$version/$linux_archive"
+    sha256 "$linux_digest"
+    depends_on arch: :x86_64
+  end
+
+  def install
+    bin.install "briarpatch"
+    doc.install "LICENSE", "THIRD-PARTY-NOTICES.txt", "COPYRIGHT-library.html",
+                "rust-MIT.txt", "rust-Apache-2.0.txt"
+  end
+
+  test do
+    assert_equal "briarpatch #{version}", shell_output("#{bin}/briarpatch --version").strip
+
+    (testpath/"briarpatch.toml").write("max_cognitive_complexity = 1")
+    (testpath/"example.php").write("<?php function example() { return true; }")
+    command = "#{bin}/briarpatch check . --format json"
+    assert_equal "passed", JSON.parse(shell_output(command)).fetch("status")
+
+    (testpath/"branch.php").write("<?php function branch($$a, $$b) { if ($$a) {} if ($$b) {} }")
+    assert_equal "violations", JSON.parse(shell_output(command, 1)).fetch("status")
+
+    (testpath/"broken.php").write("<?php function (")
+    assert_equal "incomplete", JSON.parse(shell_output(command, 2)).fetch("status")
+  end
+end

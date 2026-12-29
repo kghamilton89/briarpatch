@@ -1,0 +1,47 @@
+# Install Briarpatch with Homebrew
+
+The release workflow prepares a Homebrew formula for Apple silicon Macs
+and Linux x64. There is no public tap yet. The formula installs the native
+binary and its licence notices. Running the checks needs neither PHP nor Rust.
+
+## Try a signed release
+
+After publication, download `briarpatch.rb` from the chosen release.
+[Verify the formula](verify.md) against the tag and commit before letting
+Homebrew read it. A formula is executable Ruby. Review the file and
+check that its download URLs point to that same release.
+
+From the directory containing the verified file, create a local
+[Homebrew tap](https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap).
+Use a recent Homebrew version that supports `brew trust`.
+
+```sh
+brew tap-new --no-git briarpatch/local
+cp briarpatch.rb "$(brew --repository briarpatch/local)/Formula/"
+brew trust --formula briarpatch/local/briarpatch
+brew install briarpatch/local/briarpatch
+brew test briarpatch/local/briarpatch
+```
+
+Homebrew checks the archive against the SHA-256 digest in the verified
+formula. Create [`briarpatch.toml`](../README.md#function-health) in your PHP
+project, then run `briarpatch check .`.
+
+The local tap stays on the version you downloaded. To upgrade, verify
+the newer formula, replace the local copy and run
+`brew upgrade briarpatch/local/briarpatch`. To remove the installation,
+run the following if you created the tap just for this project.
+
+```sh
+brew uninstall briarpatch/local/briarpatch
+brew untrust --formula briarpatch/local/briarpatch
+brew untap briarpatch/local
+```
+
+## Before publication
+
+Use the [release rehearsal](../CONTRIBUTING.md#prepare-a-release).
+It installs the formula on fresh runners using the exact candidate
+archives in Homebrew's cache. The rehearsal checks the selected binary
+version and the exit codes for a passing check, a violation and an
+incomplete scan. It cannot test the public download until publication.

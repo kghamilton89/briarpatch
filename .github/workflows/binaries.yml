@@ -82,6 +82,8 @@ jobs:
           python3 -B scripts/assemble.py
           cd dist
           sha256sum --check --strict SHA256SUMS
+      - name: Check the Homebrew formula syntax
+        run: ruby -c dist/briarpatch.rb
       - name: Install and test the Composer package offline
         run: python3 tests/composer.py
       - name: Require a release commit from main
@@ -129,9 +131,50 @@ jobs:
           php --ri zip
           python tests/composer.py
 
+  homebrew:
+    name: Verify the Homebrew install (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    needs: assemble
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.candidate }}
+          merge-multiple: true
+          path: dist
+      - name: Install the candidate from a temporary tap and test check outcomes
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_ANALYTICS: 1
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+            target=x86_64-unknown-linux-gnu
+          else
+            target=aarch64-apple-darwin
+          fi
+          tap=briarpatch/rehearsal
+          formula=$tap/briarpatch
+          brew tap-new --no-git "$tap"
+          cp dist/briarpatch.rb "$(brew --repository "$tap")/Formula/"
+          brew trust --formula "$formula"
+
+          # Seed the download cache so the exact formula runs before the tag is public.
+          cache=$(brew --cache --build-from-source "$formula")
+          mkdir -p "$(dirname "$cache")"
+          cp dist/*-"$target".tar.gz "$cache"
+          brew install "$formula"
+          brew test "$formula"
+
   attest:
     name: Sign release provenance
-    needs: [assemble, composer-windows]
+    needs: [assemble, composer-windows, homebrew]
     if: >-
       github.repository == 'kghamilton89/briarpatch' &&
       github.event_name == 'workflow_dispatch' && inputs.draft &&

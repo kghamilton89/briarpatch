@@ -126,6 +126,12 @@ binaries. The [launcher](packaging/composer/bin/briarpatch) selects a local
 binary and passes arguments directly to it, preserving the working directory,
 standard streams and check outcomes. There is no install hook or runtime download.
 
+Release assembly also fills the [Homebrew formula](packaging/homebrew/briarpatch.rb.in)
+with the native archive names and SHA-256 digests. Including it in the
+signed release set binds the installer to the same commit as the binaries.
+Rehearsals prime the Homebrew download cache on macOS and Linux so the
+same formula can run before the release URLs are public.
+
 ## Parser evaluation
 
 Repeat the [M1 comparison](research/parsers/README.md) when reconsidering
