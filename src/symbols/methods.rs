@@ -1,4 +1,4 @@
-//! Declaration lookup for :: calls. A candidate does not prove that the
+//! Declaration lookup for scoped and instance calls. A candidate does not prove that the
 //! caller can invoke it, that a call succeeds or that the file is loaded.
 mod traits;
 pub use traits::{Adaptation, Rule};
@@ -32,7 +32,25 @@ pub struct CallSite {
 }
 
 #[derive(Serialize)]
+pub enum Operator {
+    Scoped,
+    DynamicScoped,
+    #[serde(rename = "->")]
+    Instance,
+    #[serde(rename = "?->")]
+    Nullsafe,
+}
+
+impl Operator {
+    pub fn is_scoped(&self) -> bool {
+        matches!(self, Self::Scoped | Self::DynamicScoped)
+    }
+}
+
+#[derive(Serialize)]
 pub struct Call {
+    #[serde(skip_serializing_if = "Operator::is_scoped")]
+    pub operator: Operator,
     pub receiver: Receiver,
     pub name: Option<String>,
     pub line: u32,
@@ -46,6 +64,7 @@ pub struct Call {
 pub enum Receiver {
     Named { name: String },
     Current { scope: Option<String> },
+    This { scope: Option<String> },
     Parent { scope: Option<String> },
     LateStatic,
     Dynamic,
@@ -83,10 +102,12 @@ impl Call {
         };
         let scope = match &self.receiver {
             Receiver::Named { name } => name,
-            Receiver::Current { scope: Some(scope) } | Receiver::Parent { scope: Some(scope) } => {
+            Receiver::Current { scope } | Receiver::This { scope } | Receiver::Parent { scope } => {
+                let Some(scope) = scope else {
+                    return Lookup::UnknownScope;
+                };
                 scope
             }
-            Receiver::Current { .. } | Receiver::Parent { .. } => return Lookup::UnknownScope,
             Receiver::LateStatic | Receiver::Dynamic => return Lookup::Dynamic,
         };
         let Some(matches) = index.get(&scope.to_ascii_lowercase()) else {

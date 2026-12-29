@@ -1,5 +1,7 @@
 use super::{Diagnostic, Parsed, qualified};
-use crate::symbols::methods::{Adaptation, Call, Lookup, Method, Receiver, Rule, Visibility};
+use crate::symbols::methods::{
+    Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
+};
 use crate::symbols::{Declaration, Kind, Link, Relation, Resolution};
 use php_ast::{
     ClassDecl, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr, ExprKind, Ident,
@@ -18,7 +20,7 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
         names: NameResolver::new(),
         types: Vec::new(),
         calls: Vec::new(),
-        owner: None,
+        scope: Scope::default(),
         depth: 0,
     };
     if let ControlFlow::Break(error) = collector.visit_program(program) {
@@ -33,12 +35,18 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
     })
 }
 
+#[derive(Clone, Copy, Default)]
+struct Scope {
+    owner: Option<usize>,
+    has_this: bool,
+}
+
 struct Collector<'a> {
     map: &'a SourceMap,
     names: NameResolver,
     types: Vec<Declaration>,
     calls: Vec<Call>,
-    owner: Option<usize>,
+    scope: Scope,
     depth: usize,
 }
 
@@ -54,7 +62,10 @@ impl Collector<'_> {
     fn declare(&mut self, kind: Kind, id: Option<Ident<'_>>, span: Span) {
         let offset = id.map_or(span.start, |id| id.span.start);
         let (line, column) = self.map.offset_to_line_col(offset).to_one_based();
-        self.owner = Some(self.types.len());
+        self.scope = Scope {
+            owner: Some(self.types.len()),
+            has_this: false,
+        };
         self.types.push(Declaration {
             kind,
             name: id
@@ -113,7 +124,9 @@ impl Collector<'_> {
     }
 
     fn link(&mut self, kind: Link, name: &Name<'_, '_>) {
-        let Some(owner) = self.owner else { return };
+        let Some(owner) = self.scope.owner else {
+            return;
+        };
         let (line, column) = self
             .map
             .offset_to_line_col(name.span().start)
@@ -129,7 +142,10 @@ impl Collector<'_> {
     }
 
     fn method(&mut self, method: &MethodDecl<'_, '_>) {
-        let Some(owner) = self.owner else { return };
+        self.scope.has_this = !method.modifiers.is_static;
+        let Some(owner) = self.scope.owner else {
+            return;
+        };
         let Some(name) = method.name.as_str() else {
             return;
         };
@@ -152,11 +168,33 @@ impl Collector<'_> {
         });
     }
 
+    fn instance_receiver(&self, mut object: &Expr<'_, '_>) -> Receiver {
+        while let ExprKind::Parenthesized(inner) = &object.kind {
+            object = inner;
+        }
+        match &object.kind {
+            ExprKind::Variable(var) if var.as_str() == "this" => {
+                let scope = self
+                    .scope
+                    .owner
+                    .filter(|_| self.scope.has_this)
+                    .and_then(|i| self.types[i].name.clone());
+                Receiver::This { scope }
+            }
+            ExprKind::New(new) => match self.receiver(new.class) {
+                // A new parent object is not a parent:: call on the child.
+                Receiver::Parent { .. } => Receiver::Dynamic,
+                receiver => receiver,
+            },
+            _ => Receiver::Dynamic,
+        }
+    }
+
     fn receiver(&self, class: &Expr<'_, '_>) -> Receiver {
         let ExprKind::Name(name) = &class.kind else {
             return Receiver::Dynamic;
         };
-        let scope = || self.owner.and_then(|i| self.types[i].name.clone());
+        let scope = || self.scope.owner.and_then(|i| self.types[i].name.clone());
         match self.names.resolve_name(name, NameContext::Class) {
             ResolvedName::Fqn(name) => Receiver::Named { name },
             ResolvedName::Special(SpecialClass::Self_) => Receiver::Current { scope: scope() },
@@ -166,17 +204,20 @@ impl Collector<'_> {
         }
     }
 
-    fn call(&mut self, class: &Expr<'_, '_>, method: &Expr<'_, '_>, dynamic: bool) {
+    fn call(&mut self, receiver: Receiver, method: &Expr<'_, '_>, operator: Operator) {
         let (line, column) = self
             .map
             .offset_to_line_col(method.span.start)
             .to_one_based();
         let name = match &method.kind {
-            ExprKind::Identifier(id) if !dynamic => Some(id.as_str().to_owned()),
+            ExprKind::Identifier(id) if !matches!(operator, Operator::DynamicScoped) => {
+                Some(id.as_str().to_owned())
+            }
             _ => None,
         };
         self.calls.push(Call {
-            receiver: self.receiver(class),
+            operator,
+            receiver,
             name,
             line,
             column,
@@ -200,9 +241,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
 
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
         self.names.observe_stmt(stmt);
-        let outer = self.owner;
+        let outer = self.scope;
         match &stmt.kind {
-            StmtKind::Function(_) => self.owner = None,
+            StmtKind::Function(_) => self.scope = Scope::default(),
             StmtKind::Class(class) => self.class(class, stmt.span),
             StmtKind::Interface(interface) => {
                 self.declare(Kind::Interface, Some(interface.name), stmt.span);
@@ -220,42 +261,66 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             _ => {}
         }
         visitor::walk_stmt(self, stmt)?;
-        self.owner = outer;
+        self.scope = outer;
         ControlFlow::Continue(())
     }
 
     fn visit_expr(&mut self, expr: &Expr<'arena, 'src>) -> Walk {
         super::check_depth(self.depth, self.map, expr.span)?;
         self.depth += 1;
-        let outer = self.owner;
+        let outer = self.scope;
         match &expr.kind {
             ExprKind::AnonymousClass(class) => self.class(class, expr.span),
-            ExprKind::StaticMethodCall(call) => self.call(call.class, call.method, false),
-            ExprKind::StaticMethodCallDynamic(call) => self.call(call.class, call.method, true),
+            ExprKind::Closure(closure) if closure.is_static => self.scope.has_this = false,
+            ExprKind::ArrowFunction(arrow) if arrow.is_static => self.scope.has_this = false,
+            ExprKind::StaticMethodCall(call) => {
+                self.call(self.receiver(call.class), call.method, Operator::Scoped)
+            }
+            ExprKind::StaticMethodCallDynamic(call) => self.call(
+                self.receiver(call.class),
+                call.method,
+                Operator::DynamicScoped,
+            ),
+            ExprKind::MethodCall(call) => self.call(
+                self.instance_receiver(call.object),
+                call.method,
+                Operator::Instance,
+            ),
+            ExprKind::NullsafeMethodCall(call) => self.call(
+                self.instance_receiver(call.object),
+                call.method,
+                Operator::Nullsafe,
+            ),
             _ => {}
         }
         visitor::walk_expr(self, expr)?;
-        self.owner = outer;
+        self.scope = outer;
         self.depth -= 1;
         ControlFlow::Continue(())
     }
 
     fn visit_class_member(&mut self, member: &ClassMember<'arena, 'src>) -> Walk {
+        let outer = self.scope;
         if let ClassMemberKind::Method(method) = &member.kind {
             self.method(method);
         }
-        visitor::walk_class_member(self, member)
+        visitor::walk_class_member(self, member)?;
+        self.scope = outer;
+        ControlFlow::Continue(())
     }
 
     fn visit_enum_member(&mut self, member: &EnumMember<'arena, 'src>) -> Walk {
+        let outer = self.scope;
         if let EnumMemberKind::Method(method) = &member.kind {
             self.method(method);
         }
-        visitor::walk_enum_member(self, member)
+        visitor::walk_enum_member(self, member)?;
+        self.scope = outer;
+        ControlFlow::Continue(())
     }
 
     fn visit_trait_use(&mut self, usage: &TraitUseDecl<'arena, 'src>) -> Walk {
-        if let Some(owner) = self.owner {
+        if let Some(owner) = self.scope.owner {
             for adaptation in usage.adaptations.iter() {
                 let (line, column) = self
                     .map
