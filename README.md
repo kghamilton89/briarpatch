@@ -1,13 +1,24 @@
 # Briarpatch
 
-A lightweight code health CLI for PHP, written in Rust.
+Lightweight PHP code health checks for CI and local development.
 
-Briarpatch aims to help PHP developers find code that is hard to follow, duplicated
-or unused. The goal is one command that explains each finding and can flag new
-problems in pull requests while teams work through existing ones.
+Briarpatch aims to catch overly complex, duplicated and unused PHP code in pull
+requests. Developers should be able to reproduce every finding locally with
+the same analysis engine, project configuration and baseline that CI uses.
 
-**Status** — Early development. The CLI supports `--help` and `--version`.
-PHP analysis is still to come.
+**Status** — Early development. This repository's CI builds and checks the Rust
+project. The CLI supports `--help` and `--version`. PHP analysis and enforcement
+in downstream projects are still in development.
+
+## First milestone
+
+Run a cognitive complexity check on a sample PHP project in GitHub Actions
+and reproduce the result locally from the command line.
+
+- A change within the configured limit passes.
+- A new violation fails the check and identifies the file, line, function or
+  method, score and limit. The report explains which statements added points.
+- A failed analysis returns a distinct error so CI cannot mistake it for a clean scan.
 
 ## Build locally
 
@@ -28,18 +39,12 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-## First milestone
-
-Given a PHP file, identify each function and method, report its location and
-explain how its complexity score was calculated. Start with small examples
-where a reader can verify every point by hand.
-
 ## Contributing
 
 Have a PHP example that is difficult to follow? Share a small, anonymised snippet
 in an [issue](https://github.com/kghamilton89/briarpatch/issues). Examples where
 a tool gives misleading advice are particularly useful. See the
-[contributor guide](CONTRIBUTING.md) to work on the CLI.
+[contributor guide](CONTRIBUTING.md) to get started.
 
 ## Licence
 
