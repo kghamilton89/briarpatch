@@ -184,8 +184,8 @@ Both new controls build the helper name at the call site. One uses
 an uppercase prefix and the other interpolates the beginning of the name.
 All 3,494 remained uncertain. Across the nine connected scenarios,
 **0 of 15,723** helpers appeared on the review list. Repeated changes
-in the same classes test specific behaviours. An independent sample is
-needed to assess how well this transfers to other code.
+in the same classes test specific behaviours. The [historical review](private-history.md)
+tests the same rules against independently labelled upstream changes.
 
 ## Reproduce
 
