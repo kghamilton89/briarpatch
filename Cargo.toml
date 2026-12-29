@@ -1,0 +1,7 @@
+[package]
+name = "briarpatch"
+version = "0.1.0-dev"
+edition = "2024"
+description = "A code health CLI for PHP"
+repository = "https://github.com/kghamilton89/briarpatch"
+publish = false
