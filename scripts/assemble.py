@@ -1,9 +1,12 @@
 """Check the three native jobs and prepare a single set of release assets."""
 
+import json
 import os
 from pathlib import Path
 import shutil
+from tempfile import TemporaryDirectory
 import tomllib
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from package import checksum
 
@@ -12,6 +15,38 @@ TARGETS = {
     "macos-latest": "aarch64-apple-darwin.tar.gz",
     "windows-latest": "x86_64-pc-windows-msvc.zip",
 }
+
+
+def composer_package(destination, version):
+    """Keep the native executable and its notices together for each platform."""
+    manifest = {
+        "name": "briarpatch/briarpatch",
+        "description": "PHP code health checks for CI and local development",
+        "license": "MIT",
+        "version": version,
+        "require": {"php": ">=8.0"},
+        "bin": ["bin/briarpatch"],
+    }
+    package = destination / f"briarpatch-{version}-composer.zip"
+    with ZipFile(package, "x", ZIP_DEFLATED) as bundle:
+        bundle.writestr("composer.json", json.dumps(manifest, indent=4) + "\n")
+        bundle.write("packaging/composer/bin/briarpatch", "bin/briarpatch")
+        bundle.write("LICENSE")
+        for suffix in TARGETS.values():
+            target = suffix.removesuffix(".tar.gz").removesuffix(".zip")
+            archive = destination / f"briarpatch-{version}-{suffix}"
+            options = {} if suffix.endswith(".zip") else {"filter": "data"}
+            with TemporaryDirectory() as temp:
+                shutil.unpack_archive(archive, temp, **options)
+                root = Path(temp) / f"briarpatch-{version}-{target}"
+                executable = root / ("briarpatch.exe" if suffix.endswith(".zip") else "briarpatch")
+                if not executable.is_file() or not executable.stat().st_size:
+                    raise ValueError(f"Missing executable for {target}")
+                for source in sorted(root.iterdir()):
+                    if source.is_symlink() or not source.is_file():
+                        raise ValueError(f"Unexpected package entry {source.name}")
+                    bundle.write(source, f"platform/{target}/{source.name}")
+    return package
 
 
 def assemble(downloads, destination, version, release_ref):
@@ -38,6 +73,7 @@ def assemble(downloads, destination, version, release_ref):
         checksums.append(line)
         shutil.copyfile(archive, destination / name)
 
+    checksums.append(checksum(composer_package(destination, version)))
     (destination / "SHA256SUMS").write_bytes("".join(checksums).encode("ascii"))
 
 

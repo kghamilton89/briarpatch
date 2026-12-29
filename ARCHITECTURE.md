@@ -119,6 +119,13 @@ file and line annotations, prefixes paths for nested projects and preserves
 the CLI exit code. The original report retains UTF-8 byte columns and
 evidence. The native jobs exercise the Action against the sample project.
 
+The [release assembly](scripts/assemble.py) combines the three verified
+archives into one [Composer package](docs/composer.md). A single lockfile
+works across the supported platforms at the cost of downloading all three
+binaries. The [launcher](packaging/composer/bin/briarpatch) selects a local
+binary and passes arguments directly to it, preserving the working directory,
+standard streams and check outcomes. There is no install hook or runtime download.
+
 ## Parser evaluation
 
 Repeat the [M1 comparison](research/parsers/README.md) when reconsidering
