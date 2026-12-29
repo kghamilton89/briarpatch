@@ -7,8 +7,8 @@ opt-in duplicate detection. **M10 is in progress.**
 inspected across files alongside root Composer [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 [classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files).
 [Method lookup](docs/symbols.md#method-lookup) traces named `::` calls through
-ordinary trait imports and parent classes. Trait adaptations, instance calls
-and broader dynamic reference coverage still need work.
+parent classes and [trait adaptations](docs/symbols.md#trait-conflicts-and-aliases).
+Instance calls and broader dynamic reference coverage still need work.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

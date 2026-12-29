@@ -25,6 +25,8 @@ pub struct Declaration {
     pub methods: Vec<methods::Method>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub trait_adaptations: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub adaptations: Vec<methods::Adaptation>,
 }
 
 #[derive(Serialize)]

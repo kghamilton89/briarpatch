@@ -93,7 +93,7 @@ using `as` or `insteadof` has `trait_adaptations: true`.
 | `not_indexed` | The named starting type is outside the index. |
 | `ambiguous` | Duplicate types, duplicate methods or conflicting trait implementations. |
 | `unresolved_relation` | A required parent or trait link lacks a unique compatible target. |
-| `trait_adaptation` | Lookup reached a type with trait adaptation rules after checking its own methods. |
+| `trait_adaptation` | A trait rule could not be applied reliably, such as a qualifier with no matching import. |
 | `no_body` | An abstract declaration prevents a confident match. |
 | `private_parent` | A private method cannot be inherited by this child. |
 | `limit_reached` | The search exceeded 128 type visits, including repeated visits in cycles. |
@@ -104,6 +104,38 @@ Only `candidate` carries indices. The report does not check whether the
 caller has access, whether a static invocation is legal or whether magic
 methods handle a missing name. Instance calls (`->`, `?->`) and first-class
 callable expressions are outside this view.
+
+## Trait conflicts and aliases
+
+Consider two traits that both provide `label`. Save this as a separate
+example and run `briarpatch parse <directory> --symbols`.
+
+```php
+<?php
+trait ShortLabel { public static function label() { return 'ID'; } }
+trait LongLabel { public static function label() { return 'Identifier'; } }
+class Field {
+    use ShortLabel, LongLabel {
+        ShortLabel::label insteadof LongLabel;
+        LongLabel::label as fullLabel;
+    }
+}
+Field::label();
+Field::fullLabel();
+```
+
+The first call points to `ShortLabel::label`. The second points to the
+original `LongLabel::label` declaration. Following [PHP's trait rules](https://www.php.net/manual/en/language.oop5.traits.php),
+`insteadof` removes only the named alternatives and `as` adds a name.
+A third conflicting implementation would keep `Field::label()` ambiguous.
+
+The importing type's `adaptations` array records each rule's line, byte
+column and expanded trait names. An unqualified alias requires a single
+matching provider. A visibility change such as `label as private` affects
+the original import, while `label as private copy` affects only the alias.
+The candidate reports `visibility_override` in either case. The source
+method keeps its declared visibility. The report records `as final` but
+does not check whether an override is legal.
 
 ## Composer PSR-4 lookups
 

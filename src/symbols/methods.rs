@@ -1,5 +1,8 @@
 //! Declaration lookup for :: calls. A candidate does not prove that the
 //! caller can invoke it, that a call succeeds or that the file is loaded.
+mod traits;
+pub use traits::{Adaptation, Rule};
+
 use super::{Kind, Link, Resolution, Symbol, TypeIndex};
 use serde::Serialize;
 
@@ -13,7 +16,7 @@ pub struct Method {
     pub has_body: bool,
 }
 
-#[derive(Serialize, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Visibility {
     Public,
@@ -62,7 +65,15 @@ pub enum Lookup {
     PrivateParent,
     LimitReached,
     NotFound,
-    Candidate { target: usize, method: usize },
+    Candidate(Candidate),
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+pub struct Candidate {
+    target: usize,
+    method: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    visibility_override: Option<Visibility>,
 }
 
 impl Call {
@@ -89,13 +100,12 @@ impl Call {
         }
         let mut search = Search {
             symbols,
-            name,
             remaining: 128,
         };
         if matches!(self.receiver, Receiver::Parent { .. }) {
-            search.parent(*target)
+            search.parent(*target, name)
         } else {
-            search.find(*target)
+            search.find(*target, name)
         }
     }
 }
@@ -104,12 +114,11 @@ impl Call {
 // Never materialise a copy of every ancestor's methods for every descendant.
 struct Search<'a> {
     symbols: &'a [Symbol],
-    name: &'a str,
     remaining: usize,
 }
 
 impl Search<'_> {
-    fn find(&mut self, target: usize) -> Lookup {
+    fn find(&mut self, target: usize, name: &str) -> Lookup {
         if self.remaining == 0 {
             return Lookup::LimitReached;
         }
@@ -119,47 +128,29 @@ impl Search<'_> {
             .methods
             .iter()
             .enumerate()
-            .filter(|(_, method)| method.name.eq_ignore_ascii_case(self.name));
+            .filter(|(_, method)| method.name.eq_ignore_ascii_case(name));
         if let Some((method, declaration)) = local.next() {
             if local.next().is_some() {
                 return Lookup::Ambiguous;
             }
             return if declaration.has_body {
-                Lookup::Candidate { target, method }
+                Lookup::Candidate(Candidate {
+                    target,
+                    method,
+                    visibility_override: None,
+                })
             } else {
                 Lookup::NoBody
             };
         }
-        if ty.trait_adaptations {
-            return Lookup::TraitAdaptation;
-        }
-        let mut selected = Lookup::NotFound;
-        for link in &ty.relations {
-            if !matches!(link.kind, Link::Uses) {
-                continue;
-            }
-            let Resolution::Unique { target } = link.resolution else {
-                return Lookup::UnresolvedRelation;
-            };
-            match self.find(target) {
-                Lookup::NotFound => {}
-                found @ Lookup::Candidate { .. } => {
-                    if selected != Lookup::NotFound && selected != found {
-                        return Lookup::Ambiguous;
-                    }
-                    selected = found;
-                }
-                uncertain => return uncertain,
-            }
-        }
-        if selected == Lookup::NotFound {
-            self.parent(target)
-        } else {
-            selected
+        match self.imported(ty, name) {
+            Ok(Some(candidate)) => Lookup::Candidate(candidate),
+            Ok(None) => self.parent(target, name),
+            Err(uncertain) => uncertain,
         }
     }
 
-    fn parent(&mut self, child: usize) -> Lookup {
+    fn parent(&mut self, child: usize, name: &str) -> Lookup {
         let ty = &self.symbols[child].declaration;
         let Some(parent) = ty
             .relations
@@ -171,11 +162,12 @@ impl Search<'_> {
         let Resolution::Unique { target } = parent.resolution else {
             return Lookup::UnresolvedRelation;
         };
-        let result = self.find(target);
-        if let Lookup::Candidate { target, method } = result
-            && self.symbols[target].declaration.methods[method].visibility == Visibility::Private
-        {
-            return Lookup::PrivateParent;
+        let result = self.find(target, name);
+        if let Lookup::Candidate(candidate) = result {
+            let method = &self.symbols[candidate.target].declaration.methods[candidate.method];
+            if candidate.visibility_override.unwrap_or(method.visibility) == Visibility::Private {
+                return Lookup::PrivateParent;
+            }
         }
         result
     }
