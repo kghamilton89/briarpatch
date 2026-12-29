@@ -63,7 +63,6 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   text-align: center;
   isolation: isolate;
   padding: 60px 20px max(34svh, 115px);
-  background: url(valley.webp) center bottom / 100% 100% no-repeat;
 }
 .home main { max-width: 100%; text-shadow: 0 2px 6px #00042c; }
 .brand { display: block; width: min(460px, 51vw, 51svh); height: auto; margin: auto; }
@@ -141,7 +140,84 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
 }
 .music[aria-pressed=true] { color: var(--mint); }
 .music[aria-pressed=false] .on, .music[aria-pressed=true] .off { display: none; }
-.sky { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
+.sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+/* Keep the sprites and the scenery in the same 1672 × 941 coordinate system. */
+.valley {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  background: url(valley.webp) center bottom / 100% 100% no-repeat;
+}
+.rabbit, .brambles {
+  position: absolute;
+  width: 14.354%;
+  image-rendering: pixelated;
+}
+.rabbit {
+  left: 80.44%;
+  top: 85.02%;
+  height: 20.404%;
+  transform-origin: 50% 93.75%;
+  transform: translate(-50%, -93.75%) scale(var(--scale, 1));
+}
+.rabbit::before, .rabbit::after { content: ""; position: absolute; }
+.rabbit::before {
+  inset: 90% 30% 1%;
+  background: #070a2b99;
+  border-radius: 50%;
+  opacity: var(--shadow, 1);
+}
+.rabbit::after {
+  inset: 0;
+  background: url(rabbit.png) var(--pose, 0%) center / 1600% 100% no-repeat;
+  transform: translateY(var(--lift, 0%));
+}
+.brambles {
+  left: 85%;
+  top: 69.25%;
+  height: 14.665%;
+  background: url(brambles.png) 0 center / 300% 100% no-repeat;
+  mask-image: linear-gradient(black 80%, transparent);
+}
+.moonlight {
+  position: absolute;
+  left: 11%;
+  top: 4.5%;
+  width: 14%;
+  height: 24%;
+  background: radial-gradient(ellipse, #ffe7a865, #ffca7c20 38%, transparent 70%);
+  animation: glow 5s ease-in-out infinite alternate;
+}
+@keyframes glow { from { opacity: .14; } to { opacity: .9; } }
+.moonlight::after {
+  content: "";
+  position: absolute;
+  left: 60%;
+  top: 35%;
+  width: 8%;
+  height: 9%;
+  background: #fff3c0;
+  clip-path: polygon(40% 0,60% 0,60% 40%,100% 40%,100% 60%,60% 60%,60% 100%,40% 100%,40% 60%,0 60%,0 40%,40% 40%);
+  animation: twinkle 5s steps(5) infinite alternate;
+}
+@keyframes twinkle { 0%, 74% { transform: scale(0); } 95%, 100% { transform: scale(1); } }
+.home .breeze { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; }
+.breeze path {
+  stroke: #b7eeff;
+  stroke-width: 2;
+  stroke-dasharray: 100 650;
+  opacity: 0;
+  animation: gust 14s linear infinite;
+}
+.breeze path:nth-child(2) { animation-delay: .32s; }
+.breeze path:last-child { animation-delay: 7s; }
+@keyframes gust {
+  0% { stroke-dashoffset: 100; }
+  4%, 9% { opacity: .36; }
+  15%, 100% { stroke-dashoffset: -540; opacity: 0; }
+}
 .sky i {
   position: absolute;
   background: #ffeda6;
@@ -161,13 +237,31 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   45% { opacity: 1; transform: translate(-9px, -20px); }
   100% { transform: translate(8px, -36px); }
 }
-@media (prefers-reduced-motion: reduce) { .sky i { animation: none; } }
 @media (max-aspect-ratio: 5/4) {
-  .home { background: #02031f; padding-bottom: 32svh; }
-  .sky {
-    background: url(valley.webp) 83% bottom / max(100%, 137svh) auto no-repeat;
-    mask-image: linear-gradient(transparent 46%, black 70%);
+  .home { padding-bottom: 32svh; }
+  .valley {
+    width: max(100%, 137svh);
+    height: auto;
+    aspect-ratio: 1672 / 941;
+    left: 83%;
+    transform: translateX(-83%);
+    mask-image: linear-gradient(transparent 30%, black 60%);
   }
+  @keyframes moon { from { opacity: .73; } to { opacity: 1; } }
+  .sky::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: 10px;
+    width: 80px;
+    height: 80px;
+    background: url(valley.webp) -110px -38px / 836px auto no-repeat;
+    mask-image: radial-gradient(black 42%, transparent 70%);
+    animation: moon 5s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky::before, .sky i, .moonlight, .moonlight::after, .breeze path { animation: none; }
 }
 @media (max-width: 660px) {
   .home { padding-inline: 16px; }

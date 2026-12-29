@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <strong>Keep your PHP code easy to change.</strong><br>
-  Catch hard-to-follow logic, find duplicate code and spot functions that may be unused.
+  <strong>Catch tangled PHP before you merge.</strong><br>
+  Flag new complexity in pull requests without having to clean up years of existing code first.
 </p>
 
 <p align="center">
