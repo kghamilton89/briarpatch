@@ -20,6 +20,9 @@ and reproduce the result locally from the command line.
   method, score and limit. The report explains which statements added points.
 - A failed analysis returns a distinct error so CI cannot mistake it for a clean scan.
 
+See the [project goals](PROJECT.md), [roadmap](ROADMAP.md),
+[architecture proposal](ARCHITECTURE.md) and [risk register](docs/risks.md).
+
 ## Build locally
 
 Install [rustup](https://rustup.rs/), then run these commands from the repository root.
