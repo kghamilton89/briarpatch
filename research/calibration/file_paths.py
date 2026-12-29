@@ -97,17 +97,17 @@ def measure(binary, corpus, sample):
         if (len(labels), len(targets)) != (sites, count):
             raise ValueError(f"Unexpected registrations in {sample}: {len(labels)}, {len(targets)}")
         original = trace(binary, root, parsed)
-        # Supply only the files containing registrations, never the labelled targets.
-        dev = manifest.setdefault("autoload-dev", {})
-        dev.setdefault("files", []).extend(REGISTRIES[sample])
-        path.write_text(json.dumps(manifest), encoding="utf-8")
+        # Add only the files containing registrations. Leave the manifest untouched.
+        config = "entry_points = " + json.dumps(REGISTRIES[sample]) + "\n"
+        (root / "briarpatch.toml").write_text(config, encoding="utf-8")
         seeded = trace(binary, root, parsed)
-        if not all(seeded[p]["kind"] == "entry_point" for p in REGISTRIES[sample]):
-            raise ValueError(f"Missing control entry point in {sample}")
+        for registry in REGISTRIES[sample]:
+            if "configured" not in seeded[registry]["reasons"]:
+                raise ValueError(f"Missing configured entry point in {sample}: {registry}")
         missing = targets - original.keys()
         unidentified = targets - seeded.keys()
         print(f"{sample}: {count} registered, {len(missing)} missing, "
-              f"{len(unidentified)} missing with registry roots")
+              f"{len(unidentified)} missing with configured entry points")
         for path in sorted(unidentified):
             print(f"  still missing {path}")
 

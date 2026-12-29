@@ -53,8 +53,9 @@ that unexpectedly found no input files.
 ## Check engine
 
 `check` and `parse` share discovery, the [parser adapter](src/parser.rs)
-and diagnostics. Function checks and baselines read configuration. The optional
-[symbol report](docs/symbols.md) has its own visitor for declarations.
+and diagnostics. Function checks and baselines require configured limits.
+The [symbol report](docs/symbols.md) has its own visitor for declarations
+and reads optional entry points from the same configuration file.
 The [function visitor](src/parser/branches.rs) records decision locations and
 nesting within each function. The [engine](src/engine.rs) scores those
 decisions and applies the configured limit. Function findings belong to one
@@ -435,6 +436,13 @@ points in path order. Visit outgoing references in a fixed order and keep
 one predecessor and source location per reached file. This gives a shortest
 explanation even through cycles without storing every path. Withhold the
 trace when lossy path conversion could merge two parsed files.
+
+Match [configured entry points](docs/symbols.md#configured-entry-points)
+against the project-relative paths of parsed files. Never read a file
+because it appears in configuration. A stale path makes the symbol scan
+incomplete before any references are resolved. Preserve automatic roots
+and all reasons for selecting a file. A configured root supplies evidence
+only for the file trace.
 
 The trace deliberately combines production and development evidence.
 Keep the named-function review's narrower include walk separate. A type

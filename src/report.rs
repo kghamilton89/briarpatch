@@ -102,7 +102,8 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    pub fn scan_symbols(root: &Path) -> Self {
+    // Only the JSON report requests file tracing. An empty slice keeps automatic roots.
+    pub fn scan_symbols(root: &Path, entry_points: Option<&[String]>) -> Self {
         let mut callables = callables::Evidence::default();
         let mut entries = project::scan(root, Analysis::Symbols(&mut callables.function_hints));
         let composer = match composer::inspect(root, &entries) {
@@ -115,9 +116,20 @@ impl Report {
                 composer::Evidence::default()
             }
         };
-        let file_includes = includes::collect(&entries);
         let eager_files = composer.eager_files(true);
-        let roots = files::roots(&entries, &composer, &eager_files);
+        let roots = entry_points.and_then(|paths| {
+            match files::roots(&entries, &composer, &eager_files, paths) {
+                Ok(roots) => roots,
+                Err(message) => {
+                    entries.push(Entry {
+                        path: "briarpatch.toml".into(),
+                        outcome: Outcome::Failed(message),
+                    });
+                    None
+                }
+            }
+        });
+        let file_includes = includes::collect(&entries);
         let included = includes::from_autoload(&file_includes, &eager_files);
         let mut symbols = Vec::new();
         let mut class_references = Vec::new();

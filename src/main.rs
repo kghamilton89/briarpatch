@@ -33,7 +33,7 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
   --format           Write a text (default) or JSON check report
   --report-only      Show violations without failing a complete check
   --list             Show parsed and ignored paths as well as errors
-  --symbols          Write PHP type relationships and root PSR-4 lookups as JSON
+  --symbols          Write PHP relationships and file paths from entry points as JSON
   --private-methods  Show private methods to review and their callers (advisory)
   -h, --help         Show this help
   -V, --version      Print the version
@@ -155,7 +155,21 @@ fn parse(root: &Path, list: bool) -> ExitCode {
 }
 
 fn inspect_symbols(root: &Path, format: Format) -> ExitCode {
-    write_report(Report::scan_symbols(root), format, Mode::Enforce)
+    let entry_points = if matches!(format, Format::Json) {
+        match Config::entry_points(root) {
+            Ok(paths) => Some(paths),
+            Err(message) => {
+                return write_report(Report::config_error(message), format, Mode::Enforce);
+            }
+        }
+    } else {
+        None
+    };
+    write_report(
+        Report::scan_symbols(root, entry_points.as_deref()),
+        format,
+        Mode::Enforce,
+    )
 }
 
 fn write_report(report: Report, format: Format, mode: Mode) -> ExitCode {

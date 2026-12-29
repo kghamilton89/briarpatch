@@ -12,7 +12,6 @@ use crate::{
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::path::Path;
 
 #[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +21,7 @@ pub enum Reason {
     ComposerBin,
     PhpCommand,
     WebConvention,
+    Configured,
 }
 
 pub type Roots = BTreeMap<String, BTreeSet<Reason>>;
@@ -30,7 +30,9 @@ pub fn roots(
     entries: &[Entry],
     composer: &composer::Evidence,
     eager: &HashSet<&str>,
-) -> Option<Roots> {
+    configured: &[String],
+) -> Result<Option<Roots>, String> {
+    let mut unmatched: BTreeSet<_> = configured.iter().map(String::as_str).collect();
     let mut roots = Roots::new();
     let production = composer.eager_files(false);
     for &path in eager {
@@ -48,27 +50,41 @@ pub fn roots(
             .insert(Reason::ComposerBin);
     }
     for entry in entries {
-        let Outcome::Parsed(file) = &entry.outcome else {
-            continue;
+        let file = match &entry.outcome {
+            Outcome::Parsed(file) => file,
+            Outcome::Ignored(_) => continue,
+            Outcome::Diagnostic(_) | Outcome::Failed(_) => return Ok(None),
         };
         // Lossy report paths could join two distinct files into one node.
-        entry.path.to_str()?;
-        let web =
-            entry.path == Path::new("index.php") || entry.path == Path::new("public/index.php");
-        if web {
+        if entry.path.to_str().is_none() {
+            if configured.is_empty() {
+                return Ok(None);
+            }
+            return Err("entry_points require UTF-8 paths for all parsed files".into());
+        }
+        let path = relative_path(&entry.path);
+        if matches!(path.as_str(), "index.php" | "public/index.php") {
             roots
-                .entry(relative_path(&entry.path))
+                .entry(path.clone())
                 .or_default()
                 .insert(Reason::WebConvention);
         }
         if file.php_command {
             roots
-                .entry(relative_path(&entry.path))
+                .entry(path.clone())
                 .or_default()
                 .insert(Reason::PhpCommand);
         }
+        if unmatched.remove(path.as_str()) {
+            roots.entry(path).or_default().insert(Reason::Configured);
+        }
     }
-    Some(roots)
+    if let Some(path) = unmatched.first() {
+        return Err(format!(
+            "entry_points: no parsed file matches {path:?}. Check the spelling and scan exclusions."
+        ));
+    }
+    Ok(Some(roots))
 }
 
 pub type Trace = BTreeMap<String, Step>;

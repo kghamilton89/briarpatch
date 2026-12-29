@@ -697,3 +697,19 @@ fn duplication_prefers_long_disjoint_copies_within_and_between_files() {
     assert_eq!(groups[0]["score"], 16);
     assert_eq!(groups[1]["score"], 24);
 }
+
+#[test]
+fn explicit_entry_points_do_not_enable_or_disable_health_checks() {
+    let project = Project::new("entry-policy");
+    project.write("route.php", "<?php function render($value) {}");
+    project.write("briarpatch.toml", "entry_points = ['route.php']");
+    project.check(2);
+    project.baseline(2);
+    project.write(
+        "briarpatch.toml",
+        "entry_points = ['route.php']\nmax_parameters = 0",
+    );
+    assert_eq!(project.json(1)["findings"][0]["rule"], "parameters");
+    project.baseline(0);
+    project.against_baseline(0);
+}

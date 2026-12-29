@@ -84,7 +84,8 @@ A [reviewed exception](docs/ci.md#reviewed-exceptions) in `briarpatch.toml`
 can allow one named function or method to exceed one project limit. It needs
 a reason and an explicit score ceiling. A higher score still fails the check.
 
-Configure at least one limit. Each must be an integer from 0 to 4,294,967,295.
+Configure at least one limit for `check` and `baseline`. Each limit must
+be an integer from 0 to 4,294,967,295.
 Omitting a rule disables it. A score equal to the limit passes.
 Missing files, symlinks in place of the configuration file, unknown keys and
 duplicate settings fail the check. File selection follows the rules below.
@@ -240,7 +241,9 @@ in production and development. Follow [PHP includes](docs/symbols.md#file-includ
 from each call site to its target file when the path is known.
 [File reachability](docs/symbols.md#file-reachability) shows one possible
 route from a web entry point, command or Composer startup file to each
-file reached. The report also traces
+file reached. If a framework loads routes indirectly, list the route files
+as [additional entry points](docs/symbols.md#configured-entry-points)
+in `briarpatch.toml`. The report also traces
 [scoped calls](docs/symbols.md#method-lookup) and
 [instance calls](docs/symbols.md#instance-calls) to candidate declarations
 in classes, traits and parents.

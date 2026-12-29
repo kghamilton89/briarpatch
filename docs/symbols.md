@@ -445,6 +445,7 @@ that source file. Each starting file lists the reasons it was selected.
 | `composer_bin` | The root manifest lists this file in `bin`. |
 | `composer_autoload` | Composer lists this file in `autoload.files`. |
 | `composer_autoload_dev` | Only the development view lists this startup file. |
+| `configured` | The project names this file in [`entry_points`](#configured-entry-points). |
 
 A nonempty `bin` string or list adds `composer_bin` to the report. It
 lists paths in manifest order using the same statuses as explicit files.
@@ -461,6 +462,36 @@ An empty object means no starting file was recognised. An incomplete scan
 or a parsed path that cannot be represented in UTF-8 omits the object.
 External callers, framework registration, custom entry points and dynamic
 names can all hide uses. **A missing path is no reason to delete a file.**
+
+### Configured entry points
+
+If a framework loads a file indirectly, name it at the top level of
+`briarpatch.toml` before any `[[exceptions]]` tables. For a project where
+both route files exist, use the following setting.
+
+```toml
+entry_points = ["routes/web.php", "routes/api.php"]
+```
+
+Run `briarpatch parse . --symbols` from the project root. Both paths now
+appear in `file_reachability` as `entry_point` with `configured` in their
+`reasons`. The trace follows references from both files alongside automatic
+entry points. This changes neither Composer's loading behaviour nor the
+status of a dynamic `require`.
+
+- Use exact, case-sensitive paths relative to the scanned directory.
+  Separate components with `/`. Omit leading `./`, parent components,
+  empty components, backslashes, colons, `*`, `?` and control characters.
+  An empty list keeps the defaults. Duplicate paths are errors.
+- Each entry must already be a parsed file. Directories, symlinks, ignored
+  files and missing files cannot serve as entry points. Invalid settings
+  or unmatched paths cause exit 2 and withhold the trace. Configuring
+  entries requires all parsed file paths to be valid UTF-8.
+- `parse --symbols` works without a configuration file. When present it
+  must be a regular, valid `briarpatch.toml`. No rule limits are required
+  for this report. `check` and `baseline` still require a limit and validate
+  the setting's syntax. Only `parse --symbols` checks file matches.
+  Plain parsing and the function and private method reviews ignore the setting.
 
 ## Named function review
 
