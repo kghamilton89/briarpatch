@@ -61,3 +61,29 @@ if ((Get-FileHash $archive.FullName -Algorithm SHA256).Hash -ne $expected) {
 Stop if verification fails. These temporary CI builds are for review.
 The checksum detects corruption. Anyone who can replace both files can also
 replace the checksum, so verify the source of the build before running it.
+
+## Prepare a release
+
+Run **Release binaries** manually with **draft** off to rehearse. The
+`release-candidate` download contains three archives and `SHA256SUMS`.
+Unzip it in an empty directory and run `sha256sum -c SHA256SUMS` on Linux
+or `shasum -a 256 -c SHA256SUMS` on macOS. This creates no signatures,
+tags or releases.
+
+For a signed draft, review the workflow and the commit on `main` first.
+Confirm CI passed and the existing tag is `v` followed by the version in
+`Cargo.toml`. Development versions ending in `-dev` are ineligible.
+Signing writes [public provenance records](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+even if the draft is never published. Run this only for an approved tag.
+
+```sh
+gh workflow run binaries.yml --repo kghamilton89/briarpatch --ref "$TAG" -f draft=true
+```
+
+The workflow checks that the tag still points to a commit on `main`,
+signs the three archives and checksum list, then verifies each file before
+creating a draft. It marks versions with a prerelease suffix as prereleases.
+Review the draft assets against the exact tagged commit using the
+[verification guide](docs/verify.md). Confirm the tag still matches, edit
+the release notes and publish manually. A failed upload can leave a partial
+draft. Inspect it before retrying and never publish an incomplete set.
