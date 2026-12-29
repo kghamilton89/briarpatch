@@ -117,7 +117,7 @@ pub fn collect(entries: &[Entry]) -> Vec<Site<Link>> {
     links
 }
 
-fn target(source: &Path, suffix: &str) -> Option<String> {
+pub(super) fn target(source: &Path, suffix: &str) -> Option<String> {
     // Bound the ancestor checks on generated paths. A lossy source name
     // could join two different files when tracing includes through the graph.
     if suffix.len() > 4096

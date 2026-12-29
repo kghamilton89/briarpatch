@@ -27,8 +27,11 @@ now traces possible paths from web and command entry points and Composer
 startup files. A [registration study](research/file-paths.md) found
 missing paths to 164 registered controllers. [Configuring three route
 files](docs/symbols.md#configured-entry-points) recovered all 164 paths
-without changing Composer manifests. Next, test automatic Laravel route
-discovery separately. Keep untraced files off the review list.
+without changing Composer manifests. The first M12 [Laravel route
+patterns](docs/symbols.md#laravel-route-discovery) now recover all 75
+BookStack controller paths automatically. The 89 phpMyAdmin controllers
+still need a configured route file. Next, check how the trace reaches
+registered Laravel providers. Keep untraced files off the review list.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

@@ -1,6 +1,7 @@
 mod callbacks;
 mod classes;
 mod closures;
+mod laravel;
 mod reflection;
 
 use super::{Diagnostic, Parsed, qualified};
@@ -489,6 +490,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         match &expr.kind {
             ExprKind::Include(kind, operand) => {
                 let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
+                self.laravel_include(operand, line, column);
                 self.parsed.includes.push(Include {
                     kind: match kind {
                         IncludeKind::Include => "include",
@@ -545,11 +547,14 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             ExprKind::StaticMethodCallDynamic(call) => {
                 self.scoped_call(call.class, call.method, Operator::DynamicScoped, &call.args)
             }
-            ExprKind::MethodCall(call) => self.call(
-                self.instance_receiver(call.object),
-                call.method,
-                Operator::Instance,
-            ),
+            ExprKind::MethodCall(call) => {
+                self.laravel_routing(call);
+                self.call(
+                    self.instance_receiver(call.object),
+                    call.method,
+                    Operator::Instance,
+                );
+            }
             ExprKind::NullsafeMethodCall(call) => self.call(
                 self.instance_receiver(call.object),
                 call.method,

@@ -14,12 +14,12 @@ registration files, follows each package's PSR-4 mapping and checks the
 namespace, class and any named handler method in the target source.
 It counts each target file once per project.
 
-| Registration source | PHP files parsed | Sites | Distinct files to keep | Missing paths | Missing after adding registration files as roots |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Composer default commands | 280 | 30 | 30 | 0 | 0 |
-| BookStack web and API routes | 1,537 | 348 | 75 | 75 | 0 |
-| phpMyAdmin routes | 722 | 134 | 89 | 89 | 0 |
-| **Total** | **2,539** | **512** | **194** | **164** | **0** |
+| Registration source | PHP files parsed | Sites | Distinct files to keep | Initially missing | Missing with automatic Laravel discovery | Missing with configured roots |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Composer default commands | 280 | 30 | 30 | 0 | 0 | 0 |
+| BookStack web and API routes | 1,537 | 348 | 75 | 75 | 0 | 0 |
+| phpMyAdmin routes | 722 | 134 | 89 | 89 | 89 | 0 |
+| **Total** | **2,539** | **512** | **194** | **164** | **89** | **0** |
 
 These labels establish a reason to keep a file. They cannot establish
 that a particular installation invokes a handler. The sample deliberately
@@ -31,9 +31,11 @@ or evidence about unlabelled files.
   [default command array](https://github.com/composer/composer/blob/3e38919bc9a2c3c026f2151b5e56d04084ce8f0b/src/Composer/Console/Application.php#L609-L640).
   The conditional self-update command is outside the sample.
 - **Web and API routes.** The trace reached the [route provider](https://github.com/BookStackApp/BookStack/blob/e3198608d9f6c797ab31fec8b3fa38821ed45f33/app/App/Providers/RouteServiceProvider.php#L49-L72).
-  Both `require base_path(...)` expressions stayed dynamic. The web file
-  registered 55 distinct controllers and the API file registered 21.
-  One appeared in both.
+  The original trace stopped at two `require base_path(...)` expressions.
+  [Laravel discovery](../docs/symbols.md#laravel-route-discovery) now follows
+  lines 49 and 72 to the web and API files without configuration. These files
+  registered 55 and 21 distinct controllers respectively, with one in common.
+  This result depends on the trace already reaching the provider.
 - **Root constant.** The [front controller](https://github.com/phpmyadmin/phpmyadmin/blob/ca3c5e17b041690d585794d4595f2e7250cdd589/index.php#L10-L21)
   conditionally defines `ROOT_PATH`. The trace reached the [dispatcher](https://github.com/phpmyadmin/phpmyadmin/blob/ca3c5e17b041690d585794d4595f2e7250cdd589/libraries/classes/Routing.php#L22),
   where `require ROOT_PATH . 'libraries/routes.php'` stayed dynamic.
@@ -73,8 +75,8 @@ references survive inside uncalled functions.
 ## Decision
 
 Keep automatic and configured measurements separate when testing framework
-support. A future automatic trace should demonstrate the path into the
-registration file without relying on the explicit setting.
+support. Check the source of each automatic path into a registration file
+with configured entry points disabled.
 A helper name or constant spelling alone cannot establish its value.
 Even perfect coverage of these registrations would leave external callers
 and dormant function bodies unresolved.

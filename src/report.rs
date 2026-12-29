@@ -8,7 +8,9 @@ use crate::{
     engine::{Evidence, Finding, Location},
     parser::Analysis,
     project::{self, Entry, Outcome, relative_path},
-    symbols::{self, ClassUse, Relation, Site, Symbol, callables, files, includes, methods::Call},
+    symbols::{
+        self, ClassUse, Relation, Site, Symbol, callables, files, includes, laravel, methods::Call,
+    },
 };
 use serde::Serialize;
 use std::{
@@ -46,6 +48,8 @@ pub struct Report {
     class_references: Vec<Site<Relation<ClassUse>>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     file_includes: Vec<Site<includes::Link>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    laravel_routes: Vec<Site<laravel::Route>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file_reachability: Option<files::Trace>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -129,6 +133,11 @@ impl Report {
                 }
             }
         });
+        let laravel_routes = if composer.requires_laravel && roots.is_some() {
+            laravel::collect(&entries)
+        } else {
+            Vec::new()
+        };
         let file_includes = includes::collect(&entries);
         let included = includes::from_autoload(&file_includes, &eager_files);
         let mut symbols = Vec::new();
@@ -183,12 +192,14 @@ impl Report {
                 files::trace(
                     roots,
                     &file_includes,
+                    &laravel_routes,
                     &symbols,
                     &class_references,
                     &calls,
                     &callables,
                 )
             });
+            report.laravel_routes = laravel_routes;
             report.composer = composer;
         }
         report.class_references = class_references;
@@ -260,6 +271,7 @@ impl Report {
             symbols: None,
             class_references: Vec::new(),
             file_includes: Vec::new(),
+            laravel_routes: Vec::new(),
             file_reachability: None,
             static_calls: Vec::new(),
             instance_calls: Vec::new(),
