@@ -1,7 +1,7 @@
 # Roadmap
 
-**M0 and [M1](docs/parser-decision.md) are complete.** M2, project discovery
-and parsing, is next. The first user-visible milestone is one cognitive
+**M0 through [M2](docs/parser-decision.md#m2-integration-check) are complete.**
+M3, engine and configuration, is next. The first user-visible milestone is one cognitive
 complexity rule running end to end on a sample PHP project. The [worked example](ARCHITECTURE.md#first-acceptance-case)
 defines the result we expect.
 

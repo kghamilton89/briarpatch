@@ -7,3 +7,6 @@ description = "Lightweight PHP code health checks for CI and local development"
 license = "MIT"
 repository = "https://github.com/kghamilton89/briarpatch"
 publish = false
+
+[dependencies]
+php-rs-parser = "=0.30.1"

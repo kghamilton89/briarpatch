@@ -4,7 +4,8 @@
 with the matching `php-ast` release behind a small boundary. Keep
 [Mago](https://github.com/carthage-software/mago) as the first alternative.
 The comparison lives in [research/parsers](../research/parsers/README.md).
-The application still has no parser dependency.
+The [project scanner](../src/project.rs) now uses the selected parser through
+[one adapter](../src/parser.rs).
 
 ## Why this choice?
 
@@ -27,6 +28,13 @@ and processed files offline without executing PHP. The licence column describes
 the direct parser crates. Before distributing binaries, include the
 [BSD notices](https://github.com/jorgsowa/rust-php-parser/blob/0616dabd81819a1a830995b657f2f1f3cec8123d/LICENSE)
 and review notices for the final dependency graph.
+
+[nikic/PHP-Parser](https://github.com/nikic/PHP-Parser) is a widely used
+alternative. [PHPStan](https://phpstan.org/developing-extensions/abstract-syntax-tree)
+uses it. It requires a PHP runtime, so it was outside the native benchmark.
+Maintaining a separate grammar in Briarpatch would mean tracking language
+changes, error recovery and source locations ourselves. Reconsider that
+cost only if existing parsers cannot meet a demonstrated requirement.
 
 ## Correctness first
 
@@ -88,3 +96,16 @@ discovery and read times should not be used to rank parsers. See the
 - Re-run the cases on upgrades. Reopen this decision if a supported syntax
   feature loses locations, malformed code silently passes, required fixes
   stall upstream or a representative workload reverses the trade-off.
+
+## M2 integration check
+
+Using the [same two source archives](../research/parsers/README.md), run
+`briarpatch parse` with `--list` against each `src` directory. Two runs per
+project with an empty `PATH` gave identical lists. Comparing each path with
+an independent directory walk confirmed 1,358 parsed files and 52 ignored
+Blade templates for Laravel, and 278 parsed files for Composer.
+
+In a temporary copy of Laravel's `Illuminate/Support/Str.php`, appending
+`\necho ;\n` produced a diagnostic at line 2079, byte column 6. The same
+scan reported an unreadable file, skipped a file symlink and a directory
+loop, parsed the remaining file and returned exit code 2.
