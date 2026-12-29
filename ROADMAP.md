@@ -31,9 +31,14 @@ applications on Laravel 10 through 13. The [offline study](research/file-paths.m
 checks provider files, route registrations, console commands and policies.
 Computed route paths still need explicit entry points.
 
-**Next is M13, performance and reliability.** Measure cold and repeated
-runs on pinned projects, compare outputs and verify incomplete scans
-across the supported commands.
+**M13 is complete.** The [performance and reliability study](research/performance.md)
+covers five pinned projects and two generated workloads. Each of the 28
+measurements produced identical output and exit codes over six runs.
+Eight incomplete scans returned explicit errors. The timings cover fresh
+processes with the operating system's file cache intact.
+
+**Next is M14, distribution and documentation.** Start by building and
+smoke-testing release binaries on Linux, macOS and Windows.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

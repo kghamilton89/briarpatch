@@ -485,10 +485,11 @@ of the configuration.
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files
 and under 15 seconds for 10,000 files. Aim for under a second for a typical
-incremental change. These are unverified targets. Define the machine, corpus,
-enabled rules and change size before using them to judge a release. Measure
-whole-project checks separately and verify that incremental results match a
-clean scan.
+incremental change. The [first full-project measurements](research/performance.md)
+met the two file-count targets on generated classes. The largest public
+sample had 1,763 files. Measure larger real projects before generalising
+those results. The incremental target remains unverified. Compare any
+future incremental results with a clean scan.
 
 ## Beyond the first check
 
