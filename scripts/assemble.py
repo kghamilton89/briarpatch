@@ -4,11 +4,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+from string import Template
 from tempfile import TemporaryDirectory
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from package import checksum
+from package import checksum, sha256
 
 TARGETS = {
     "ubuntu-latest": "x86_64-unknown-linux-gnu.tar.gz",
@@ -49,6 +50,18 @@ def composer_package(destination, version):
     return package
 
 
+def homebrew_formula(destination, version):
+    template = Path("packaging/homebrew/briarpatch.rb.in").read_text(encoding="utf-8")
+    fields = {}
+    for platform, runner in (("macos", "macos-latest"), ("linux", "ubuntu-latest")):
+        archive = destination / f"briarpatch-{version}-{TARGETS[runner]}"
+        fields[f"{platform}_archive"] = archive.name
+        fields[f"{platform}_digest"] = sha256(archive)
+    formula = destination / "briarpatch.rb"
+    formula.write_text(Template(template).substitute(version=version, **fields), encoding="utf-8")
+    return formula
+
+
 def assemble(downloads, destination, version, release_ref):
     if release_ref:
         if release_ref != f"refs/tags/v{version}" or version.endswith("-dev"):
@@ -74,6 +87,7 @@ def assemble(downloads, destination, version, release_ref):
         shutil.copyfile(archive, destination / name)
 
     checksums.append(checksum(composer_package(destination, version)))
+    checksums.append(checksum(homebrew_formula(destination, version)))
     (destination / "SHA256SUMS").write_bytes("".join(checksums).encode("ascii"))
 
 

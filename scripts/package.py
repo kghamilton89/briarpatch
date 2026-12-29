@@ -65,9 +65,13 @@ def make_archive(staged):
     return archive
 
 
-def checksum(archive):
+def sha256(archive):
     with archive.open("rb") as file:
-        return f"{hashlib.file_digest(file, 'sha256').hexdigest()}  {archive.name}\n"
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def checksum(archive):
+    return f"{sha256(archive)}  {archive.name}\n"
 
 
 def verify(archive, staged, executable, version):
