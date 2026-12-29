@@ -8,7 +8,7 @@ use crate::{
     project::{Entry, Outcome},
     symbols::{
         self, Site, Symbol,
-        callables::{Function, Reference},
+        callables::{Callback, Function, Reference},
         methods::Call,
     },
 };
@@ -49,6 +49,8 @@ pub struct Report {
     functions: Vec<Site<Function>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     callable_references: Vec<Site<Reference>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    callback_arguments: Vec<Site<Callback>>,
     #[serde(flatten)]
     composer: composer::Evidence,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,12 +114,14 @@ impl Report {
         let mut calls = Vec::new();
         let mut functions = Vec::new();
         let mut references = Vec::new();
+        let mut callbacks = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
                 let path = relative_path(&entry.path);
                 calls.extend(sites(&path, &mut file.calls));
                 functions.extend(sites(&path, &mut file.functions));
                 references.extend(sites(&path, &mut file.references));
+                callbacks.extend(sites(&path, &mut file.callbacks));
                 symbols.extend(file.types.drain(..).map(|declaration| Symbol {
                     path: path.clone(),
                     declaration,
@@ -126,12 +130,19 @@ impl Report {
         }
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
-            symbols::resolve(&mut symbols, &mut calls, &functions, &mut references);
+            symbols::resolve(
+                &mut symbols,
+                &mut calls,
+                &functions,
+                &mut references,
+                &mut callbacks,
+            );
             report.composer = composer;
         }
         report.symbols = Some(symbols);
         report.functions = functions;
         report.callable_references = references;
+        report.callback_arguments = callbacks;
         (report.static_calls, report.instance_calls) = calls
             .into_iter()
             .partition(|site| site.item.operator.is_scoped());
@@ -199,6 +210,7 @@ impl Report {
             instance_calls: Vec::new(),
             functions: Vec::new(),
             callable_references: Vec::new(),
+            callback_arguments: Vec::new(),
             composer: composer::Evidence::default(),
             baseline: None,
             exceptions: Vec::new(),

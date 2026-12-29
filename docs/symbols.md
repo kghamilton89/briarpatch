@@ -203,11 +203,55 @@ unpacked arguments and appears in `static_calls`.
   method call. In this example the saved method and the invocation
   both point to `symbols[0].methods[0]`.
 - A computed callable such as `$callback(...)` has kind `dynamic` and
-  no target. Ordinary strings and arrays are outside this diagnostic.
+  no target. See [string and array callbacks](#string-and-array-callbacks)
+  for literal arguments to PHP builtins.
 
 Both new arrays are omitted when empty. Named functions include the
 path and position of the declared name. An incomplete scan retains
 the evidence but withholds all targets.
+
+## String and array callbacks
+
+PHP accepts [callbacks](https://www.php.net/manual/en/language.types.callable.php)
+as strings and arrays. Save this example in its own directory.
+
+```php
+<?php
+namespace App;
+use App\Label as Printer;
+class Label {
+    public static function clean($value) { return trim($value); }
+}
+function valid($value) { return $value !== ''; }
+$rows = [' one ', ''];
+$rows = array_map([Printer::class, 'clean'], $rows);
+$rows = array_filter($rows, 'App\valid');
+$data = ['Printer', 'clean'];
+```
+
+The optional `callback_arguments` array contains two entries. The first
+points to `symbols[0].methods[0]` because `Printer::class` expands to
+`App\Label`. The second points to `functions[0]`. PHP uses the name
+inside the string [as written](https://www.php.net/manual/en/language.namespaces.dynamic.php),
+so `'valid'` alone would look for a global function. The assignment to
+`$data` produces no entry.
+
+| Callback position | Supported builtins |
+| --- | --- |
+| First | `array_map`, `call_user_func`, `call_user_func_array`, `register_shutdown_function` |
+| Second | `array_filter`, `array_reduce`, `array_walk`, `array_walk_recursive`, `preg_replace_callback`, `uasort`, `uksort`, `usort` |
+
+- A named `callback:` argument works in any order. Each entry gives the
+  `builtin`, `form` (`string` or `array`), `kind` (`function` or `method`),
+  path and position of the argument value. Function and method targets use
+  the same indices and statuses as first-class references.
+- `namespace_candidate` records a possible local function PHP checks before
+  falling back to the builtin. A complete scan skips this interpretation
+  when it finds a declaration of that local function.
+- Supported values include `'ClassName::method'` and unkeyed pairs such as
+  `[$this, 'method']`. An unknown receiver stays dynamic. The scan skips
+  unpacked arguments that could fill the callback position, computed method
+  names and callbacks stored in variables. It never executes a callback.
 
 ## Composer PSR-4 lookups
 

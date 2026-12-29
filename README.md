@@ -207,8 +207,9 @@ in production and development. The report also traces
 [instance calls](docs/symbols.md#instance-calls) to candidate declarations
 in classes, traits and parents. It lists [first-class callable references](docs/symbols.md#first-class-callable-references)
 separately so you can see which functions and methods are passed around
-for later use. This diagnostic makes no dead code claims and leaves the
-existing CI checks unchanged.
+for later use. It also recognises [string and array callbacks](docs/symbols.md#string-and-array-callbacks)
+passed to selected PHP builtins. This diagnostic makes no dead code claims
+and leaves the existing CI checks unchanged.
 
 ```sh
 ./target/release/briarpatch parse /path/to/project --symbols

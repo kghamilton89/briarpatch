@@ -90,10 +90,16 @@ pub struct Candidate {
 
 impl Call {
     pub(super) fn resolve(&self, symbols: &[Symbol], index: &TypeIndex) -> Lookup {
-        let Some(name) = &self.name else {
-            return Lookup::Dynamic;
-        };
-        let scope = match &self.receiver {
+        match &self.name {
+            Some(name) => self.receiver.lookup(name, symbols, index),
+            None => Lookup::Dynamic,
+        }
+    }
+}
+
+impl Receiver {
+    pub(super) fn lookup(&self, name: &str, symbols: &[Symbol], index: &TypeIndex) -> Lookup {
+        let scope = match self {
             Receiver::Named { name } => name,
             Receiver::Current { scope } | Receiver::This { scope } | Receiver::Parent { scope } => {
                 let Some(scope) = scope else {
@@ -116,7 +122,7 @@ impl Call {
             symbols,
             remaining: 128,
         };
-        if matches!(self.receiver, Receiver::Parent { .. }) {
+        if matches!(self, Receiver::Parent { .. }) {
             search.parent(*target, name)
         } else {
             search.find(*target, name)

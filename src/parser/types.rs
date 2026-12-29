@@ -1,3 +1,5 @@
+mod callbacks;
+
 use super::{Diagnostic, Parsed, qualified};
 use crate::symbols::callables::{Function, FunctionName, Reference};
 use crate::symbols::methods::{
@@ -34,6 +36,9 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
         .functions
         .sort_by_key(|function| (function.line, function.column));
     parsed.references.sort_by_key(Reference::location);
+    parsed
+        .callbacks
+        .sort_by_key(|site| (site.line, site.column));
     Ok(parsed)
 }
 
@@ -332,6 +337,11 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.depth += 1;
         let outer = self.scope;
         match &expr.kind {
+            ExprKind::FunctionCall(call) => {
+                if let Some(callback) = self.callback_argument(call) {
+                    self.parsed.callbacks.push(callback);
+                }
+            }
             ExprKind::CallableCreate(callable) => {
                 let reference = self.callable(&callable.kind, expr.span);
                 self.parsed.references.push(reference);
