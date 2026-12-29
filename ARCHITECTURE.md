@@ -278,7 +278,7 @@ or fall back to a global one. Record both lookups in order. A declaration
 in a scanned file may be conditional or never loaded. Even a unique lookup
 cannot tell us which function was available at runtime.
 
-### Literal callback arguments
+### Callback arguments
 
 A pair of strings can describe ordinary data. Only interpret it as a
 possible callback when the [builtin signature](src/parser/types/callbacks.rs)
@@ -291,6 +291,12 @@ function with a different signature. Check for that declaration after
 indexing all files. Skip the builtin interpretation on a match, even for
 a conditional declaration. Otherwise preserve the namespace candidate so
 consumers can see the assumption about PHP's global fallback.
+
+Keep the callback site even when the argument is computed. A method
+array can provide a receiver while leaving the method name unknown.
+Record both facts. A bare variable supplies only a location and the
+surrounding builtin. Neither can establish that a declaration is unused.
+See the [symbol resolution review](research/symbols.md) for examples.
 
 ### Composer mapping evidence
 

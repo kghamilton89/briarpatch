@@ -1,6 +1,8 @@
 //! Inspect only arguments with a known callback contract. The same array or
 //! string elsewhere can be ordinary data.
-use super::{Collector, Expr, ExprKind, FunctionName, Lookup, Receiver, Reference, Resolution};
+use super::{
+    Collector, Expr, ExprKind, FunctionName, Lookup, Receiver, Reference, Resolution, unwrapped,
+};
 use crate::symbols::callables::{Callback, CallbackValue, Form};
 use php_ast::{ArgKind, ArrayElementKind, FunctionCallExpr};
 
@@ -30,7 +32,7 @@ impl Collector<'_> {
                 None => i == position,
             };
             if selected {
-                let (form, value) = self.literal_callback(expr)?;
+                let (form, value) = self.callback_value(expr)?;
                 let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
                 return Some(Callback {
                     builtin,
@@ -45,8 +47,8 @@ impl Collector<'_> {
         None
     }
 
-    fn literal_callback(&self, expr: &Expr<'_, '_>) -> Option<(Form, CallbackValue)> {
-        match &expr.kind {
+    fn callback_value(&self, expr: &Expr<'_, '_>) -> Option<(Form, CallbackValue)> {
+        match &unwrapped(expr).kind {
             ExprKind::String(text) => {
                 let text = text.to_str()?;
                 let value = match text.split_once("::") {
@@ -70,13 +72,21 @@ impl Collector<'_> {
                 else {
                     return None;
                 };
-                let ExprKind::String(method) = &method.kind else {
-                    return None;
+                let receiver = self.callback_receiver(unwrapped(owner))?;
+                let value = match &unwrapped(method).kind {
+                    ExprKind::String(method) => method_callback(receiver, method.to_str()?)?,
+                    ExprKind::Array(_) => return None,
+                    kind if skip_callback(kind) => return None,
+                    _ => CallbackValue::Method {
+                        receiver,
+                        name: None,
+                        lookup: Lookup::Incomplete,
+                    },
                 };
-                let receiver = self.callback_receiver(owner)?;
-                Some((Form::Array, method_callback(receiver, method.to_str()?)?))
+                Some((Form::Array, value))
             }
-            _ => None,
+            kind if skip_callback(kind) => None,
+            _ => Some((Form::Expression, CallbackValue::Dynamic)),
         }
     }
 
@@ -92,6 +102,21 @@ impl Collector<'_> {
             _ => Some(self.instance_receiver(owner)),
         }
     }
+}
+
+// Skip non-callable scalars and inline closures. The visitor records
+// first-class callable creation separately, including inside parentheses.
+fn skip_callback(kind: &ExprKind<'_, '_>) -> bool {
+    matches!(
+        kind,
+        ExprKind::Closure(_)
+            | ExprKind::ArrowFunction(_)
+            | ExprKind::CallableCreate(_)
+            | ExprKind::Null
+            | ExprKind::Bool(_)
+            | ExprKind::Int(_)
+            | ExprKind::Float(_)
+    )
 }
 
 // These builtins all name the parameter $callback.
@@ -115,7 +140,7 @@ fn callback_position(builtin: &str) -> Option<usize> {
 fn method_callback(receiver: Receiver, method: &str) -> Option<CallbackValue> {
     identifier(method).then(|| CallbackValue::Method {
         receiver,
-        name: method.to_owned(),
+        name: Some(method.to_owned()),
         lookup: Lookup::Incomplete,
     })
 }
