@@ -1748,3 +1748,122 @@ fn private_review_limits_computed_calls_to_names_that_fit_both_literals() {
         assert!(call.get("target").is_none());
     }
 }
+
+#[test]
+fn eager_includes_protect_helpers_through_cycles_without_invoking_php() {
+    let root = std::env::temp_dir().join(format!("briarpatch-eager-links-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{"autoload":{"files":["start.php"]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("start.php"),
+        r"<?php
+require_once (__DIR__ . '/src/' . 'boot.php');
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/boot.php"),
+        r"<?php
+if ($flag) include_once __DIR__ . '/../helpers.php';
+require __DIR__ . '/../start.php';
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("helpers.php"),
+        r"<?php
+function render() {}
+function known() {}
+known();
+",
+    )
+    .unwrap();
+    fs::write(root.join("unrelated.php"), "<?php function spare() {}").unwrap();
+
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php function (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let links = report["file_includes"].as_array().unwrap();
+    assert_eq!(links.len(), 3);
+    assert_eq!(links[0]["kind"], "include_once");
+    assert_eq!(links[0]["target"], "helpers.php");
+    assert_eq!(links[1]["target"], "start.php");
+    assert_eq!(
+        links[2],
+        serde_json::json!({
+            "path": "start.php", "line": 2, "column": 1, "kind": "require_once",
+            "status": "matched", "target": "src/boot.php"
+        })
+    );
+    let functions = &report["functions"];
+    assert_eq!(
+        functions[0]["function_review"]["reason"],
+        "autoload_include"
+    );
+    assert_eq!(functions[1]["function_review"]["status"], "referenced");
+    assert_eq!(
+        functions[2]["function_review"]["status"],
+        "no_reference_found"
+    );
+    let withheld = partial["file_includes"].as_array().unwrap();
+    assert_eq!(withheld.len(), links.len());
+    assert!(
+        withheld
+            .iter()
+            .all(|link| link["status"] == "incomplete" && link.get("target").is_none())
+    );
+}
+
+#[test]
+fn includes_only_match_anchored_paths_inside_the_scan() {
+    let root = std::env::temp_dir().join(format!("briarpatch-path-links-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("vendor")).unwrap();
+    fs::write(root.join("helpers.php"), "<?php function spare() {}").unwrap();
+    fs::write(
+        root.join("start.php"),
+        r"<?php
+include 'helpers.php';
+include $file;
+require __DIR__ . '/../outside.php';
+require __DIR__ . '/missing/../helpers.php';
+require __DIR__ . '/vendor/autoload.php';
+include __DIR__ . '/missing.php';
+require __DIR__ . '/./helpers.php';
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let links = report["file_includes"].as_array().unwrap();
+    let statuses: Vec<_> = links
+        .iter()
+        .map(|link| link["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        statuses,
+        [
+            "unanchored",
+            "dynamic",
+            "unsupported_path",
+            "unsupported_path",
+            "ignored",
+            "not_indexed",
+            "matched"
+        ]
+    );
+    assert!(links[..6].iter().all(|link| link.get("target").is_none()));
+    assert_eq!(links[6]["target"], "helpers.php");
+    assert_eq!(
+        report["functions"][0]["function_review"]["status"],
+        "no_reference_found"
+    );
+    assert!(!report.to_string().contains("outside.php"));
+}

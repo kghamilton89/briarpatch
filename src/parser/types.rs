@@ -4,14 +4,15 @@ mod reflection;
 
 use super::{Diagnostic, Parsed, qualified};
 use crate::symbols::callables::{Function, FunctionHints, FunctionName, FunctionReason, Reference};
+use crate::symbols::includes::{Include, Operand};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
 use crate::symbols::{Declaration, Kind, Link, Relation, Resolution, private::Hints};
 use php_ast::{
     BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember,
-    EnumMemberKind, Expr, ExprKind, Ident, MethodDecl, Name, Program, Span, Stmt, StmtKind,
-    StringPart, TraitAdaptationKind, TraitUseDecl,
+    EnumMemberKind, Expr, ExprKind, Ident, IncludeKind, MagicConstKind, MethodDecl, Name, Program,
+    Span, Stmt, StmtKind, StringPart, TraitAdaptationKind, TraitUseDecl,
     resolve::{NameContext, NameResolver, ResolvedName, SpecialClass},
     visitor::{self, Visitor},
 };
@@ -38,6 +39,7 @@ pub(super) fn collect(
         return Err(error);
     }
     let mut parsed = collector.parsed;
+    parsed.includes.sort_by_key(|i| (i.line, i.column));
     parsed.reflections.sort_by_key(|r| (r.line, r.column));
     parsed.types.sort_by_key(|ty| (ty.line, ty.column));
     parsed.calls.sort_by_key(|call| (call.line, call.column));
@@ -76,6 +78,30 @@ fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'ar
         expr = inner;
     }
     expr
+}
+
+fn include_operand(expr: &Expr<'_, '_>) -> Operand {
+    let mut current = unwrapped(expr);
+    let mut parts = Vec::new();
+    while let ExprKind::Binary(op) = &current.kind
+        && op.op == BinaryOp::Concat
+    {
+        let ExprKind::String(text) = &unwrapped(op.right).kind else {
+            return Operand::Dynamic;
+        };
+        let Some(part) = text.to_str() else {
+            return Operand::Dynamic;
+        };
+        parts.push(part);
+        current = unwrapped(op.left);
+    }
+    match current.kind {
+        ExprKind::MagicConst(MagicConstKind::Dir) => {
+            Operand::FromDirectory(parts.into_iter().rev().collect())
+        }
+        ExprKind::String(_) => Operand::Literal,
+        _ => Operand::Dynamic,
+    }
 }
 
 // Inspect only the first and last operands of concatenation or interpolation.
@@ -458,6 +484,21 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             self.parsed.reflections.push(reflection);
         }
         match &expr.kind {
+            ExprKind::Include(kind, operand) => {
+                let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
+                self.parsed.includes.push(Include {
+                    kind: match kind {
+                        IncludeKind::Include => "include",
+                        IncludeKind::IncludeOnce => "include_once",
+                        IncludeKind::Require => "require",
+                        IncludeKind::RequireOnce => "require_once",
+                        _ => "unknown",
+                    },
+                    line,
+                    column,
+                    operand: include_operand(operand),
+                });
+            }
             ExprKind::FunctionCall(call) => {
                 let callee = self.function_reference(call.name);
                 if let Some(callback) = self.callback_argument(call, &callee) {

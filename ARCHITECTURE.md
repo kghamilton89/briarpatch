@@ -278,6 +278,18 @@ or fall back to a global one. Record both lookups in order. A declaration
 in a scanned file may be conditional or never loaded. Even a unique lookup
 cannot tell us which function was available at runtime.
 
+### File includes
+
+Collect the include keyword and its position while walking expressions.
+Keep literal suffixes anchored to `__DIR__` until the discovery snapshot is
+complete. Resolve only against parsed and ignored paths. Discard unresolved
+operands from the report so source strings and absolute paths stay local.
+
+[Trace matched includes](src/symbols/includes.rs) iteratively from Composer's
+production and development files. A path through conditional code or a
+function body is sufficient to withhold an advisory candidate. It cannot
+establish runtime execution. Keep direct references stronger than this hint.
+
 ### Named function review
 
 Record incoming references on each unique function as its lookup resolves.

@@ -324,6 +324,57 @@ It resolves class imports and recognises literal runtime class names.
 It does not trace stored reflectors, infer unknown object types or follow
 variable assignments. A lookup can still go undetected.
 
+## File includes
+
+Run `briarpatch parse <directory> --symbols` at the package root. The
+`file_includes` array lists each `include`, `include_once`, `require` and
+`require_once` in source order within each file. It is omitted when empty.
+
+For example, save this as `public/index.php` beside a project-level
+`bootstrap/app.php` containing `<?php`.
+
+```php
+<?php
+require_once __DIR__ . '/../bootstrap/app.php';
+```
+
+The report includes this entry. The line and byte column point to the keyword.
+
+```json
+{
+  "path": "public/index.php",
+  "kind": "require_once",
+  "line": 2,
+  "column": 1,
+  "status": "matched",
+  "target": "bootstrap/app.php"
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `matched` | The path matches a parsed file. Only these entries give a project-relative `target`. |
+| `not_indexed` | The path has no match in the scan. The file may exist outside the selected file types. |
+| `ignored` | Discovery skipped the file or an ancestor, for example a symlink or `vendor`. |
+| `unanchored` | A literal path lacks a `__DIR__` anchor. Search paths and the working directory can affect relative names. |
+| `dynamic` | The expression uses a variable or another unsupported expression. |
+| `unsupported_path` | The suffix falls outside the supported path rules. |
+| `incomplete` | A scan error withheld all targets, including those in successfully parsed files. |
+
+Briarpatch recognises `__DIR__` followed by one or more concatenated string
+literals. The suffix must start with a forward slash and end in a file name.
+Leading `../` components can ascend through known source directories within
+the project. Ascending after descending into another directory could cross
+a symlink. Such paths, backslashes, colons, NUL bytes, suffixes over 4,096
+bytes and non-UTF-8 source paths stay unresolved. The scan never opens a file
+because of an include expression.
+
+A match describes a possible dependency. The statement may be conditional or
+inside a function nobody calls. The named function review follows matched
+includes from files Composer loads automatically, including development files.
+It visits each file once even in a cycle. Other includes alone cannot establish
+a startup path. An unresolved include cannot prove that a file is unused.
+
 ## Named function review
 
 Run `briarpatch review <directory>` from the package root. For example,
@@ -360,7 +411,8 @@ complete scan.
 A duplicate name (`ambiguous_declaration`), a function attribute
 (`attribute`) or a file explicitly loaded by Composer through `autoload.files`
 or `autoload-dev.files` (`autoload_file`) can indicate an indirect or external
-use. A string matching the function's full name, ignoring ASCII case and
+use. Helpers reached through [file includes](#file-includes) from these files
+get `autoload_include`. A string matching the function's full name, ignoring ASCII case and
 an optional leading backslash, gives `possible_name`. A resolved reference
 takes precedence over these hints.
 
