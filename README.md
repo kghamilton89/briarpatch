@@ -212,8 +212,8 @@ PHP can look up across files and namespaces. The report lists
 [first-class callable references](docs/symbols.md#first-class-callable-references)
 and [callback arguments](docs/symbols.md#string-and-array-callbacks)
 separately. The [private method review](docs/symbols.md#private-method-review)
-identifies methods worth checking by hand and explains uncertain cases.
-It leaves CI checks unchanged.
+traces private calls back to possible entry points. It highlights isolated
+chains and cycles for manual review and leaves CI checks unchanged.
 
 ```sh
 ./target/release/briarpatch parse /path/to/project --symbols

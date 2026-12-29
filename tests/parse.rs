@@ -1138,3 +1138,77 @@ fn private_review_separates_missing_references_from_uncertain_uses() {
         }
     }
 }
+
+#[test]
+fn private_cycles_and_chains_need_a_path_from_outside() {
+    let root = std::env::temp_dir().join(format!("briarpatch-paths-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let file = root.join("graph.php");
+    let source = r"<?php
+class Example {
+    private function countdown($n) { if ($n) $this->countdown($n - 1); }
+    private function start() { $this->left(); $this->left(); }
+    private function left() { return self::right(...); }
+    private static function right() { return (new Example())->left(); }
+    private function tail() { return fn() => $this->start(); }
+    public function run() { }
+}";
+    fs::write(&file, source).unwrap();
+    let isolated = symbols(&root, 0);
+    let linked = source.replace("run() { }", "run() { $this->tail(); }");
+    fs::write(&file, linked).unwrap();
+    let connected = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let methods = &isolated["symbols"][0]["methods"];
+    assert_eq!(methods[4]["private_review"]["status"], "no_reference_found");
+    for (index, callers) in [vec![0], vec![4], vec![1, 3], vec![2]].iter().enumerate() {
+        let review = &methods[index]["private_review"];
+        assert_eq!(review["status"], "referenced");
+        assert_eq!(review["reachability"], "no_entry_path");
+        assert_eq!(review["private_callers"], serde_json::json!(callers));
+    }
+    let linked = &connected["symbols"][0]["methods"];
+    assert_eq!(linked[0]["private_review"]["reachability"], "no_entry_path");
+    for i in 1..=4 {
+        assert_eq!(linked[i]["private_review"]["reachability"], "entry_path");
+    }
+    assert_eq!(isolated["findings"], serde_json::json!([]));
+}
+
+#[test]
+fn uncertain_private_entries_protect_their_callees_but_known_paths_win() {
+    let root = std::env::temp_dir().join(format!("briarpatch-hooks-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("hooks.php"),
+        r"<?php
+class Hooks {
+    #[Listener]
+    private function event() { $this->dispatch(); }
+    private function dispatch() { $this->event(); $this->save(); }
+    private function save() { $this->flush(); array_map([$this, 'format'], []); }
+    private function flush() {}
+    private function format($value) { return $value; }
+    protected function run() { $this->flush(); }
+}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let methods = &report["symbols"][0]["methods"];
+    for (i, reason) in ["attribute", "uncertain_caller", "uncertain_caller"]
+        .iter()
+        .enumerate()
+    {
+        let review = &methods[i]["private_review"];
+        assert_eq!(review["reachability"], "uncertain");
+        assert_eq!(review["reason"], *reason);
+    }
+    assert_eq!(methods[3]["private_review"]["reachability"], "entry_path");
+    assert!(methods[3]["private_review"].get("reason").is_none());
+    let callback = &methods[4]["private_review"];
+    assert_eq!(callback["reachability"], "uncertain");
+    assert_eq!(callback["private_callers"], serde_json::json!([2]));
+}

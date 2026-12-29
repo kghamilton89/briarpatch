@@ -305,11 +305,17 @@ source order cannot hide an indirect reference. Match literal names within
 that class and retain only the reason for uncertainty. Computed dispatch
 can affect every private method in the class.
 
-After a complete scan, join calls, first-class references and callback
-arguments to methods by declaration indices. A resolved reference takes
-precedence over a hint. This keeps unrelated classes with same-name methods
-independent. A method can call itself without any entry point reaching it,
-so keep [these results](research/private-methods.md) out of enforced checks.
+After a complete scan, use resolved declaration indices for targets and
+the enclosing method's file, line and column for callers. Source positions
+survive sorting the declarations. Closures inherit the enclosing method.
+A nested class or named function starts a fresh scope.
+
+Within each class, follow calls, first-class references and callbacks
+from outside the reviewed methods. Then propagate uncertainty from methods
+with indirect-use hints to any remaining methods they can reach. The
+iterative traversal visits each method at most once and leaves isolated
+cycles without an entry path. Even a public caller may never run, so keep
+[these results](research/private-methods.md) out of enforced checks.
 
 ### Composer mapping evidence
 

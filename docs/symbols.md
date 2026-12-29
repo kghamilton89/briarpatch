@@ -313,6 +313,22 @@ call or callback can put the whole class in doubt (`dynamic_dispatch`).
 A matching string or a call on an unknown receiver can hide an individual
 use (`possible_name`).
 
+For a `referenced` method, inspect `reachability` to see where the chain
+of references starts. In the example above, `prepare` has an `entry_path`
+through the public method `send`. If `prepare` only called itself, it
+would still be `referenced` but have `no_entry_path`.
+
+| Reachability | Meaning |
+| --- | --- |
+| `entry_path` | A path starts outside the reviewed private methods of this class. Public, protected and magic methods count as possible callers, as do references outside the class. |
+| `uncertain` | A hint affects this method or one of its callers. The latter gives `reason` of `uncertain_caller`. |
+| `no_entry_path` | Only isolated private methods point here. Review the chain or cycle together. |
+
+When present, `private_callers` lists the distinct zero-based indices of
+immediate private callers in the same class's `methods` array. The list
+includes callable creation and callback arguments. An entry path shows
+a possible use even when a closure is never invoked.
+
 These hints are local to the declaring class. Check for reflection, names
 built at runtime, framework hooks and uses outside the scan before removing
 anything. The [labelled examples](../research/private-methods.md) show how

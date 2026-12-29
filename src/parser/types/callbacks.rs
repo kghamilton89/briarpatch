@@ -63,6 +63,7 @@ impl Collector<'_> {
                 let (form, value) = self.callback_value(expr)?;
                 let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
                 return Some(Callback {
+                    caller: self.scope.method,
                     builtin,
                     namespace_candidate: namespace_candidate.map(|local| local.name.clone()),
                     form,
