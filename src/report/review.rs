@@ -4,6 +4,7 @@ use crate::symbols::{
     methods::Method,
     private::{Reachability, Review},
 };
+use std::collections::HashSet;
 use std::io::{self, Write};
 
 impl Report {
@@ -28,6 +29,7 @@ impl Report {
     fn write_functions(&self, out: &mut impl Write) -> io::Result<()> {
         let mut candidates = 0;
         let mut uncertain = 0;
+        let mut candidate_files = HashSet::new();
         for site in &self.callables.functions {
             let function = &site.item;
             match &function.function_review {
@@ -35,6 +37,10 @@ impl Report {
                 Some(FunctionReview::Uncertain { .. }) => uncertain += 1,
                 Some(FunctionReview::NoReferenceFound) => {
                     candidates += 1;
+                    // A lossy filename could match a different file's include.
+                    if !site.path.contains(char::REPLACEMENT_CHARACTER) {
+                        candidate_files.insert(site.path.as_str());
+                    }
                     writeln!(
                         out,
                         "{}:{}:{}: {}() — No recognised reference in this scan.",
@@ -45,6 +51,24 @@ impl Report {
                     )?;
                 }
                 None => return Err(io::Error::other("Missing function review.")),
+            }
+        }
+        // A load site applies to the whole file, regardless of how many helpers it declares.
+        for site in &self.file_includes {
+            let link = &site.item;
+            if let Some(target) = link.target()
+                && target != site.path
+                && candidate_files.contains(target)
+            {
+                writeln!(
+                    out,
+                    "  Possible file load at {}:{}:{} — {} {}",
+                    single_line(&site.path),
+                    link.line,
+                    link.column,
+                    link.kind,
+                    single_line(target)
+                )?;
             }
         }
         writeln!(

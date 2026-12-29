@@ -927,6 +927,8 @@ fn project_review_keeps_indirect_calls_and_autoloaded_helpers_off_the_list() {
         r"<?php
 namespace App;
 function spare() {}
+function otherSpare() {}
+require_once __DIR__ . '/a.php';
 function direct() {}
 function factory() {}
 function filter() {}
@@ -943,6 +945,10 @@ use function App\factory as make;
 $fn = make(...);
 array_filter([], 'App\filter');
 $stored = '\App\STORED';
+require_once __DIR__ . '/a.php';
+include __DIR__ . '/helpers.php';
+include 'a.php';
+if ($enabled) include __DIR__ . '/a.php';
 ",
     )
     .unwrap();
@@ -996,13 +1002,25 @@ $stored = '\App\STORED';
     assert!(complete.status.success());
     let text = String::from_utf8(complete.stdout).unwrap();
     assert!(text.contains(r"a.php:3:10: App\spare()"));
-    assert!(text.contains("Named functions for review (advisory): 1, uncertain: 4"));
+    assert!(text.contains("Named functions for review (advisory): 2, uncertain: 4"));
+    let loads: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("Possible file load"))
+        .collect();
+    assert_eq!(
+        loads,
+        [
+            "  Possible file load at b.php:6:1 — require_once a.php",
+            "  Possible file load at b.php:9:15 — include a.php",
+        ]
+    );
     assert!(text.contains(r"App\Receipt::legacy"));
     assert!(plain.status.success());
     assert_eq!(partial.status.code(), Some(2));
     let text = String::from_utf8(partial.stdout).unwrap();
     assert!(text.contains("review withheld"));
     assert!(!text.contains("App"));
+    assert!(!text.contains("Possible file load"));
 }
 
 #[test]

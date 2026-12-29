@@ -28,8 +28,14 @@ startup files. A [registration study](research/file-paths.md) found
 missing paths to 164 registered controllers. [Configuring three route
 files](docs/symbols.md#configured-entry-points) recovered all 164 paths
 without changing Composer manifests. The 89 phpMyAdmin controllers
-still need a configured route file. Next, review the evidence for M11
-against labelled examples. Keep untraced files off the review list.
+still need a configured route file.
+
+The [named function study](research/file-paths.md#named-functions-in-included-files)
+found four test helpers with no visible caller in a file loaded by two
+tests. The text review now shows those load sites. All five BookStack
+controls stayed off the list and all five deliberate naming mistakes
+surfaced. Next, decide which findings can establish unused code within a
+defined scope. Keep untraced files and uncertain uses out of enforcement.
 
 **M12 is complete for the initial Laravel scope.** The
 [Laravel support matrix](docs/laravel.md) covers six snapshots of three
