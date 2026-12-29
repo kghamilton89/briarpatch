@@ -463,6 +463,9 @@ or a parsed path that cannot be represented in UTF-8 omits the object.
 External callers, framework registration, custom entry points and dynamic
 names can all hide uses. **A missing path is no reason to delete a file.**
 
+See the [Laravel support matrix](laravel.md) for verified versions,
+application examples and limits.
+
 ### Laravel authorization policies
 
 Laravel can find a policy by the model's name. For example, when a file
