@@ -48,7 +48,9 @@ The [GitHub Action](docs/ci.md#github-action) builds a pinned revision and
 annotates pull requests. The [Composer package](docs/composer.md) bundles
 the native builds for offline installation. Rehearsals test the
 [Homebrew formula](docs/homebrew.md) on Apple silicon and Linux x64.
-Public download checks and the guides at briarpatch.dev remain open.
+The [website](CONTRIBUTING.md#preview-the-website) builds the usage
+guides from the repository. Verify the public downloads and the
+briarpatch.dev domain before closing M14.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

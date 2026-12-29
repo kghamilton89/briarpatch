@@ -2,10 +2,10 @@ name: Release binaries
 
 on:
   pull_request:
-    paths-ignore: ['**/*.md', 'assets/**', 'docs/**', 'research/**']
+    paths-ignore: ['**/*.md', 'assets/**', 'docs/**', 'research/**', 'site/**', '.github/workflows/site.yml']
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', 'assets/**', 'docs/**', 'research/**']
+    paths-ignore: ['**/*.md', 'assets/**', 'docs/**', 'research/**', 'site/**', '.github/workflows/site.yml']
   workflow_dispatch:
     inputs:
       draft:
