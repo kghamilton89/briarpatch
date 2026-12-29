@@ -27,9 +27,22 @@ impl Project {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
+    fn baseline(&self, expected: i32) -> Output {
+        self.command("baseline", &[], expected)
+    }
+
+    fn against_baseline(&self, expected: i32) -> serde_json::Value {
+        let output = self.run(&["--baseline", "--format", "json"], expected);
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
     fn run(&self, args: &[&str], expected: i32) -> Output {
+        self.command("check", args, expected)
+    }
+
+    fn command(&self, command: &str, args: &[&str], expected: i32) -> Output {
         let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
-            .arg("check")
+            .arg(command)
             .arg(&self.0)
             .args(args)
             .output()
@@ -418,4 +431,91 @@ class Tree extends Base {
     }
     assert_eq!(report.matches("direct recursion +1").count(), 4, "{report}");
     assert!(report.contains("Violations: 4"));
+}
+
+#[test]
+fn baseline_follows_the_symbol_and_only_accepts_the_recorded_ceiling() {
+    let project = Project::new("ceilings");
+    project.write("briarpatch.toml", "max_parameters = 1");
+    let source = r"<?php namespace App; class A { function save($a, $b, $c) {} }";
+    project.write("A.php", source);
+    project.baseline(0);
+    project.check(1); // The file alone never opts a project into baselining.
+    fs::rename(project.0.join("A.php"), project.0.join("Moved.php")).unwrap();
+    project.write("Moved.php", &source.replace("class A", "\n\nclass A"));
+    assert_eq!(project.against_baseline(0)["baseline"]["matched"], 1);
+
+    project.write("Moved.php", &source.replace(", $c", ""));
+    assert_eq!(project.against_baseline(0)["baseline"]["matched"], 1);
+    project.write("Moved.php", &source.replace("$c", "$c, $d"));
+    let worse = project.against_baseline(1);
+    assert_eq!(worse["findings"][0]["score"], 4);
+    assert_eq!(worse["findings"][0]["previous_score"], 3);
+    project.run(&["--baseline", "--report-only"], 0);
+
+    project.write("Moved.php", &source.replace("class A", "class B"));
+    let renamed = project.against_baseline(1);
+    assert_eq!(renamed["findings"][0]["symbol"], r"App\B::save");
+    assert_eq!(renamed["baseline"]["stale"][0]["symbol"], r"App\A::save");
+    project.write("Moved.php", source);
+    project.write("briarpatch.toml", "max_parameters = 2");
+    assert_eq!(
+        project.against_baseline(1)["baseline"]["stale"][0]["limit"],
+        1
+    );
+}
+
+#[test]
+fn baseline_does_not_guess_between_duplicate_declarations_or_callbacks() {
+    let project = Project::new("ambiguous");
+    project.write("briarpatch.toml", "max_parameters = 1");
+    let source = "<?php function named($a, $b) { return fn($x, $y) => $x + $y; }";
+    project.write("Callbacks.php", source);
+    project.baseline(0);
+    project.write(
+        "Callbacks.php",
+        &source.replace("return", "$f = fn() => 0; return"),
+    );
+    assert_eq!(project.against_baseline(0)["baseline"]["matched"], 2);
+
+    project.write("Copy.php", "<?php function NAMED() {}");
+    let result = project.against_baseline(1);
+    assert_eq!(result["baseline"]["ambiguous"][0]["symbol"], "named");
+    assert_eq!(result["findings"][0]["symbol"], "named");
+    project.write("Copy.php", source);
+    let result = project.against_baseline(1);
+    assert_eq!(result["baseline"]["ambiguous"].as_array().unwrap().len(), 2);
+    assert_eq!(result["findings"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn incomplete_analysis_and_invalid_snapshots_cannot_hide_violations() {
+    let project = Project::new("invalid-baseline");
+    project.write("briarpatch.toml", "max_parameters = 1");
+    project.write("Valid.php", "<?php function f($a, $b) {}");
+    project.write("Broken.php", "<?php function (");
+    let snapshot = project.0.join("briarpatch.baseline.json");
+    project.baseline(2);
+    assert!(!snapshot.exists());
+
+    project.write("Broken.php", "<?php");
+    project.against_baseline(2);
+    project.baseline(0);
+    let original = fs::read(&snapshot).unwrap();
+    project.write("Broken.php", "<?php function (");
+    let partial = project.against_baseline(2);
+    assert_eq!(partial["findings"][0]["symbol"], "f");
+    assert!(partial.get("baseline").is_none());
+
+    project.write("Broken.php", "<?php function g($x, $y) {}");
+    project.baseline(2);
+    assert_eq!(fs::read(&snapshot).unwrap(), original);
+    let mut invalid: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    let duplicate = invalid["entries"][0].clone();
+    invalid["entries"].as_array_mut().unwrap().push(duplicate);
+    fs::write(&snapshot, invalid.to_string()).unwrap();
+    let result = project.against_baseline(2);
+    assert_eq!(result["errors"][0]["path"], "briarpatch.baseline.json");
+    assert_eq!(result["findings"].as_array().unwrap().len(), 2);
+    project.run(&["--report-only", "--baseline"], 2);
 }

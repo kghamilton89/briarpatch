@@ -1,3 +1,5 @@
+mod baseline;
+
 use crate::{
     engine::{Evidence, Finding, Location},
     project::{Entry, Outcome},
@@ -29,6 +31,8 @@ pub struct Report {
     ignored: usize,
     findings: Vec<Violation>,
     errors: Vec<Problem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    baseline: Option<baseline::Summary>,
 }
 
 #[derive(Serialize)]
@@ -113,6 +117,7 @@ impl Report {
             ignored,
             findings,
             errors,
+            baseline: None,
         }
     }
 
@@ -149,6 +154,9 @@ impl Report {
             self.ignored,
             self.errors.len()
         )?;
+        if let Some(summary) = &self.baseline {
+            summary.write(out)?;
+        }
         if let Format::Text = format {
             writeln!(out, "Violations: {}", self.findings.len())?;
         }
@@ -164,6 +172,8 @@ struct Violation {
     rule: &'static str,
     symbol: String,
     score: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_score: Option<u64>,
     limit: u32,
     evidence: Vec<Detail>,
 }
@@ -236,6 +246,7 @@ impl Violation {
             rule: finding.rule,
             symbol: finding.symbol,
             score: finding.score,
+            previous_score: None,
             limit: finding.limit,
             evidence,
         }
@@ -253,6 +264,9 @@ impl Violation {
             self.score,
             self.limit
         )?;
+        if let Some(previous) = self.previous_score {
+            writeln!(out, "  baseline score: {previous}")?;
+        }
         for detail in &self.evidence {
             match detail {
                 Detail::Decision {

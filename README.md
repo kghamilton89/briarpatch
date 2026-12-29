@@ -9,7 +9,8 @@ the same analysis engine, project configuration and baseline that CI uses.
 **Status** — Working alpha from source. Five [function health checks](#function-health)
 run locally and in [GitHub Actions](docs/ci.md). Text and JSON reports include
 the evidence behind each finding. Try [report-only checks](docs/ci.md#report-only-checks)
-on an existing application. Baselines and exceptions are planned.
+on an existing application, then [record a baseline](docs/ci.md#baselines)
+to enforce new findings. Individual exceptions are planned.
 
 ## Try the CI example
 
@@ -71,6 +72,12 @@ src/Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)
 Use `--format json` after the directory to get a [machine-readable report](docs/ci.md#json-report).
 The exit codes are the same in both formats. Add `--report-only` to return
 0 for a completed scan with findings. Incomplete scans still return 2.
+
+To adopt checks on an existing project, run `briarpatch baseline <directory>`
+once and review the generated `briarpatch.baseline.json`. Commit it with
+the configuration. Use `briarpatch check <directory> --baseline` locally and
+in CI. Only new findings and scores above the recorded ceilings fail a
+complete check. Ambiguous matches remain visible.
 
 Configure at least one limit. Each must be an integer from 0 to 4,294,967,295.
 Omitting a rule disables it. A score equal to the limit passes.

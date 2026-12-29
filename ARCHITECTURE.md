@@ -149,6 +149,27 @@ A finding needs a stable rule identifier, project-relative path, source range,
 symbol when available, evidence and severity. A scored finding includes its
 value and limit. Keep the explanation independent of the output format.
 
+## Baseline matching
+
+The [baseline](docs/ci.md#baselines) records version 1 entries with a qualified
+symbol, rule, configured limit and observed score. The visitor counts all
+concrete declarations when baselining, including those without violations.
+An allowance applies only to a unique declaration with the same rule and
+limit. Symbol matching folds ASCII case. A different body under the same
+named symbol can retain its allowance up to the saved score.
+
+For anonymous code the identity includes the enclosing callable or namespace
+and an XXH3-128 fingerprint of the measured source span with CRLF normalised
+to LF. This keeps source code out of the file and avoids relying on line
+numbers or sibling order. Identical anonymous definitions in one scope are
+ambiguous. The fingerprint is for matching only. Changes to the algorithm
+or measured span require a baseline format review.
+
+The locked build adds one Rust package, `xxhash-rust` 0.8.21, with the
+`xxh3` feature and no additional dependencies. The December 2026 review
+found a November 2026 release under the Boost Software License 1.0.
+Only baseline scans collect identities and fingerprint anonymous code.
+
 ## Performance targets
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files
@@ -163,9 +184,6 @@ clean scan.
 - **Scoring.** Document branches, logical operator sequences, closures,
   recursion and PHP-specific constructs using hand-scored examples. Treat
   defaults as hypotheses until calibration.
-- **Baselines.** Match stable rule and symbol identity with supporting evidence.
-  Store the measured value separately so a regression stays visible. Never
-  rely on line numbers alone or silently accept ambiguous matches.
 - **Duplication.** Index normalised token sequences, then verify matches against
   the tokens before reporting ranges. Bound work on repetitive inputs.
 - **Reachability.** Track known references and unresolved dynamic uses. Cover

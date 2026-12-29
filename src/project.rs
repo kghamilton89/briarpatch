@@ -1,5 +1,5 @@
 use crate::engine::{Config, Finding};
-use crate::parser::{Diagnostic, Parser};
+use crate::parser::{Declarations, Diagnostic, Parser};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,8 +15,12 @@ pub enum Outcome {
     Failed(String),
 }
 
-pub fn scan(root: &Path, config: Option<&Config>) -> Vec<Entry> {
-    let mut parser = Parser::new();
+pub fn scan(
+    root: &Path,
+    config: Option<&Config>,
+    declarations: Option<&mut Declarations>,
+) -> Vec<Entry> {
+    let mut parser = Parser::new(declarations);
     let mut results = Vec::new();
     let mut pending = vec![PathBuf::new()];
     while let Some(dir) = pending.pop() {

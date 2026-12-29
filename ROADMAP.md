@@ -1,9 +1,9 @@
 # Roadmap
 
 **M0 through [M7](research/calibration/README.md) are complete.** The working
-alpha builds from source. M8 is next. Track existing findings so a team
-can block regressions while it tackles the backlog. Keep narrow exceptions
-reviewable and flag stale or ambiguous matches.
+alpha builds from source. M8 is in progress. [Baselines](docs/ci.md#baselines)
+cover existing findings. Individually reviewed exceptions with reasons and
+stale or ambiguous match reporting are next.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

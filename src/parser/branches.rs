@@ -1,5 +1,5 @@
 use super::{
-    Diagnostic,
+    Declarations, Diagnostic,
     cognitive::{self, Target},
 };
 use crate::engine::{Branch, Config, Decision, Finding, Location, Metrics, check_function};
@@ -18,10 +18,14 @@ pub(super) fn check(
     program: &Program<'_, '_>,
     map: &SourceMap,
     config: &Config,
+    source: &str,
+    declarations: Option<&mut Declarations>,
 ) -> Result<Vec<Finding>, Diagnostic> {
     let mut visitor = Branches {
         map,
         config,
+        source,
+        declarations,
         findings: Vec::new(),
         current: None,
         expression_depth: 0,
@@ -38,6 +42,7 @@ pub(super) fn check(
 
 #[derive(Default)]
 struct Function {
+    identity: Option<String>,
     // A try group affects physical nesting. Only its catches add cognitive depth.
     cognitive_depth: u32,
     recursion_target: Option<Target>,
@@ -48,6 +53,8 @@ struct Function {
 struct Branches<'a> {
     map: &'a SourceMap,
     config: &'a Config,
+    source: &'a str,
+    declarations: Option<&'a mut Declarations>,
     findings: Vec<Finding>,
     current: Option<Function>,
     expression_depth: usize,
@@ -68,6 +75,31 @@ impl Branches<'_> {
         result
     }
 
+    fn needs_names(&self) -> bool {
+        self.config.max_cognitive_complexity.is_some() || self.declarations.is_some()
+    }
+
+    fn register(&mut self, name: &str, target: Option<&Target>, source: &str) -> Option<String> {
+        let counts = self.declarations.as_mut()?;
+        let identity = match (target, &self.class) {
+            (Some(Target::Function(qualified)), _) => qualified.clone(),
+            (Some(Target::Method(_)), Some(class)) => format!("{class}::{name}"),
+            _ => {
+                // A callback's position among its siblings changes when one is inserted.
+                let owner = self
+                    .current
+                    .as_ref()
+                    .and_then(|f| f.identity.as_deref())
+                    .or_else(|| self.names.namespace())
+                    .unwrap_or("");
+                let digest = xxhash_rust::xxh3::xxh3_128(source.replace("\r\n", "\n").as_bytes());
+                format!("{owner}::{name}@{digest:032x}")
+            }
+        };
+        counts.record(&identity);
+        Some(identity)
+    }
+
     fn function(
         &mut self,
         name: &str,
@@ -77,14 +109,20 @@ impl Branches<'_> {
         target: Option<Target>,
         walk_body: impl FnOnce(&mut Self) -> Walk,
     ) -> Walk {
-        if end <= start.start {
+        let Some(source) = self
+            .source
+            .get(start.start as usize..end as usize)
+            .filter(|s| !s.is_empty())
+        else {
             return ControlFlow::Break(Diagnostic {
                 location: Some(self.location(start)),
                 message: "missing function source range".into(),
             });
-        }
+        };
+        let identity = self.register(name, target.as_ref(), source);
         let outer = self.current.replace(Function {
-            recursion_target: target,
+            identity,
+            recursion_target: self.config.max_cognitive_complexity.and(target),
             ..Function::default()
         });
         walk_body(self)?;
@@ -100,7 +138,7 @@ impl Branches<'_> {
         function.metrics.parameters = parameters;
         check_function(
             self.config,
-            name,
+            function.identity.as_deref().unwrap_or(name),
             self.location(start),
             function.metrics,
             &mut self.findings,
@@ -117,9 +155,8 @@ impl Branches<'_> {
             method.name.span,
             body.span.end,
             method.params.len(),
-            self.config
-                .max_cognitive_complexity
-                .map(|_| Target::Method(method.name.or_error().to_owned())),
+            self.needs_names()
+                .then(|| Target::Method(method.name.or_error().to_owned())),
             |v| v.visit_block(body),
         )
     }
@@ -322,9 +359,8 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
                     f.name.span,
                     f.body.span.end,
                     f.params.len(),
-                    self.config
-                        .max_cognitive_complexity
-                        .map(|_| Target::Function(cognitive::qualified(name, &self.names))),
+                    self.needs_names()
+                        .then(|| Target::Function(cognitive::qualified(name, &self.names))),
                     |v| v.visit_block(f.body),
                 );
             }
