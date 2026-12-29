@@ -2285,25 +2285,33 @@ fn laravel_bootstrap_traces_named_route_files_only_on_the_application_builder() 
     for file in ["web", "api", "commands", "channels", "unused"] {
         fs::write(root.join(format!("routes/{file}.php")), "<?php").unwrap();
     }
-    fs::write(
-        root.join("bootstrap/app.php"),
-        r"<?php
+    let bootstrap = root.join("bootstrap/app.php");
+    let source = r"<?php
 use Illuminate\Foundation\Application as App;
 Other::configure()->withRouting(web: __DIR__.'/../routes/unused.php');
 App::configure()->withRouting(using: fn() => null, web: __DIR__.'/../routes/unused.php');
 return App::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        /* routing callback */
         api: __DIR__.'/../routes/' . 'api.php',
         commands: __DIR__.'/../routes/commands.php',
         channels: __DIR__.'/../routes/channels.php',
         health: __DIR__.'/../routes/unused.php',
     )->create();
-",
-    )
-    .unwrap();
+";
+    fs::write(&bootstrap, source).unwrap();
     let report = symbols(&root, 0);
+    let with_callback = |value: &str| {
+        let custom = source.replace("/* routing callback */", &format!("using: {value},"));
+        fs::write(&bootstrap, custom).unwrap();
+        symbols(&root, 0)
+    };
+    let routed = with_callback("static function () {}");
+    let explicit_default = with_callback("null");
     fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(explicit_default["laravel_routes"], report["laravel_routes"]);
     let routes = report["laravel_routes"].as_array().unwrap();
     assert_eq!(routes.len(), 4);
     for (site, kind) in routes.iter().zip(["web", "api", "commands", "channels"]) {
@@ -2320,6 +2328,14 @@ return App::configure(basePath: dirname(__DIR__))
             .get("routes/unused.php")
             .is_none()
     );
+
+    let sites = routed["laravel_routes"].as_array().unwrap();
+    assert_eq!(sites, &routes[2..]);
+    let paths = &routed["file_reachability"];
+    assert_eq!(paths["routes/commands.php"]["from"], "bootstrap/app.php");
+    assert_eq!(paths["routes/channels.php"]["from"], "bootstrap/app.php");
+    assert!(paths.get("routes/web.php").is_none());
+    assert!(paths.get("routes/api.php").is_none());
 }
 
 #[test]
