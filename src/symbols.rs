@@ -25,6 +25,10 @@ pub struct Declaration {
     pub hints: private::Hints,
     #[serde(skip)]
     pub config_path: laravel::ConfigPath,
+    #[serde(skip)]
+    pub is_abstract: bool,
+    #[serde(skip)]
+    pub command_load: Option<(u32, u32)>,
     pub kind: Kind,
     pub name: Option<String>,
     pub line: u32,
@@ -121,7 +125,7 @@ pub fn resolve(
     references: &mut [Site<Relation<ClassUse>>],
     calls: &mut [Site<methods::Call>],
     callables: &mut callables::Evidence,
-) {
+) -> TypeIndex {
     let mut index = TypeIndex::new();
     for (position, symbol) in symbols.iter().enumerate() {
         let declaration = &symbol.declaration;
@@ -156,4 +160,5 @@ pub fn resolve(
     }
     callables.resolve(symbols, &index);
     private::review(symbols, &index, calls, callables);
+    index
 }

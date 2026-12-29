@@ -114,6 +114,36 @@ trace. Removing only `channels` restored the path through
 `app/Providers/BroadcastServiceProvider.php`. Both changes left the
 Subsonic registration intact.
 
+## Laravel console commands
+
+In the three pinned applications below, count concrete command classes
+under `app/Console/Commands/` independently of the scan. Verify the
+namespace and filename against the production mapping. Of the 61 classes,
+57 directly extend the imported `Illuminate\Console\Command`. Four Koel
+storage commands extend the abstract `SetupStorageCommand` instead.
+Exclude that base class and three traits from the command count.
+
+| Application | Registration site | Before | With discovery | Loader removed |
+| --- | --- | ---: | ---: | ---: |
+| BookStack | `app/Console/Kernel.php` line 29 | 0/17 | 17/17 | 0/17 |
+| LinkAce | `app/Console/Kernel.php` line 39 | 0/12 | 12/12 | 0/12 |
+| Koel | `bootstrap/app.php` line 30 | 0/32 | 32/32 | 0/32 |
+
+To repeat this comparison, use the [snapshots below](#reproduce) and run
+`briarpatch parse <project> --symbols` without configured entry points.
+Compare the files with `via` equal to `laravel_command` against the class
+list. The four supporting files all have `relation` paths. The previous
+[build](https://github.com/kghamilton89/briarpatch/commit/901e5d4b21d02fec9c9341461edfcd79b160f50f)
+had no paths to any of these 65 files.
+
+For the last column, remove the directory load in each kernel in a
+temporary copy. In Koel change the receiver of `Application::configure`
+to an unrelated class. This also disconnects other bootstrap conventions.
+As a separate control, leave each loader intact and remove only the
+production PSR-4 mapping to `app/`. All 61 command paths disappear again.
+These checks establish possible file paths. They cannot establish that
+a command ran or was scheduled.
+
 ## Called and dormant helpers
 
 Each two-file example has one entry point and one helper containing a

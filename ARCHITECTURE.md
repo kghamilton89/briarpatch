@@ -457,6 +457,13 @@ a helper declared in a later file can rule out a match. Keep these links
 separate from ordinary PHP includes. A framework convention cannot prove
 that a helper runs at Composer startup.
 
+For [console commands](docs/symbols.md#laravel-console-commands), wait
+until the type index and production Composer lookups are available.
+[Command discovery](src/symbols/laravel/commands.rs) follows unique parent
+links iteratively and caches ancestry within the scan. Link the loader to
+each concrete command. Let ordinary type relations reach shared bases
+and traits. A directory name alone adds no paths.
+
 For [provider files](docs/symbols.md#laravel-provider-files), connect a
 bootstrap call to the file containing the registrations. Ordinary class
 references then lead to provider declarations. This preserves the source

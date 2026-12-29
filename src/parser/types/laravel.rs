@@ -10,6 +10,29 @@ use php_ast::{
 };
 
 impl Collector<'_> {
+    // Accept only a direct statement in commands(), outside nested
+    // callbacks and conditions. Check the owning class after resolution.
+    pub(super) fn command_load(&self, method: &MethodDecl<'_, '_>) -> Option<(u32, u32)> {
+        for stmt in method.body?.stmts.iter() {
+            if let StmtKind::Expression(expr) = &stmt.kind
+                && let ExprKind::MethodCall(call) = &unwrapped(expr).kind
+                && identifier(call.method, "load")
+                && matches!(&unwrapped(call.object).kind, ExprKind::Variable(v) if v.as_str() == "this")
+                && let [arg] = &call.args[..]
+                && arg.name.is_none()
+                && let ArgKind::Value(value) = &arg.kind
+                && matches!(include_operand(value), Operand::FromDirectory(path) if path == "/Commands")
+            {
+                return Some(
+                    self.map
+                        .offset_to_line_col(call.method.span.start)
+                        .to_one_based(),
+                );
+            }
+        }
+        None
+    }
+
     pub(super) fn laravel_base_path(
         &mut self,
         operand: &Expr<'_, '_>,

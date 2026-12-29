@@ -158,6 +158,8 @@ impl Collector<'_> {
             kind,
             hints: Hints::for_type(kind),
             config_path: Default::default(),
+            is_abstract: false,
+            command_load: None,
             name: id
                 .and_then(|id| id.as_str())
                 .map(|name| qualified(name, &self.names)),
@@ -241,6 +243,8 @@ impl Collector<'_> {
         };
         if name.eq_ignore_ascii_case("configPath") {
             self.parsed.types[owner].config_path = laravel::config_path(method, &self.names);
+        } else if name.eq_ignore_ascii_case("commands") && !method.modifiers.is_static {
+            self.parsed.types[owner].command_load = self.command_load(method);
         }
         if self.parsed.types[owner].hints.tracks_names() {
             self.collect_closure_calls(method);
@@ -417,6 +421,7 @@ impl Collector<'_> {
         self.declare(Kind::Class, class.name, span);
         // Calls and callback strings can precede their declarations.
         if let Some(owner) = self.scope.owner {
+            self.parsed.types[owner].is_abstract = class.modifiers.is_abstract;
             let hints = &mut self.parsed.types[owner].hints;
             for member in class.body.members.iter() {
                 if let ClassMemberKind::Method(method) = &member.kind

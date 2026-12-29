@@ -1,4 +1,6 @@
 //! A Laravel registration is a possible file edge, never a new entry point.
+mod commands;
+
 use super::{
     ClassUse, Link, Relation, Resolution, Site, Symbol, includes,
     methods::{Call, Operator, Receiver},
@@ -81,6 +83,7 @@ pub enum ProviderList {
 #[derive(Default)]
 pub struct Evidence {
     pub routes: Vec<Site<Route>>,
+    pub(super) commands: Vec<Site<commands::Command>>,
     configs: HashSet<String>,
     bootstrap_providers: bool,
 }
@@ -93,9 +96,8 @@ pub(super) const PROVIDERS: &str = "bootstrap/providers.php";
 impl Evidence {
     // Only configure() opts into the bootstrap list. A traditional
     // constructor can still load the providers key from app configuration.
-    pub(super) fn builder(&self, site: &Site<Call>) -> bool {
-        (self.bootstrap_providers || !self.configs.is_empty())
-            && site.path == BOOTSTRAP
+    pub(super) fn builder(site: &Site<Call>) -> bool {
+        site.path == BOOTSTRAP
             && matches!(site.item.operator, Operator::Scoped)
             && matches!(&site.item.receiver, Receiver::Named { name } if name.eq_ignore_ascii_case(APPLICATION))
             && site

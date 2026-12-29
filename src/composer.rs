@@ -15,12 +15,32 @@ use std::{
 pub struct Evidence {
     #[serde(skip)]
     pub requires_laravel: bool,
+    #[serde(skip)]
+    pub app_namespace: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     psr4: Option<Lookups>,
     #[serde(skip_serializing_if = "Option::is_none")]
     autoload: Option<autoload::Report>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     composer_bin: Vec<autoload::Source>,
+}
+
+impl Evidence {
+    pub fn production_matches(&self, name: &str, file: &str) -> bool {
+        matches!(self.psr4.as_ref().and_then(|map| map.get(name)),
+            Some(Lookup { production: Selection::Matched { path, .. }, .. }) if path == file)
+    }
+}
+
+// Laravel derives the application namespace from the production mapping
+// for app/. Multiple candidates would make the result order-dependent.
+fn app_namespace(mappings: &Mappings) -> Option<String> {
+    let mut candidates = mappings.iter().filter(|(_, dirs)| {
+        dirs.iter()
+            .any(|d| matches!(d, Directory::Local(path) if path == "app/"))
+    });
+    let (prefix, _) = candidates.next()?;
+    (!prefix.is_empty() && candidates.next().is_none()).then(|| prefix.clone())
 }
 
 type Lookups = BTreeMap<String, Lookup>;
@@ -222,6 +242,7 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     }
     Ok(Evidence {
         requires_laravel,
+        app_namespace: app_namespace(&production),
         psr4: has_psr4.then(|| lookups(&files, names, production, dev)),
         autoload: rules.report(dev_rules, &files, entries),
         composer_bin: bins

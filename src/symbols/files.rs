@@ -132,6 +132,16 @@ pub fn trace(
             route.column,
         );
     }
+    for site in &laravel.commands {
+        let command = &site.item;
+        graph.add(
+            &site.path,
+            &symbols[command.target].path,
+            "laravel_command",
+            command.line,
+            command.column,
+        );
+    }
     for site in classes {
         let reference = &site.item;
         if let Some(config) = laravel.config_for_new(site, symbols) {
@@ -168,7 +178,7 @@ pub fn trace(
     }
     for site in calls {
         let call = &site.item;
-        if laravel.builder(site) {
+        if laravel::Evidence::builder(site) {
             if laravel.has_bootstrap_providers() {
                 graph.add(
                     &site.path,
