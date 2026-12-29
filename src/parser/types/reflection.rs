@@ -2,7 +2,7 @@
 //! object to inspect metadata or invoke the method much later.
 use super::{Collector, Expr, ExprKind, Receiver, callbacks, unwrapped};
 use crate::symbols::callables::Reflection;
-use php_ast::{Arg, ArgKind};
+use php_ast::{Arg, ArgKind, BinaryOp};
 
 impl Collector<'_> {
     pub(super) fn reflected_method(&self, expr: &Expr<'_, '_>) -> Option<Reflection> {
@@ -32,10 +32,22 @@ impl Collector<'_> {
                 )
             }
             ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) => {
-                if !matches!(&call.method.kind, ExprKind::Identifier(id) if id.as_str().eq_ignore_ascii_case("getMethod"))
-                {
+                let ExprKind::Identifier(id) = &call.method.kind else {
                     return None;
-                }
+                };
+                let method = if id.as_str().eq_ignore_ascii_case("getMethod") {
+                    argument(&call.args, 0, "name")
+                } else if id.as_str().eq_ignore_ascii_case("getMethods") {
+                    if let Some(filter) = argument(&call.args, 0, "filter")
+                        && self.excludes_private(filter)
+                    {
+                        return None;
+                    }
+                    // Enumeration can expose any private method of the inspected class.
+                    None
+                } else {
+                    return None;
+                };
                 let ExprKind::New(new) = &unwrapped(call.object).kind else {
                     return None;
                 };
@@ -49,10 +61,7 @@ impl Collector<'_> {
                 } else {
                     return None;
                 };
-                (
-                    argument(&new.args, 0, param)?,
-                    argument(&call.args, 0, "name"),
-                )
+                (argument(&new.args, 0, param)?, method)
             }
             _ => return None,
         };
@@ -63,6 +72,25 @@ impl Collector<'_> {
             _ => return None,
         };
         Some(self.reflection_site(expr, class, method.and_then(literal)))
+    }
+
+    fn excludes_private(&self, filter: &Expr<'_, '_>) -> bool {
+        let non_private = |expr| {
+            let ExprKind::ClassConstAccess(access) = &unwrapped(expr).kind else {
+                return false;
+            };
+            matches!(&access.member.kind, ExprKind::Identifier(id)
+                if matches!(id.as_str(), "IS_PUBLIC" | "IS_PROTECTED"))
+                && matches!(self.receiver(access.class), Receiver::Named { name }
+                    if name.eq_ignore_ascii_case("ReflectionMethod"))
+        };
+        // PHP accepts any matching flag. Even IS_PUBLIC | IS_STATIC can select private methods.
+        match &filter.kind {
+            ExprKind::Binary(op) if op.op == BinaryOp::BitwiseOr => {
+                non_private(op.left) && non_private(op.right)
+            }
+            _ => non_private(filter),
+        }
     }
 
     fn reflection_site(

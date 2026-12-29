@@ -1507,6 +1507,60 @@ fn indirect_callbacks_only_guard_local_private_methods() {
 }
 
 #[test]
+fn enumerating_methods_keeps_possible_private_targets_off_the_review_list() {
+    let root = std::env::temp_dir().join(format!("briarpatch-enumeration-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("services.php"),
+        r"<?php
+namespace App;
+final class Report {
+    private function entry() { $this->detail(); }
+    private function detail() {}
+}
+class Filtered { private function secret() {} }
+class Variable { private function secret() {} }
+class Exposed { private static function secret() {} }
+class Other { private function secret() {} }
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("inspect.php"),
+        r"<?php
+namespace App;
+use ReflectionClass as Inspect;
+use ReflectionMethod as Flags;
+foreach ((new Inspect(Report::class))->getMethods() as $method) {
+    $method->invoke(new Report());
+}
+(new Inspect(Filtered::class))->getMethods(filter: Flags::IS_PUBLIC | Flags::IS_PROTECTED);
+(new \ReflectionObject(new Variable()))->getMethods($filter);
+(new Inspect(Exposed::class))->GETMETHODS(Flags::IS_PUBLIC | Flags::IS_STATIC);
+(new ReflectionClass(Other::class))->getMethods();
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["reflected_methods"].as_array().unwrap();
+    assert_eq!(sites.len(), 3);
+    assert!(sites.iter().all(|site| site["name"].is_null()));
+    assert_eq!(sites[0]["class"], r"App\Report");
+    assert_eq!(sites[0]["path"], "inspect.php");
+    assert_eq!(sites[0]["line"], 5);
+    let review =
+        |ty: usize, method: usize| &report["symbols"][ty]["methods"][method]["private_review"];
+    assert_eq!(review(0, 0)["reason"], "reflection");
+    assert_eq!(review(0, 1)["reachability"], "uncertain");
+    assert_eq!(review(1, 0)["status"], "no_reference_found");
+    assert_eq!(review(2, 0)["reason"], "reflection");
+    assert_eq!(review(3, 0)["reason"], "reflection");
+    assert_eq!(review(4, 0)["status"], "no_reference_found");
+}
+
+#[test]
 fn private_reflection_guards_only_the_inspected_class_and_propagates_uncertainty() {
     let root = std::env::temp_dir().join(format!("briarpatch-reflection-{}", process::id()));
     fs::create_dir(&root).unwrap();

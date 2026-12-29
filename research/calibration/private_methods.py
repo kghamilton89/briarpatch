@@ -28,6 +28,15 @@ CASES = {
         r"$name = 'briar' . 'SUFFIX'; return (new \ReflectionClass(self::class))->getMethod($name)->invoke($this);",
         "",
     ),
+    "getMethods": (
+        r"foreach ((new \ReflectionClass(self::class))->getMethods(\ReflectionMethod::IS_PRIVATE) as $method) {"
+        r" if ($method->getName() === 'briar' . 'SUFFIX') return $method->invoke($this); }",
+        "",
+    ),
+    "publicMethods": (
+        r"return (new \ReflectionClass(self::class))->getMethods(\ReflectionMethod::IS_PUBLIC);",
+        "",
+    ),
 }
 PREFIX = "briarpatchCalibration"
 PROJECTS = [("bookstack/app", 530, 487), ("laravel/src", 1358, 1014), ("composer/src", 278, 246)]

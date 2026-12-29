@@ -5,43 +5,35 @@ alpha builds from source and supports baselines, reviewed exceptions,
 [opt-in duplicate detection](research/duplication.md) and a diagnostic
 [PHP symbol report](docs/symbols.md).
 
-**M11 is in progress.** The [private method review](research/private-methods.md)
-traces chains and cycles and covers [indirect calls](research/private-methods.md#indirect-calls).
-[Controlled changes](research/private-methods.md#controlled-changes)
-surfaced 76.5% of isolated helpers after accounting for [computed method names](research/private-methods.md#computed-method-names).
-All 15,723 connected controls stayed off the review list.
-An [independent review](research/private-history.md) surfaced three of four
-historical removals in complete trees and flagged none of the 16 labelled
-methods with callers. Three other candidates needed a naming fix.
-The [advisory report](docs/symbols.md#private-method-review) now shows
-locations, reasons and immediate private callers. It distinguishes missing
-references from isolated chains, cycles and self-references. A missing
-reference alone cannot prove a declaration is unused.
+**M11 is complete for advisory dead-code review.** No current category
+proves a declaration unused. The [enforcement decision](research/private-methods.md#enforcement-decision)
+shows how a stored reflector can hide a live private method and the helpers
+it calls. [CI can report candidates](docs/ci.md#dead-code-review)
+while still failing incomplete scans.
 
-The [project review](docs/symbols.md#named-function-review) also checks
-named functions across files. [File includes](docs/symbols.md#file-includes)
-now trace possible paths from Composer startup files to indirectly loaded
-helpers. [Class references](docs/symbols.md#class-references) link named
-uses to candidate files. [File reachability](docs/symbols.md#file-reachability)
-now traces possible paths from web and command entry points and Composer
-startup files. A [registration study](research/file-paths.md) found
-missing paths to 164 registered controllers. [Configuring three route
-files](docs/symbols.md#configured-entry-points) recovered all 164 paths
-without changing Composer manifests. The 89 phpMyAdmin controllers
-still need a configured route file.
-
-The [named function study](research/file-paths.md#named-functions-in-included-files)
-found four test helpers with no visible caller in a file loaded by two
-tests. The text review now shows those load sites. All five BookStack
-controls stayed off the list and all five deliberate naming mistakes
-surfaced. Next, decide which findings can establish unused code within a
-defined scope. Keep untraced files and uncertain uses out of enforcement.
+- [Controlled changes](research/private-methods.md#listing-methods-through-reflection)
+  surfaced 76.5% of the original isolated helpers. All 17,470 connected
+  probes stayed off the list across ten scenarios.
+- An [independent review](research/private-history.md) surfaced three of
+  four historical removals in complete trees and flagged none of the 16
+  labelled methods with callers. Three other candidates needed a naming fix.
+- The [named function study](research/file-paths.md#named-functions-in-included-files)
+  surfaced all five deliberate naming mistakes. The report shows where
+  other files load a candidate's file.
+- [File reachability](docs/symbols.md#file-reachability) remains diagnostic.
+  The [registration study](research/file-paths.md) recovered 164 controller
+  paths with configured entry points. The 89 phpMyAdmin controllers still
+  need a configured route file.
 
 **M12 is complete for the initial Laravel scope.** The
 [Laravel support matrix](docs/laravel.md) covers six snapshots of three
 applications on Laravel 10 through 13. The [offline study](research/file-paths.md#laravel-support-matrix)
 checks provider files, route registrations, console commands and policies.
 Computed route paths still need explicit entry points.
+
+**Next is M13, performance and reliability.** Measure cold and repeated
+runs on pinned projects, compare outputs and verify incomplete scans
+across the supported commands.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

@@ -65,6 +65,24 @@ read the report to determine whether there were findings. Configuration
 errors, incomplete scans and output failures still exit 2. Remove the flag
 when the team is ready to enforce the configured limits.
 
+## Dead code review
+
+To see possible unused functions and private methods in the job log, add
+this optional step after building Briarpatch. Keep the existing check step.
+
+```yaml
+      - name: Review possible dead code
+        run: ./briarpatch/target/release/briarpatch review app
+```
+
+A complete review exits `0` regardless of the candidate count. An incomplete
+review withholds the list and exits `2`. Let that failure reach CI so a
+broken scan is visible. The review needs no rule configuration.
+
+Keep removal decisions with a reviewer. An [indirect call](../research/private-methods.md#enforcement-decision)
+can make a whole chain of live methods appear unused. The candidate list
+does not affect `check`, baselines or exceptions.
+
 ## Baselines
 
 Baselines apply to function rules. The baseline command skips
