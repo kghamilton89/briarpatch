@@ -4,8 +4,9 @@
 alpha builds from source and supports baselines, reviewed exceptions and
 opt-in duplicate detection. **M10 is in progress.**
 [PHP type declarations and direct relationships](docs/symbols.md) can be
-inspected across files. Next, map Composer autoload rules, then trace
-inherited and trait methods and preserve uncertainty about dynamic calls.
+inspected across files alongside [root PSR-4 mappings](docs/symbols.md#composer-psr-4-lookups).
+Composer classmaps and explicitly loaded files, inherited and trait methods
+and uncertainty about dynamic calls still need work.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

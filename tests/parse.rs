@@ -179,3 +179,115 @@ fn symbols_do_not_guess_when_the_kind_or_project_is_uncertain() {
         assert!(link.get("target").is_none());
     }
 }
+
+#[test]
+fn psr4_uses_composer_search_order_without_hiding_ambiguous_types() {
+    let root = std::env::temp_dir().join(format!("briarpatch-psr4-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{
+        "autoload":{"psr-4":{"App\\":"src","App\\Sub\\":["empty","modules"],"":"fallback"}},
+        "autoload-dev":{"psr-4":{"App\\Sub\\":"tests"}}
+    }"#,
+    )
+    .unwrap();
+    for (path, body) in [
+        ("modules/First", r"namespace App\Sub; class First {}"),
+        ("tests/First", r"namespace App\Sub; class First {}"),
+        ("src/Sub/Second", r"namespace App\Sub; class Second {}"),
+        ("tests/Second", r"namespace App\Sub; class Second {}"),
+        ("fallback/Third", "class Third {}"),
+        (
+            "consumer",
+            r"class Consumer extends App\Sub\First implements \External {}",
+        ),
+    ] {
+        let path = root.join(path).with_extension("php");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!("<?php {body}")).unwrap();
+    }
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let map = &report["psr4"];
+    let first = &map[r"App\Sub\First"];
+    assert_eq!(
+        first["production"],
+        serde_json::json!({
+            "status":"matched","path":"modules/First.php","prefix":r"App\Sub\"
+        })
+    );
+    assert_eq!(first["production"], first["development"]);
+    assert_eq!(report["symbols"][0]["relations"][0]["status"], "ambiguous");
+    let second = &map[r"App\Sub\Second"];
+    assert_eq!(second["production"]["path"], "src/Sub/Second.php");
+    assert_eq!(second["development"]["path"], "tests/Second.php");
+    assert_eq!(map["Third"]["production"]["path"], "fallback/Third.php");
+    assert_eq!(map["External"]["production"]["status"], "not_found");
+}
+
+#[test]
+fn psr4_stops_at_shadowing_files_and_uninspectable_directories() {
+    let root = std::env::temp_dir().join(format!("briarpatch-order-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    for dir in ["src", "vendor", "shadow"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    fs::write(
+        root.join("composer.json"),
+        r#"{
+        "autoload":{"psr-4":{
+            "App\\":["shadow","src"],"Lib\\":["vendor","src"],"Other\\":["../other","src"]
+        }}
+    }"#,
+    )
+    .unwrap();
+    fs::write(root.join("shadow/Base.php"), "<?php // no declaration").unwrap();
+    fs::write(
+        root.join("src/Base.php"),
+        r"<?php namespace App; class Base {}
+        namespace Lib; class Base {}
+        namespace Other; class Base extends \app\Base {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let map = &report["psr4"];
+    assert_eq!(map[r"App\Base"]["production"]["status"], "mismatch");
+    assert_eq!(map[r"App\Base"]["production"]["path"], "shadow/Base.php");
+    assert_eq!(map[r"Lib\Base"]["production"]["status"], "ignored");
+    assert_eq!(
+        map[r"Other\Base"]["production"]["status"],
+        "unsupported_path"
+    );
+    assert_eq!(map[r"app\Base"]["production"]["status"], "unmapped");
+    assert!(map[r"App\Base"].get("development").is_none());
+}
+
+#[test]
+fn invalid_manifests_and_partial_scans_withhold_psr4_evidence() {
+    let root = std::env::temp_dir().join(format!("briarpatch-manifest-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("A.php"), "<?php class A extends B {} class B {}").unwrap();
+    assert!(symbols(&root, 0).get("psr4").is_none());
+    for manifest in [
+        "{",
+        r#"{"autoload":{"psr-4":{"App":"src"}}}"#,
+        r#"{"autoload-dev":{"psr-4":{"":[42]}}}"#,
+    ] {
+        fs::write(root.join("composer.json"), manifest).unwrap();
+        let report = symbols(&root, 2);
+        assert!(report.get("psr4").is_none());
+        assert_eq!(report["errors"][0]["path"], "composer.json");
+        assert_eq!(report["symbols"][0]["relations"][0]["status"], "incomplete");
+    }
+    assert!(parse(&root).status.success());
+    fs::write(
+        root.join("composer.json"),
+        r#"{"autoload":{"psr-4":{"":""}}}"#,
+    )
+    .unwrap();
+    fs::write(root.join("Broken.php"), "<?php class {").unwrap();
+    assert!(symbols(&root, 2).get("psr4").is_none());
+    fs::remove_dir_all(&root).unwrap();
+}

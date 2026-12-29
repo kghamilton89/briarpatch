@@ -1,3 +1,4 @@
+mod composer;
 mod duplication;
 mod engine;
 mod parser;
@@ -30,7 +31,7 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
   --format       Write a text (default) or JSON check report
   --report-only  Show violations without failing a complete check
   --list         Show parsed and ignored paths as well as errors
-  --symbols      Write PHP type declarations and direct relationships as JSON
+  --symbols      Write PHP type relationships and root PSR-4 lookups as JSON
   -h, --help     Show this help
   -V, --version  Print the version
 
@@ -50,8 +51,13 @@ fn main() -> ExitCode {
         [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),
         [command, root, flag] if command == "parse" && flag == "--symbols" => {
-            let entries = project::scan(Path::new(root), Analysis::Symbols);
-            return write_report(Report::with_symbols(entries), Format::Json, Mode::Enforce);
+            let root = Path::new(root);
+            let entries = project::scan(root, Analysis::Symbols);
+            return write_report(
+                Report::with_symbols(root, entries),
+                Format::Json,
+                Mode::Enforce,
+            );
         }
         [command, root, flag] if command == "parse" && flag == "--list" => {
             return parse(Path::new(root), true);
