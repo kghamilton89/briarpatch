@@ -10,9 +10,12 @@ traces chains and cycles and covers [indirect calls](research/private-methods.md
 [Controlled changes](research/private-methods.md#controlled-changes)
 surfaced 76.5% of isolated helpers after accounting for [computed method names](research/private-methods.md#computed-method-names).
 All 15,723 connected controls stayed off the review list.
-Next, validate private method review on independently labelled examples
-outside the three calibration projects. Report missed uses and missed
-candidates separately before tuning further.
+An [independent review](research/private-history.md) surfaced three of four
+historical removals in complete trees and flagged none of the 16 labelled
+methods with callers. Three other candidates needed a naming fix.
+Next, make private method candidates easier to review with locations,
+reasons and caller context. Preserve the distinction between an isolated
+cycle and a method with no recognised references.
 Keep the review advisory. A missing reference alone cannot prove a declaration is unused.
 
 These are planning estimates in focused engineering days, including verification.
