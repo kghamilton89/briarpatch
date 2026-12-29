@@ -133,10 +133,10 @@ impl Report {
                 }
             }
         });
-        let laravel_routes = if composer.requires_laravel && roots.is_some() {
+        let laravel = if composer.requires_laravel && roots.is_some() {
             laravel::collect(&entries)
         } else {
-            Vec::new()
+            laravel::Evidence::default()
         };
         let file_includes = includes::collect(&entries);
         let included = includes::from_autoload(&file_includes, &eager_files);
@@ -192,14 +192,14 @@ impl Report {
                 files::trace(
                     roots,
                     &file_includes,
-                    &laravel_routes,
+                    &laravel,
                     &symbols,
                     &class_references,
                     &calls,
                     &callables,
                 )
             });
-            report.laravel_routes = laravel_routes;
+            report.laravel_routes = laravel.routes;
             report.composer = composer;
         }
         report.class_references = class_references;

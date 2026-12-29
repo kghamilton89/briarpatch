@@ -41,6 +41,7 @@ pub(super) fn collect(
         return Err(error);
     }
     let mut parsed = collector.parsed;
+    parsed.provider_list = laravel::provider_list(program);
     parsed.class_references.sort_by_key(|r| (r.line, r.column));
     parsed.includes.sort_by_key(|i| (i.line, i.column));
     parsed.reflections.sort_by_key(|r| (r.line, r.column));
@@ -156,6 +157,7 @@ impl Collector<'_> {
         self.parsed.types.push(Declaration {
             kind,
             hints: Hints::for_type(kind),
+            config_path: Default::default(),
             name: id
                 .and_then(|id| id.as_str())
                 .map(|name| qualified(name, &self.names)),
@@ -237,6 +239,9 @@ impl Collector<'_> {
         let Some(name) = method.name.as_str() else {
             return;
         };
+        if name.eq_ignore_ascii_case("configPath") {
+            self.parsed.types[owner].config_path = laravel::config_path(method, &self.names);
+        }
         if self.parsed.types[owner].hints.tracks_names() {
             self.collect_closure_calls(method);
         }

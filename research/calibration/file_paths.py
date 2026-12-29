@@ -112,6 +112,27 @@ def measure(binary, corpus, sample):
             print(f"  still missing {path}")
 
 
+def provider_controls(binary, corpus):
+    """Remove a second reference before removing the registration itself."""
+    digest, parsed, _, _ = SAMPLES["bookstack"]
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        copy_inputs(corpus / "bookstack", root, digest)
+        manifest = json.loads((root / "composer.json").read_bytes())
+        targets = set(registrations("bookstack", root, manifest))
+        changes = [
+            ("app/Http/Middleware/RedirectIfAuthenticated.php", "RouteServiceProvider::HOME", "'/home'"),
+            ("app/Config/app.php", r"BookStack\App\Providers\RouteServiceProvider::class,", ""),
+        ]
+        for path, before, after in changes:
+            source = (root / path).read_text(encoding="utf-8")
+            if source.count(before) != 1:
+                raise ValueError(f"Expected one reference in {path}")
+            (root / path).write_text(source.replace(before, after), encoding="utf-8")
+            paths = trace(binary, root, parsed)
+            print(f"bookstack after editing {path}: {len(targets & paths.keys())} controllers reached")
+
+
 # Each target has exactly one possible load site. Only the call to loadTarget changes.
 CASES = {
     "anchored": "require __DIR__ . '/target.php';",
@@ -150,4 +171,5 @@ if __name__ == "__main__":
     binary = args.binary.resolve()
     for project in SAMPLES:
         measure(binary, args.corpus, project)
+    provider_controls(binary, args.corpus)
     paired_controls(binary)

@@ -1,5 +1,8 @@
 //! A Laravel registration is a possible file edge, never a new entry point.
-use super::{Site, includes};
+use super::{
+    ClassUse, Link, Relation, Resolution, Site, Symbol, includes,
+    methods::{Call, Operator, Receiver},
+};
 use crate::project::{Entry, Outcome, relative_path};
 use serde::Serialize;
 use std::collections::HashSet;
@@ -61,7 +64,91 @@ impl Registration {
     }
 }
 
-pub fn collect(entries: &[Entry]) -> Vec<Site<Route>> {
+#[derive(Default)]
+pub enum ConfigPath {
+    #[default]
+    Standard,
+    Custom(String),
+    Unknown,
+}
+
+pub enum ProviderList {
+    Bootstrap,
+    Config,
+}
+
+#[derive(Default)]
+pub struct Evidence {
+    pub routes: Vec<Site<Route>>,
+    configs: HashSet<String>,
+    bootstrap_providers: bool,
+}
+
+const BOOTSTRAP: &str = "bootstrap/app.php";
+const APPLICATION: &str = r"Illuminate\Foundation\Application";
+const CONFIG: &str = "config/app.php";
+pub(super) const PROVIDERS: &str = "bootstrap/providers.php";
+
+impl Evidence {
+    // Only configure() opts into the bootstrap list. A traditional
+    // constructor can still load the providers key from app configuration.
+    pub(super) fn builder(&self, site: &Site<Call>) -> bool {
+        (self.bootstrap_providers || !self.configs.is_empty())
+            && site.path == BOOTSTRAP
+            && matches!(site.item.operator, Operator::Scoped)
+            && matches!(&site.item.receiver, Receiver::Named { name } if name.eq_ignore_ascii_case(APPLICATION))
+            && site
+                .item
+                .name
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case("configure"))
+    }
+
+    pub(super) fn config_for_new(
+        &self,
+        site: &Site<Relation<ClassUse>>,
+        symbols: &[Symbol],
+    ) -> Option<&str> {
+        if self.configs.is_empty()
+            || site.path != BOOTSTRAP
+            || !matches!(site.item.kind, ClassUse::New)
+        {
+            return None;
+        }
+        let name = site.item.name.as_deref()?;
+        if name.eq_ignore_ascii_case(APPLICATION) {
+            return self.default_config();
+        }
+        let Resolution::Unique { target } = site.item.resolution else {
+            return None;
+        };
+        let class = &symbols[target].declaration;
+        if !class.relations.iter().any(|r| {
+            matches!(r.kind, Link::Extends)
+                && r.name
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(APPLICATION))
+        }) {
+            return None;
+        }
+        match &class.config_path {
+            ConfigPath::Standard => self.default_config(),
+            ConfigPath::Custom(path) => self.configs.get(path).map(String::as_str),
+            ConfigPath::Unknown => None,
+        }
+    }
+
+    pub(super) fn default_config(&self) -> Option<&str> {
+        self.configs.get(CONFIG).map(String::as_str)
+    }
+
+    pub(super) fn has_bootstrap_providers(&self) -> bool {
+        self.bootstrap_providers
+    }
+}
+
+pub fn collect(entries: &[Entry]) -> Evidence {
+    let mut evidence = Evidence::default();
     let mut parsed = HashSet::new();
     let mut helpers = HashSet::new();
     let mut registrations = Vec::new();
@@ -70,6 +157,15 @@ pub fn collect(entries: &[Entry]) -> Vec<Site<Route>> {
             continue;
         };
         parsed.insert(entry.path.as_path());
+        match file.provider_list {
+            Some(ProviderList::Bootstrap) if entry.path == Path::new(PROVIDERS) => {
+                evidence.bootstrap_providers = true;
+            }
+            Some(ProviderList::Config) if entry.path.ends_with("app.php") => {
+                evidence.configs.insert(relative_path(&entry.path));
+            }
+            _ => {}
+        }
         for function in &file.functions {
             if function
                 .name
@@ -84,16 +180,15 @@ pub fn collect(entries: &[Entry]) -> Vec<Site<Route>> {
             registrations.push((entry.path.as_path(), site));
         }
     }
-    let mut routes = Vec::new();
     for (file, site) in registrations {
         if let Some(route) = site.resolve(file, &helpers)
             && parsed.contains(Path::new(&route.target))
         {
-            routes.push(Site {
+            evidence.routes.push(Site {
                 path: relative_path(file),
                 item: route,
             });
         }
     }
-    routes
+    evidence
 }

@@ -463,6 +463,37 @@ or a parsed path that cannot be represented in UTF-8 omits the object.
 External callers, framework registration, custom entry points and dynamic
 names can all hide uses. **A missing path is no reason to delete a file.**
 
+### Laravel provider files
+
+In a complete `parse --symbols` scan with `laravel/framework` in the root
+Composer `require` section, a reachable `bootstrap/app.php` can lead to
+provider files. For example, given the application in the [route
+example](#laravel-route-discovery), add `<?php return [AppProvider::class];`
+to `bootstrap/providers.php` and `<?php class AppProvider {}` to
+`AppProvider.php`. Follow `file_reachability` from the bootstrap file
+through `laravel_providers` to the list, then through `class_reference`
+to the provider.
+
+| Bootstrap expression | Possible file | Trace step |
+| --- | --- | --- |
+| `Illuminate\Foundation\Application::configure(...)` | `bootstrap/providers.php` returning a list without explicit keys | `laravel_providers` |
+| The same call or `new Illuminate\Foundation\Application(...)` | `config/app.php` returning an array with a top-level `'providers'` key | `laravel_config` |
+| `new` with a uniquely resolved direct subclass of that application | The same application configuration, subject to the override below | `laravel_config` |
+
+The location points to the `configure` method or the constructed class
+name. Paths assume the scan root is the application base. A direct
+subclass can override `configPath()` with one return expression combining
+`$this->basePath`, literal path segments and `DIRECTORY_SEPARATOR`. The
+parser also recognises a trailing `($path ? '/' . $path : $path)` when
+`$path` defaults to an empty string. A dynamic override leaves the file
+unknown even if `config/app.php` exists.
+
+These are possible file loads. The trace follows references throughout
+the file, including aliases and unused functions. It does not confirm
+that Laravel invoked a particular provider. Runtime path changes,
+cached configuration, package discovery and provider names stored only
+as strings remain outside this model.
+
 ### Laravel route discovery
 
 Run `briarpatch parse . --symbols` at the application root. The root

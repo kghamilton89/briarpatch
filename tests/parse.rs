@@ -2321,3 +2321,151 @@ return App::configure(basePath: dirname(__DIR__))
             .is_none()
     );
 }
+
+#[test]
+fn laravel_provider_files_depend_on_how_the_application_is_started() {
+    let root = std::env::temp_dir().join(format!("briarpatch-provider-list-{}", process::id()));
+    for dir in ["bootstrap", "config"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let app = root.join("bootstrap/app.php");
+    let list = root.join("bootstrap/providers.php");
+    let config = root.join("config/app.php");
+    fs::write(
+        root.join("index.php"),
+        "<?php require __DIR__.'/bootstrap/app.php';",
+    )
+    .unwrap();
+    fs::write(
+        &app,
+        r"<?php use Illuminate\Foundation\Application as App; return App::configure()->create();",
+    )
+    .unwrap();
+    fs::write(&list, "<?php return [Modern::class];").unwrap();
+    fs::write(&config, "<?php return ['providers' => [Legacy::class]];").unwrap();
+    fs::write(root.join("modern.php"), "<?php class Modern {}").unwrap();
+    fs::write(root.join("legacy.php"), "<?php class Legacy {}").unwrap();
+    let paths = || symbols(&root, 0)["file_reachability"].take();
+    let unrelated = paths();
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    )
+    .unwrap();
+    let builder = paths();
+    fs::write(
+        &app,
+        r"<?php return new \Illuminate\Foundation\Application();",
+    )
+    .unwrap();
+    let constructor = paths();
+    fs::write(&app, "<?php return Other::configure();").unwrap();
+    let wrong_class = paths();
+    fs::write(
+        &app,
+        r"<?php return \Illuminate\Foundation\Application::configure();",
+    )
+    .unwrap();
+    fs::write(root.join("index.php"), "<?php").unwrap();
+    let disconnected = paths();
+    fs::write(
+        root.join("index.php"),
+        "<?php require __DIR__.'/bootstrap/app.php';",
+    )
+    .unwrap();
+    fs::write(
+        &list,
+        "<?php function providers() {return [Modern::class];}",
+    )
+    .unwrap();
+    fs::write(
+        &config,
+        "<?php return ['nested' => ['providers' => [Legacy::class]]];",
+    )
+    .unwrap();
+    let nested = paths();
+    fs::remove_dir_all(&root).unwrap();
+
+    for trace in [unrelated, wrong_class, disconnected, nested] {
+        assert!(trace.get("bootstrap/providers.php").is_none());
+        assert!(trace.get("config/app.php").is_none());
+    }
+    assert_eq!(
+        builder["bootstrap/providers.php"]["via"],
+        "laravel_providers"
+    );
+    assert_eq!(builder["modern.php"]["from"], "bootstrap/providers.php");
+    assert_eq!(builder["config/app.php"]["via"], "laravel_config");
+    assert_eq!(constructor["legacy.php"]["from"], "config/app.php");
+    assert!(constructor.get("bootstrap/providers.php").is_none());
+}
+
+#[test]
+fn laravel_custom_config_connects_routes_only_while_the_provider_is_registered() {
+    let root = std::env::temp_dir().join(format!("briarpatch-custom-config-{}", process::id()));
+    for dir in ["bootstrap", "config", "app/Settings", "routes"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^13.0"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("index.php"),
+        "<?php require __DIR__.'/bootstrap/app.php';",
+    )
+    .unwrap();
+    fs::write(
+        root.join("bootstrap/app.php"),
+        "<?php return new Project();",
+    )
+    .unwrap();
+    let class = root.join("Project.php");
+    let source = r"<?php
+use Illuminate\Foundation\Application;
+class Project extends Application {
+    public function configPath($path = '') {
+        return $this->basePath . DIRECTORY_SEPARATOR . 'app' . '/Settings'
+            . ($path ? '/' . $path : $path);
+    }
+}";
+    fs::write(&class, source).unwrap();
+    let config = root.join("app/Settings/app.php");
+    let registered = "<?php return ['providers' => defaults()->merge([Routes::class])->toArray()];";
+    fs::write(&config, registered).unwrap();
+    fs::write(root.join("config/app.php"), registered).unwrap();
+    fs::write(
+        root.join("Routes.php"),
+        "<?php class Routes {function boot() {require base_path('routes/web.php');}}",
+    )
+    .unwrap();
+    fs::write(root.join("routes/web.php"), "<?php").unwrap();
+    let paths = || symbols(&root, 0)["file_reachability"].take();
+    let live = paths();
+    fs::write(&config, "<?php return ['providers'=>[]];").unwrap();
+    let removed = paths();
+    fs::write(&config, registered).unwrap();
+    fs::write(&class, source.replace("'/Settings'", "getenv('DIR')")).unwrap();
+    let dynamic = paths();
+    fs::write(
+        &class,
+        source.replace("extends Application", "extends Other"),
+    )
+    .unwrap();
+    let unrelated = paths();
+    fs::write(&class, source).unwrap();
+    fs::write(root.join("duplicate.php"), "<?php class Project {}").unwrap();
+    let ambiguous = paths();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(live["app/Settings/app.php"]["from"], "bootstrap/app.php");
+    assert_eq!(live["Routes.php"]["from"], "app/Settings/app.php");
+    assert_eq!(live["routes/web.php"]["from"], "Routes.php");
+    assert!(live.get("config/app.php").is_none());
+    assert_eq!(removed["app/Settings/app.php"]["via"], "laravel_config");
+    for trace in [removed, dynamic, unrelated, ambiguous] {
+        assert!(trace.get("config/app.php").is_none());
+        assert!(trace.get("routes/web.php").is_none());
+    }
+}

@@ -1,8 +1,11 @@
 //! Collect syntax only. Project metadata and competing helper declarations
 //! are available once all files have been scanned.
-use super::{Collector, Expr, ExprKind, Operand, Receiver, Reference, include_operand, unwrapped};
-use crate::symbols::laravel::{Registration, Source};
-use php_ast::{ArgKind, MethodCallExpr};
+use super::{
+    Collector, Expr, ExprKind, NameContext, NameResolver, Operand, Receiver, Reference,
+    ResolvedName, include_operand, unwrapped,
+};
+use crate::symbols::laravel::{ConfigPath, ProviderList, Registration, Source};
+use php_ast::{ArgKind, BinaryOp, MethodCallExpr, MethodDecl, Program, StmtKind};
 
 impl Collector<'_> {
     pub(super) fn laravel_include(&mut self, operand: &Expr<'_, '_>, line: u32, column: u32) {
@@ -94,4 +97,107 @@ impl Collector<'_> {
 
 fn identifier(expr: &Expr<'_, '_>, expected: &str) -> bool {
     matches!(&expr.kind, ExprKind::Identifier(id) if id.as_str().eq_ignore_ascii_case(expected))
+}
+
+// Only consider an array returned by the file itself. A return inside a
+// helper or a closure does not describe the file's configuration.
+pub(super) fn provider_list(program: &Program<'_, '_>) -> Option<ProviderList> {
+    let stmt = program
+        .stmts
+        .iter()
+        .find(|stmt| matches!(stmt.kind, StmtKind::Return(_)))?;
+    let StmtKind::Return(Some(value)) = &stmt.kind else {
+        return None;
+    };
+    let ExprKind::Array(items) = &unwrapped(value).kind else {
+        return None;
+    };
+    if items.iter().any(|item| {
+        matches!(
+            item.key.as_ref().map(|key| &key.kind),
+            Some(ExprKind::String(key)) if key.to_str() == Some("providers")
+        )
+    }) {
+        Some(ProviderList::Config)
+    } else if items.iter().all(|item| item.key.is_none()) {
+        Some(ProviderList::Bootstrap)
+    } else {
+        None
+    }
+}
+
+pub(super) fn config_path(method: &MethodDecl<'_, '_>, names: &NameResolver) -> ConfigPath {
+    match config_directory(method, names) {
+        Some(dir) => ConfigPath::Custom(format!("{dir}/app.php")),
+        None => ConfigPath::Unknown,
+    }
+}
+
+// Laravel calls configPath() with no argument when loading configuration.
+// Accept a single return anchored at $this->basePath and literal segments.
+fn config_directory(method: &MethodDecl<'_, '_>, names: &NameResolver) -> Option<String> {
+    let [stmt] = &method.body?.stmts[..] else {
+        return None;
+    };
+    let StmtKind::Return(Some(value)) = &stmt.kind else {
+        return None;
+    };
+    let parameter = match &method.params[..] {
+        [] => None,
+        [param] => {
+            let ExprKind::String(default) = &param.default.as_ref()?.kind else {
+                return None;
+            };
+            if !default.to_str()?.is_empty() {
+                return None;
+            }
+            param.name.as_str()
+        }
+        _ => return None,
+    };
+    let is_parameter = |expr: &Expr<'_, '_>| matches!(&expr.kind, ExprKind::Variable(v) if Some(v.as_str()) == parameter);
+    let mut current = unwrapped(value);
+    let mut parts = Vec::new();
+    while let ExprKind::Binary(op) = &current.kind
+        && op.op == BinaryOp::Concat
+    {
+        let part = match &unwrapped(op.right).kind {
+            ExprKind::String(text) => text.to_str()?,
+            ExprKind::Name(name) => match names.resolve_name(name, NameContext::Const) {
+                ResolvedName::Fqn(key) | ResolvedName::Fallback { global: key, .. }
+                    if key == "DIRECTORY_SEPARATOR" =>
+                {
+                    "/"
+                }
+                _ => return None,
+            },
+            ExprKind::Ternary(expr)
+                if parts.is_empty()
+                    && is_parameter(expr.condition)
+                    && is_parameter(expr.else_expr) =>
+            {
+                ""
+            }
+            _ => return None,
+        };
+        parts.push(part);
+        current = unwrapped(op.left);
+    }
+    let ExprKind::PropertyAccess(access) = &current.kind else {
+        return None;
+    };
+    if !matches!(&access.object.kind, ExprKind::Variable(v) if v.as_str() == "this")
+        || !matches!(&access.property.kind, ExprKind::Identifier(id) if id.as_str() == "basePath")
+    {
+        return None;
+    }
+    let suffix: String = parts.into_iter().rev().collect();
+    let dir = suffix.strip_prefix('/')?;
+    if dir.len() > 4096
+        || dir.contains(['\\', ':', '\0'])
+        || dir.split('/').any(|p| matches!(p, "" | "." | ".."))
+    {
+        return None;
+    }
+    Some(dir.to_owned())
 }

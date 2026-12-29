@@ -23,6 +23,8 @@ pub enum Kind {
 pub struct Declaration {
     #[serde(skip)]
     pub hints: private::Hints,
+    #[serde(skip)]
+    pub config_path: laravel::ConfigPath,
     pub kind: Kind,
     pub name: Option<String>,
     pub line: u32,
