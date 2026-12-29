@@ -1,9 +1,9 @@
 # Roadmap
 
-**M0 through [M8](docs/ci.md#reviewed-exceptions) are complete.** The working
-alpha builds from source and supports baselines and reviewed exceptions.
-M9 is next. Detect duplicated PHP code, verify matching ranges and group
-overlaps before reporting them.
+**M0 through [M9](research/duplication.md) are complete.** The working
+alpha builds from source and supports baselines, reviewed exceptions and
+opt-in duplicate detection. M10 is next. Resolve PHP symbols and Composer
+autoload mappings while preserving uncertainty about dynamic references.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

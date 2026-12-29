@@ -20,12 +20,13 @@ pub(super) fn check(
     config: &Config,
     source: &str,
     declarations: Option<&mut Declarations>,
-) -> Result<Vec<Finding>, Diagnostic> {
+) -> Result<(Vec<Finding>, usize), Diagnostic> {
     let mut visitor = Branches {
         map,
         config,
         source,
         declarations,
+        code_end: source.len(),
         findings: Vec::new(),
         current: None,
         expression_depth: 0,
@@ -37,7 +38,7 @@ pub(super) fn check(
     }
     // Nested functions finish first. Report in declaration order instead.
     visitor.findings.sort_by_key(|finding| finding.location);
-    Ok(visitor.findings)
+    Ok((visitor.findings, visitor.code_end))
 }
 
 #[derive(Default)]
@@ -55,6 +56,7 @@ struct Branches<'a> {
     config: &'a Config,
     source: &'a str,
     declarations: Option<&'a mut Declarations>,
+    code_end: usize,
     findings: Vec<Finding>,
     current: Option<Function>,
     expression_depth: usize,
@@ -341,6 +343,10 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
         self.names.observe_stmt(stmt);
         let kind = match &stmt.kind {
+            StmtKind::HaltCompiler(data) => {
+                self.code_end = self.source.len() - data.len();
+                return ControlFlow::Continue(());
+            }
             StmtKind::Class(class) => {
                 return self.class_scope(class.name.and_then(|n| n.as_str()), |v| {
                     visitor::walk_stmt(v, stmt)

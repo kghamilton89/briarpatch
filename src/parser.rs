@@ -1,8 +1,11 @@
 mod branches;
 mod cognitive;
+mod tokens;
 
+use crate::duplication::Token;
 use crate::engine::{Config, Finding};
 use php_rs_parser::{ParseOptions, ParserContext, PhpVersion};
+use tokens::Dictionary;
 
 /// Count every declaration, including those below all limits. Two definitions
 /// of the same symbol must not inherit a single allowance.
@@ -24,6 +27,7 @@ impl Declarations {
 
 pub struct Parser<'a> {
     context: ParserContext,
+    dictionary: Dictionary,
     declarations: Option<&'a mut Declarations>,
 }
 
@@ -37,6 +41,7 @@ impl<'a> Parser<'a> {
     pub fn new(declarations: Option<&'a mut Declarations>) -> Self {
         let options = ParseOptions::default().version(PhpVersion::Php85);
         Self {
+            dictionary: Dictionary::default(),
             context: ParserContext::with_options(options),
             declarations,
         }
@@ -46,7 +51,7 @@ impl<'a> Parser<'a> {
         &mut self,
         source: &str,
         config: Option<&Config>,
-    ) -> Result<Vec<Finding>, Diagnostic> {
+    ) -> Result<(Vec<Finding>, Vec<Token>), Diagnostic> {
         // Recovery can produce a complete-looking tree even for broken input.
         // Keep the first cause per file and discard the tree before the next parse.
         let result = self.context.reparse(source);
@@ -66,15 +71,22 @@ impl<'a> Parser<'a> {
                 message: "parser diagnostics truncated".into(),
             });
         }
-        match config {
-            Some(config) => branches::check(
-                &result.program,
-                &result.source_map,
-                config,
-                source,
-                self.declarations.as_deref_mut(),
-            ),
-            None => Ok(Vec::new()),
-        }
+        let Some(config) = config else {
+            return Ok((Vec::new(), Vec::new()));
+        };
+        let (findings, code_end) = branches::check(
+            &result.program,
+            &result.source_map,
+            config,
+            source,
+            self.declarations.as_deref_mut(),
+        )?;
+        let tokens = if config.max_duplicate_tokens.is_some() {
+            self.dictionary
+                .tokenize(&source[..code_end], &result.source_map)?
+        } else {
+            Vec::new()
+        };
+        Ok((findings, tokens))
     }
 }

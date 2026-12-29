@@ -28,6 +28,12 @@ strict = subprocess.run(command, stdout=subprocess.PIPE, env={"PATH": ""})
 if report["errors"] or strict.returncode != int(bool(findings)) or strict.stdout != first:
     sys.exit("Incomplete analysis or inconsistent enforcement")
 
+if findings and all(f["rule"] == "duplication" for f in findings):
+    copies = sum(len(f["evidence"]) for f in findings)
+    print(report["parsed"], "files,", len(findings), "groups,", copies, "copies,",
+          max(f["score"] for f in findings), "tokens in longest match")
+    sys.exit(0)
+
 locations = {(f["path"], f["line"], f["column"]) for f in findings}
 print(report["parsed"], "files,", len(findings), "findings,", len(locations), "callables")
 for rule, alternative in [

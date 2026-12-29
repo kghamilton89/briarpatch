@@ -8,6 +8,7 @@ pub struct Config {
     #[serde(rename = "max_if_complexity")]
     retired_limit: Option<u32>,
     pub max_function_lines: Option<u32>,
+    pub max_duplicate_tokens: Option<u32>,
     pub max_parameters: Option<u32>,
     pub max_nesting: Option<u32>,
     pub max_cyclomatic_complexity: Option<u32>,
@@ -69,12 +70,15 @@ impl Config {
             ("nesting", self.max_nesting),
             ("parameters", self.max_parameters),
         ];
-        if limits.iter().all(|(_, limit)| limit.is_none()) {
+        if self.max_duplicate_tokens.is_none() && limits.iter().all(|(_, limit)| limit.is_none()) {
             return Err("configure at least one limit".into());
         }
         let mut keys = HashSet::new();
         for (index, exception) in self.exceptions.iter().enumerate() {
             let error = |message: &str| format!("exception {}: {message}", index + 1);
+            if exception.rule == "duplication" {
+                return Err(error("exceptions cover function rules only"));
+            }
             if !limits.iter().any(|(rule, _)| *rule == exception.rule) {
                 return Err(error("unknown rule"));
             }

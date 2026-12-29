@@ -2,6 +2,7 @@ mod baseline;
 mod exceptions;
 
 use crate::{
+    duplication::{self, Token},
     engine::{Evidence, Finding, Location},
     project::{Entry, Outcome},
 };
@@ -75,13 +76,23 @@ impl Report {
     }
 
     pub fn from_entries(entries: Vec<Entry>) -> Self {
+        Self::from_scan(entries, None)
+    }
+
+    pub fn from_scan(entries: Vec<Entry>, duplicate_limit: Option<u32>) -> Self {
+        let mut tokens = Vec::new();
+        let mut files = Vec::new();
         let mut parsed = 0;
         let mut ignored = 0;
         let mut findings = Vec::new();
         let mut errors = Vec::new();
         for entry in entries {
             match entry.outcome {
-                Outcome::Parsed(items) => {
+                Outcome::Parsed(items, file_tokens) => {
+                    if !file_tokens.is_empty() {
+                        files.push((tokens.len(), relative_path(&entry.path)));
+                        tokens.extend(file_tokens);
+                    }
                     parsed += 1;
                     if !items.is_empty() {
                         let path = relative_path(&entry.path);
@@ -98,6 +109,9 @@ impl Report {
                     errors.push(Problem::new(relative_path(&entry.path), None, message))
                 }
             }
+        }
+        if let Some(limit) = duplicate_limit {
+            findings.extend(duplicates(&tokens, &files, limit));
         }
         if parsed == 0 && errors.is_empty() {
             errors.push(Problem::new(
@@ -188,6 +202,13 @@ struct Violation {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Detail {
+    Copy {
+        path: String,
+        line: u32,
+        column: u32,
+        end_line: u32,
+        end_column: u32,
+    },
     Decision {
         line: u32,
         column: u32,
@@ -209,6 +230,46 @@ enum Detail {
         kind: &'static str,
         points: u64,
     },
+}
+
+fn duplicates(tokens: &[Token], files: &[(usize, String)], limit: u32) -> Vec<Violation> {
+    let path = |index| {
+        files[files.partition_point(|(start, _)| *start <= index) - 1]
+            .1
+            .clone()
+    };
+    let mut result = Vec::new();
+    for group in duplication::detect(tokens, (limit as usize).saturating_add(1)) {
+        let first = group.starts[0];
+        let (line, column) = tokens[first].start;
+        let evidence = group
+            .starts
+            .into_iter()
+            .map(|start| {
+                let (line, column) = tokens[start].start;
+                let (end_line, end_column) = tokens[start + group.length - 1].end;
+                Detail::Copy {
+                    path: path(start),
+                    line,
+                    column,
+                    end_line,
+                    end_column,
+                }
+            })
+            .collect();
+        result.push(Violation {
+            path: path(first),
+            line,
+            column,
+            rule: "duplication",
+            symbol: "<project>".into(),
+            score: group.length as u64,
+            previous_score: None,
+            limit,
+            evidence,
+        });
+    }
+    result
 }
 
 impl Violation {
@@ -260,17 +321,30 @@ impl Violation {
     }
 
     fn write_text(&self, out: &mut impl Write) -> io::Result<()> {
-        writeln!(
-            out,
-            "{}:{}:{}: {} in {} scored {} (limit {})",
-            single_line(&self.path),
-            self.line,
-            self.column,
-            self.rule,
-            single_line(&self.symbol),
-            self.score,
-            self.limit
-        )?;
+        if self.rule == "duplication" {
+            writeln!(
+                out,
+                "{}:{}:{}: duplication across {} copies, {} tokens (limit {})",
+                single_line(&self.path),
+                self.line,
+                self.column,
+                self.evidence.len(),
+                self.score,
+                self.limit
+            )?;
+        } else {
+            writeln!(
+                out,
+                "{}:{}:{}: {} in {} scored {} (limit {})",
+                single_line(&self.path),
+                self.line,
+                self.column,
+                self.rule,
+                single_line(&self.symbol),
+                self.score,
+                self.limit
+            )?;
+        }
         if let Some(previous) = self.previous_score {
             writeln!(out, "  baseline score: {previous}")?;
         }
@@ -285,6 +359,17 @@ impl Violation {
                 } => writeln!(
                     out,
                     "  {line}:{column} {kind} +{points} (1 decision, {nesting} nesting)"
+                )?,
+                Detail::Copy {
+                    path,
+                    line,
+                    column,
+                    end_line,
+                    end_column,
+                } => writeln!(
+                    out,
+                    "  copy {}:{line}:{column}-{end_line}:{end_column}",
+                    single_line(path)
                 )?,
                 Detail::Lines { first, last } => {
                     writeln!(out, "  lines {first} through {last} inclusive")?
@@ -308,7 +393,7 @@ pub fn list_files(entries: &[Entry]) {
     for entry in entries {
         let path = single_line(&relative_path(&entry.path));
         match entry.outcome {
-            Outcome::Parsed(_) => println!("parsed {path}"),
+            Outcome::Parsed(..) => println!("parsed {path}"),
             Outcome::Ignored(reason) => println!("ignored {path} ({reason})"),
             _ => {}
         }

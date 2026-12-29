@@ -7,7 +7,7 @@ requests. Developers should be able to reproduce every finding locally with
 the same analysis engine, project configuration and baseline that CI uses.
 
 **Status** — Working alpha from source. Five [function health checks](#function-health)
-run locally and in [GitHub Actions](docs/ci.md). Text and JSON reports include
+and [duplicate detection](#duplication) run locally and in [GitHub Actions](docs/ci.md). Text and JSON reports include
 the evidence behind each finding. Try [report-only checks](docs/ci.md#report-only-checks)
 on an existing application, then [record a baseline](docs/ci.md#baselines)
 to enforce new findings. Use [reviewed exceptions](docs/ci.md#reviewed-exceptions)
@@ -74,7 +74,7 @@ Use `--format json` after the directory to get a [machine-readable report](docs/
 The exit codes are the same in both formats. Add `--report-only` to return
 0 for a completed scan with findings. Incomplete scans still return 2.
 
-To adopt checks on an existing project, run `briarpatch baseline <directory>`
+To adopt function checks on an existing project, run `briarpatch baseline <directory>`
 once and review the generated `briarpatch.baseline.json`. Commit it with
 the configuration. Use `briarpatch check <directory> --baseline` locally and
 in CI. Only new findings and scores above the recorded ceilings fail a
@@ -143,6 +143,31 @@ This function has five lines and two parameters. The loop gives depth one
 and the conditional reaches depth two. Cyclomatic complexity is three
 (one entry, one loop and one conditional). Cognitive complexity is also three
 (one for the loop and two for the nested conditional).
+
+## Duplication
+
+To flag repeated blocks of **100 or more PHP tokens**, put this setting at
+the top level of `briarpatch.toml`, before any `[[exceptions]]` tables.
+
+```toml
+max_duplicate_tokens = 99
+```
+
+This is an [example threshold](research/duplication.md). The check is off
+unless configured. Try `check <directory> --report-only` first. **Baselines
+and exceptions cover function rules only.** An enabled duplication check
+enforces all matches even with `--baseline`.
+
+A token can be a variable, operator, literal or punctuation mark. For example,
+`$x = trim($s);` contains seven tokens. Comments and whitespace between
+tokens are ignored. Names, case and literal spellings must match. HTML and
+PHP tags separate blocks. Matches can begin mid-expression and span several
+functions in the same PHP block.
+
+Briarpatch prefers longer matches and reports each selected block once,
+with the locations of its disjoint copies within or across files. It omits
+overlapping alternatives. Use the ranges to review whether the copies
+should change together. Shared syntax alone can be intentional boilerplate.
 
 ## Check project discovery and parsing
 

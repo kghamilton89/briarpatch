@@ -622,3 +622,78 @@ fn exceptions_require_an_exact_unique_target_and_an_explanation() {
         assert_eq!(project.json(2)["errors"][0]["path"], "briarpatch.toml");
     }
 }
+
+#[test]
+fn duplication_groups_exact_ranges_and_respects_the_project_limit() {
+    let project = Project::new("duplicate-ranges");
+    // Seven tokens: $x, =, trim, (, $s, ), ;
+    project.write("c.php", "<?php $x=trim($s);");
+    project.write("b.php", "<?php\r\n  $x = /* note */ trim(\r\n$s);\r\n");
+    project.write("a.php", "<?php // café\n$x = trim($s);\n");
+    project.write("briarpatch.toml", "max_duplicate_tokens = 7");
+    assert_eq!(project.json(0)["findings"], serde_json::json!([]));
+
+    project.write("briarpatch.toml", "max_duplicate_tokens = 6");
+    let report = project.json(1);
+    assert_eq!(
+        report["findings"],
+        serde_json::json!([{
+            "rule":"duplication","symbol":"<project>","path":"a.php","line":2,"column":1,
+            "score":7,"limit":6,"evidence":[
+                {"type":"copy","path":"a.php","line":2,"column":1,"end_line":2,"end_column":15},
+                {"type":"copy","path":"b.php","line":2,"column":3,"end_line":3,"end_column":5},
+                {"type":"copy","path":"c.php","line":1,"column":7,"end_line":1,"end_column":19}
+            ]
+        }])
+    );
+    let text = String::from_utf8(project.run(&["--report-only"], 0).stdout).unwrap();
+    assert!(text.contains("duplication across 3 copies, 7 tokens (limit 6)"));
+    assert!(text.contains("copy b.php:2:3-3:5"));
+    project.baseline(0);
+    assert_eq!(project.against_baseline(1)["findings"], report["findings"]);
+    project.write("broken.php", "<?php if (");
+    let partial = project.json(2);
+    assert_eq!(partial["findings"], report["findings"]);
+    assert_eq!(partial["status"], "incomplete");
+}
+
+#[test]
+fn duplication_preserves_literals_names_and_php_boundaries() {
+    let project = Project::new("duplicate-boundaries");
+    project.write("briarpatch.toml", "max_duplicate_tokens = 7");
+    project.write("a.php", "<?php $x = 'hello world'; $y = 1;");
+    project.write("b.php", "<?php $x = 'hello  world'; $y = 1;");
+    project.write("c.php", "<?php $x = 'hello world'; $z = 1;");
+    project.write("d.php", "<?php $x = 'hello world'; ?>html<?php $y = 1;");
+    project.write(
+        "e.php",
+        "<?php __halt_compiler(); $x = 'hello world'; $y = 1;",
+    );
+    project.write("f.php", "<?php $x = 'hello world';");
+    project.write("g.php", "<?php $y = 1;");
+    project.check(0);
+    project.write("g.php", "<?php $x = 'hello world'; $y = 1;");
+    assert_eq!(project.json(1)["findings"][0]["score"], 8);
+}
+
+#[test]
+fn duplication_prefers_long_disjoint_copies_within_and_between_files() {
+    let project = Project::new("duplicate-overlap");
+    project.write("briarpatch.toml", "max_duplicate_tokens = 7");
+    let repeat = |n| format!("<?php {}", "$x += 1; ".repeat(n));
+    project.write("a.php", &repeat(3));
+    project.check(0); // Two eight-token windows would overlap.
+    project.write("a.php", &repeat(4));
+    let report = project.json(1);
+    assert_eq!(report["findings"][0]["score"], 8);
+    assert_eq!(report["findings"][0]["evidence"][1]["column"], 25);
+
+    for (name, n) in [("b.php", 5), ("c.php", 6), ("d.php", 7)] {
+        project.write(name, &repeat(n));
+    }
+    let report = project.json(1);
+    let groups = report["findings"].as_array().unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0]["score"], 16);
+    assert_eq!(groups[1]["score"], 24);
+}

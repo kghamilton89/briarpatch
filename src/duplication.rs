@@ -1,0 +1,171 @@
+//! Exact repeats in the project's token stream. Each PHP region starts with
+//! a unique separator, so no common prefix can cross a file or HTML boundary.
+use crate::engine::Location;
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
+
+pub struct Token {
+    pub id: usize,
+    pub start: Location,
+    pub end: Location,
+}
+
+pub struct Group {
+    pub length: usize,
+    pub starts: Vec<usize>,
+}
+
+// Sort suffixes by doubling the known prefix length on each pass. Comparing
+// entire suffixes directly becomes quadratic on long runs of boilerplate.
+fn suffix_array(tokens: &[Token]) -> Vec<usize> {
+    let n = tokens.len();
+    let mut order: Vec<_> = (0..n).collect();
+    let mut ranks: Vec<_> = tokens.iter().map(|t| t.id).collect();
+    let mut next = vec![0; n];
+    let mut width = 1;
+    while width < n {
+        let key = |i: usize| (ranks[i], ranks.get(i + width).copied());
+        order.sort_unstable_by_key(|&i| key(i));
+        let mut rank = 0;
+        next[order[0]] = rank;
+        for pair in order.windows(2) {
+            rank += usize::from(key(pair[0]) != key(pair[1]));
+            next[pair[1]] = rank;
+        }
+        if rank + 1 == n {
+            break;
+        }
+        std::mem::swap(&mut ranks, &mut next);
+        width *= 2;
+    }
+    order
+}
+
+// Kasai's algorithm. Advancing one token preserves at least length - 1
+// tokens of the previous match. All comparisons use exact interned IDs.
+fn common_prefixes(tokens: &[Token], order: &[usize]) -> Vec<usize> {
+    let mut ranks = vec![0; order.len()];
+    for (rank, &start) in order.iter().enumerate() {
+        ranks[start] = rank;
+    }
+    let mut common = vec![0; order.len()];
+    let mut length = 0;
+    for (i, rank) in ranks.into_iter().enumerate() {
+        if rank == 0 {
+            length = 0;
+            continue;
+        }
+        let j = order[rank - 1];
+        while i.max(j) + length < tokens.len() && tokens[i + length].id == tokens[j + length].id {
+            length += 1;
+        }
+        common[rank] = length;
+        length = length.saturating_sub(1);
+    }
+    common
+}
+
+struct Candidate {
+    length: usize,
+    left: usize,
+    right: usize,
+    first: usize,
+    last: usize,
+}
+
+// Equal prefixes occupy a contiguous interval of the suffix array. Close
+// each interval once, retaining the two most distant starts in source order.
+// Their distance caps the length of two copies that do not overlap.
+fn candidates(order: &[usize], common: &[usize], minimum: usize) -> Vec<Candidate> {
+    let mut stack: Vec<Candidate> = Vec::new();
+    let mut result = Vec::new();
+    for right in 1..=order.len() {
+        let length = common.get(right).copied().unwrap_or(0);
+        let mut left = right - 1;
+        let mut first = order[left];
+        let mut last = first;
+        while let Some(mut group) = stack.pop_if(|top| top.length > length) {
+            first = first.min(group.first);
+            last = last.max(group.last);
+            left = group.left;
+            group.right = right;
+            group.first = first;
+            group.last = last;
+            group.length = group.length.min(last - first);
+            if group.length >= minimum {
+                result.push(group);
+            }
+        }
+        if length < minimum {
+            continue;
+        }
+        if let Some(top) = stack.last_mut().filter(|top| top.length == length) {
+            top.first = top.first.min(first);
+            top.last = top.last.max(last);
+        } else {
+            stack.push(Candidate {
+                length,
+                left,
+                right,
+                first,
+                last,
+            });
+        }
+    }
+    result.sort_unstable_by_key(|c| (Reverse(c.length), c.first, Reverse(c.right - c.left)));
+    result
+}
+
+pub fn detect(tokens: &[Token], minimum: usize) -> Vec<Group> {
+    if tokens.len() / 2 < minimum {
+        return Vec::new();
+    }
+    let order = suffix_array(tokens);
+    let common = common_prefixes(tokens, &order);
+    // Only ranks with a qualifying neighbour can participate in a group.
+    let mut pending: BTreeSet<_> = (0..order.len())
+        .filter(|&i| common[i] >= minimum || common.get(i + 1).is_some_and(|&n| n >= minimum))
+        .collect();
+    let mut groups = Vec::new();
+    let mut occupied = BTreeMap::new();
+    for c in candidates(&order, &common, minimum) {
+        let length = c.length;
+        // If only one disjoint copy survives,
+        // carry it into the next shorter match. This bounds repeated work
+        // even for thousands of nested prefixes of the same boilerplate.
+        let mut starts = Vec::new();
+        while let Some(&rank) = pending.range(c.left..c.right).next() {
+            pending.remove(&rank);
+            let start = order[rank];
+            if occupied
+                .range(..start + length)
+                .next_back()
+                .is_none_or(|(_, &end)| end <= start)
+            {
+                starts.push((start, rank));
+            }
+        }
+        starts.sort_unstable();
+        let mut next = 0;
+        starts.retain(|&(start, _)| {
+            if start < next {
+                return false;
+            }
+            next = start + length;
+            true
+        });
+        if let [(_, rank)] = starts.as_slice() {
+            pending.insert(*rank);
+        } else if !starts.is_empty() {
+            let starts: Vec<_> = starts.into_iter().map(|(start, _)| start).collect();
+            for &start in &starts {
+                occupied.insert(start, start + length);
+            }
+            groups.push(Group { length, starts });
+        }
+    }
+    groups.sort_unstable_by_key(|group| group.starts[0]);
+    groups
+}
