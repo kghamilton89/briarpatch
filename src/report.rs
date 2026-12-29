@@ -37,6 +37,8 @@ pub struct Report {
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     symbols: Option<Vec<Symbol>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    static_calls: Vec<symbols::methods::CallSite>,
     #[serde(flatten)]
     composer: composer::Evidence,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -97,8 +99,13 @@ impl Report {
             }
         };
         let mut symbols = Vec::new();
+        let mut calls = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
+                calls.extend(file.calls.drain(..).map(|call| symbols::methods::CallSite {
+                    path: relative_path(&entry.path),
+                    call,
+                }));
                 symbols.extend(file.types.drain(..).map(|declaration| Symbol {
                     path: relative_path(&entry.path),
                     declaration,
@@ -107,10 +114,11 @@ impl Report {
         }
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
-            symbols::resolve(&mut symbols);
+            symbols::resolve(&mut symbols, &mut calls);
             report.composer = composer;
         }
         report.symbols = Some(symbols);
+        report.static_calls = calls;
         report
     }
 
@@ -171,6 +179,7 @@ impl Report {
             findings,
             errors,
             symbols: None,
+            static_calls: Vec::new(),
             composer: composer::Evidence::default(),
             baseline: None,
             exceptions: Vec::new(),

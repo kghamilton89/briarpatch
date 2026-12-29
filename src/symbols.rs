@@ -1,5 +1,7 @@
 //! Project-local type names. A unique declaration in the scan says nothing
 //! about whether PHP will load its file or execute its declaration.
+pub mod methods;
+
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -19,6 +21,10 @@ pub struct Declaration {
     pub line: u32,
     pub column: u32,
     pub relations: Vec<Relation>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<methods::Method>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub trait_adaptations: bool,
 }
 
 #[derive(Serialize)]
@@ -57,10 +63,12 @@ pub struct Symbol {
     pub declaration: Declaration,
 }
 
+type TypeIndex = HashMap<String, Vec<(usize, Kind)>>;
+
 // Index every declaration before looking up edges, including declarations
 // that occur later or inside conditional code. Never pick the first duplicate.
-pub fn resolve(symbols: &mut [Symbol]) {
-    let mut index: HashMap<String, Vec<(usize, Kind)>> = HashMap::new();
+pub fn resolve(symbols: &mut [Symbol], calls: &mut [methods::CallSite]) {
+    let mut index = TypeIndex::new();
     for (position, symbol) in symbols.iter().enumerate() {
         let declaration = &symbol.declaration;
         if let Some(name) = &declaration.name {
@@ -70,7 +78,7 @@ pub fn resolve(symbols: &mut [Symbol]) {
                 .push((position, declaration.kind));
         }
     }
-    for symbol in symbols {
+    for symbol in symbols.iter_mut() {
         let declaration = &mut symbol.declaration;
         for relation in &mut declaration.relations {
             let Some(name) = &relation.name else {
@@ -93,5 +101,8 @@ pub fn resolve(symbols: &mut [Symbol]) {
                 },
             };
         }
+    }
+    for site in calls {
+        site.call.lookup = site.call.resolve(symbols, &index);
     }
 }

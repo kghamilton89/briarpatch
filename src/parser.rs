@@ -56,6 +56,7 @@ pub struct Parsed {
     pub findings: Vec<Finding>,
     pub tokens: Vec<Token>,
     pub types: Vec<crate::symbols::Declaration>,
+    pub calls: Vec<crate::symbols::methods::Call>,
 }
 
 pub struct Parser<'a> {
@@ -103,10 +104,7 @@ impl<'a> Parser<'a> {
         let (config, declarations) = match &mut self.analysis {
             Analysis::Parse => return Ok(Parsed::default()),
             Analysis::Symbols => {
-                return Ok(Parsed {
-                    types: types::collect(&result.program, &result.source_map)?,
-                    ..Parsed::default()
-                });
+                return types::collect(&result.program, &result.source_map);
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };

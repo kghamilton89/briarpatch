@@ -416,3 +416,141 @@ fn composer_manifests_cannot_extend_the_scan_or_hide_uncertainty() {
     assert_eq!(dev["classmap"], serde_json::json!({}));
     assert_eq!(prod["files"], dev["files"]);
 }
+
+#[test]
+fn scoped_calls_follow_local_trait_and_parent_precedence_across_files() {
+    let root = std::env::temp_dir().join(format!("briarpatch-methods-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App;
+use Lib\Child as Alias;
+Alias::render();
+Alias::inherited();
+Alias::own();
+Alias::hidden();
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php
+namespace Lib;
+class Child extends Middle {
+    use Wrapper;
+    public static function own() {
+        self::RENDER();
+        parent::render();
+    }
+}
+trait Wrapper { use Helper; }
+trait Helper {
+    public static function render() {}
+    public static function own() {}
+}
+class Middle extends Base {}
+class Base {
+    public static function render() {}
+    protected static function inherited() {}
+    private static function hidden() {}
+}
+",
+    )
+    .unwrap();
+    let result = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = result["static_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 6);
+    assert_eq!(
+        calls[0],
+        serde_json::json!({
+            "path":"a.php", "line":4, "column":8, "name":"render",
+            "receiver":{"kind":"named","name":r"Lib\Child"},
+            "status":"candidate", "target":2, "method":0
+        })
+    );
+    assert_eq!(
+        result["symbols"][2]["methods"][0],
+        serde_json::json!({
+            "name":"render", "line":12, "column":28,
+            "visibility":"public", "is_static":true, "has_body":true
+        })
+    );
+    for (i, owner, method) in [(1, 4, 1), (2, 0, 0), (4, 2, 0), (5, 4, 0)] {
+        assert_eq!(calls[i]["status"], "candidate");
+        assert_eq!(calls[i]["target"], owner);
+        assert_eq!(calls[i]["method"], method);
+    }
+    assert_eq!(calls[3]["status"], "private_parent");
+    assert!(calls[3].get("target").is_none());
+}
+
+#[test]
+fn uncertain_calls_never_fall_through_to_a_plausible_parent() {
+    let root = std::env::temp_dir().join(format!("briarpatch-uncertain-call-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+class Base { public static function run() {} }
+trait A { public static function run() {} }
+trait B { public static function run() {} }
+class Conflict extends Base { use A, B; }
+class Adapted extends Base { use A, B { A::run insteadof B; B::run as alternate; } }
+class Missing extends Base { use External; }
+class Loop extends Loop {}
+abstract class Contract { abstract public static function run(); }
+class Caller extends Base {
+    function test() {
+        static::run();
+        self::$method();
+        $type::run();
+        $nested = new class { function test() { self::run(); } };
+        self::run();
+    }
+}
+Conflict::run();
+Adapted::alternate();
+Missing::run();
+Loop::run();
+Contract::run();
+Unknown::run();
+Base::missing();
+",
+    )
+    .unwrap();
+    let result = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php class {").unwrap();
+    let incomplete = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = result["static_calls"].as_array().unwrap();
+    let expected = [
+        "dynamic",
+        "dynamic",
+        "dynamic",
+        "unknown_scope",
+        "candidate",
+        "ambiguous",
+        "trait_adaptation",
+        "unresolved_relation",
+        "limit_reached",
+        "no_body",
+        "not_indexed",
+        "not_found",
+    ];
+    assert_eq!(calls.len(), expected.len());
+    for (call, status) in calls.iter().zip(expected) {
+        assert_eq!(call["status"], status, "{call}");
+        assert_eq!(call.get("target").is_some(), status == "candidate");
+    }
+    assert_eq!(calls[4]["target"], 0);
+    assert_eq!(incomplete["symbols"][0]["methods"][0]["name"], "run");
+    let withheld = incomplete["static_calls"].as_array().unwrap();
+    assert_eq!(withheld.len(), calls.len());
+    assert!(
+        withheld
+            .iter()
+            .all(|c| c["status"] == "incomplete" && c.get("target").is_none())
+    );
+}
