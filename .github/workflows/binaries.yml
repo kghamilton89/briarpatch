@@ -32,9 +32,18 @@ jobs:
         run: rustup toolchain install
       - name: Identify the native target
         run: rustc -vV
-      - name: Build and run the release binary
-        run: cargo run --locked --release -- --version
-      - name: Check the sample PHP project
-        run: cargo run --locked --release -- check examples/php
       - name: Verify findings, diagnostics and exit codes
         run: cargo test --locked --release --test check --test parse
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Package and run the extracted binary on the sample project
+        run: python scripts/package.py
+      - name: Keep the verified archive and checksum for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: briarpatch-${{ matrix.os }}
+          path: target/dist/briarpatch-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
