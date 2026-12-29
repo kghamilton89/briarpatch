@@ -39,6 +39,8 @@ pub struct Report {
     symbols: Option<Vec<Symbol>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     static_calls: Vec<symbols::methods::CallSite>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    instance_calls: Vec<symbols::methods::CallSite>,
     #[serde(flatten)]
     composer: composer::Evidence,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -118,7 +120,9 @@ impl Report {
             report.composer = composer;
         }
         report.symbols = Some(symbols);
-        report.static_calls = calls;
+        (report.static_calls, report.instance_calls) = calls
+            .into_iter()
+            .partition(|site| site.call.operator.is_scoped());
         report
     }
 
@@ -180,6 +184,7 @@ impl Report {
             errors,
             symbols: None,
             static_calls: Vec::new(),
+            instance_calls: Vec::new(),
             composer: composer::Evidence::default(),
             baseline: None,
             exceptions: Vec::new(),

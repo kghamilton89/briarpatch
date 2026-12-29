@@ -651,3 +651,129 @@ Fixed::run();
     }
     assert_eq!(calls[3]["target"], 0);
 }
+
+#[test]
+fn instance_calls_use_the_receiver_scope_and_preserve_the_operator() {
+    let root = std::env::temp_dir().join(format!("briarpatch-instance-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App;
+use Lib\Worker as Job;
+(new Job())->execute();
+(new Job())?->inherited();
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php
+namespace Lib;
+trait Task { public function run() {} }
+class Base { public function inherited() {} }
+class Worker extends Base {
+    use Task { run as execute; }
+    public function start() {
+        ($this)?->EXECUTE();
+        (new self())->start();
+        $this->inherited();
+        self::boot();
+    }
+    static function boot() {}
+}
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php class {").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let calls = report["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 5);
+    assert_eq!(
+        calls[0],
+        serde_json::json!({
+            "path":"a.php","line":4,"column":14,"operator":"->","name":"execute",
+            "receiver":{"kind":"named","name":r"Lib\Worker"},
+            "status":"candidate","target":0,"method":0
+        })
+    );
+    assert_eq!(calls[2]["operator"], "?->");
+    assert_eq!(
+        calls[2]["receiver"],
+        serde_json::json!({"kind":"this","scope":r"Lib\Worker"})
+    );
+    for (call, target) in calls.iter().zip([0, 1, 0, 2, 1]) {
+        assert_eq!(call["target"], target);
+        assert_eq!(call["method"], 0);
+    }
+    let scoped = report["static_calls"].as_array().unwrap();
+    assert_eq!(scoped.len(), 1);
+    assert_eq!(scoped[0]["name"], "boot");
+    assert!(scoped[0].get("operator").is_none());
+    let withheld = partial["instance_calls"].as_array().unwrap();
+    assert_eq!(withheld.len(), calls.len());
+    assert!(
+        withheld
+            .iter()
+            .all(|call| call["status"] == "incomplete" && call.get("target").is_none())
+    );
+}
+
+#[test]
+fn instance_calls_do_not_leak_this_or_infer_receivers_from_method_names() {
+    let root = std::env::temp_dir().join(format!("briarpatch-this-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+class Example {
+    function run() {}
+    function check($other, $name) {
+        $this->run()->run();
+        $this->$name();
+        $other?->run();
+        $this->service->run();
+        (new static())->run();
+        $callable = $this->run(...);
+        $arrow = static fn() => $this->run();
+        $closure = static function() { $this->run(); };
+        function nested() { $this->run(); }
+        new class { function method() { $this->run(); } };
+        $bound = fn() => $this->run();
+    }
+    static function unbound() { $this->run(); }
+}
+trait Shared { function check() { $this->run(); } }
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = report["instance_calls"].as_array().unwrap();
+    let expected = [
+        "candidate",
+        "dynamic",
+        "dynamic",
+        "dynamic",
+        "dynamic",
+        "dynamic",
+        "unknown_scope",
+        "unknown_scope",
+        "unknown_scope",
+        "unknown_scope",
+        "candidate",
+        "unknown_scope",
+        "unknown_scope",
+    ];
+    assert_eq!(calls.len(), expected.len());
+    for (call, status) in calls.iter().zip(expected) {
+        assert_eq!(call["status"], status, "{call}");
+        assert_eq!(call.get("target").is_some(), status == "candidate");
+    }
+    assert!(calls[2]["name"].is_null());
+    assert_eq!(calls[3]["operator"], "?->");
+    assert!(report.get("static_calls").is_none());
+}

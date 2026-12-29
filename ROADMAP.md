@@ -8,7 +8,9 @@ inspected across files alongside root Composer [PSR-4 lookups](docs/symbols.md#c
 [classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files).
 [Method lookup](docs/symbols.md#method-lookup) traces named `::` calls through
 parent classes and [trait adaptations](docs/symbols.md#trait-conflicts-and-aliases).
-Instance calls and broader dynamic reference coverage still need work.
+[Instance calls](docs/symbols.md#instance-calls) can now be traced on
+`$this` and directly constructed objects. Indirect receivers, callable
+references and broader dynamic reference coverage still need work.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

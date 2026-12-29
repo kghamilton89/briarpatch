@@ -203,8 +203,9 @@ works without a `briarpatch.toml`. For projects with a root `composer.json`,
 inspect [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 [classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files)
 in production and development. The report also traces
-[method calls written with `::`](docs/symbols.md#method-lookup) to local,
-trait and inherited declarations. It makes no dead code claims and leaves
+[scoped calls](docs/symbols.md#method-lookup) and
+[instance calls](docs/symbols.md#instance-calls) to candidate declarations
+in classes, traits and parents. It makes no dead code claims and leaves
 the existing CI checks unchanged.
 
 ```sh

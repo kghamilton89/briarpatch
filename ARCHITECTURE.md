@@ -233,7 +233,7 @@ decisions separate until their evidence is available.
 
 ### Method lookup
 
-[Resolve scoped calls](src/symbols/methods.rs) after linking the type graph.
+[Resolve method calls](src/symbols/methods.rs) after linking the type graph.
 Search for the requested name on demand. A local declaration wins, followed
 by trait imports, then an inherited declaration. Only a definite
 miss permits falling back to the next level. Preserve the original owner
@@ -252,6 +252,13 @@ This bounds recursion and repeated visits through diamonds without copying
 whole method lists to each child. A budget exit leaves the target unknown.
 The result describes a declaration candidate only. Assessing access, binding
 and reachability requires more evidence.
+
+[Collect instance calls](src/parser/types.rs) in the same pass as scoped calls.
+Track the enclosing type and the availability of `$this` separately. A static
+closure still has a lexical class scope for `self`, but it cannot borrow the
+outer method's instance. Restore both values after nested expressions and
+declarations. Only use the immediate receiver for each lookup. A method
+returning an object can change the type halfway through a call chain.
 
 ### Composer mapping evidence
 

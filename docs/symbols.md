@@ -102,8 +102,8 @@ using `as` or `insteadof` has `trait_adaptations: true`.
 
 Only `candidate` carries indices. The report does not check whether the
 caller has access, whether a static invocation is legal or whether magic
-methods handle a missing name. Instance calls (`->`, `?->`) and first-class
-callable expressions are outside this view.
+methods handle a missing name. First-class callable expressions such as
+`Item::label(...)` are outside this view.
 
 ## Trait conflicts and aliases
 
@@ -136,6 +136,39 @@ the original import, while `label as private copy` affects only the alias.
 The candidate reports `visibility_override` in either case. The source
 method keeps its declared visibility. The report records `as final` but
 does not check whether an override is legal.
+
+## Instance calls
+
+Run `briarpatch parse <directory> --symbols` with this example in its own directory.
+
+```php
+<?php
+class Invoice {
+    public function send() { $this->prepare(); }
+    private function prepare() {}
+}
+(new Invoice())->send();
+$invoice?->send();
+```
+
+The `instance_calls` array appears when a file contains an invocation with
+`->` or `?->`. Each entry includes the `operator` and uses the same source
+locations, statuses and candidate indices as [scoped calls](#method-lookup).
+In this example, the first call points to `Invoice::prepare` and the second
+to `Invoice::send`. The third keeps the name `send` with status `dynamic`.
+The scanner has no evidence here about the type of `$invoice`.
+
+- `$this` uses the enclosing named class or enum in an instance method,
+  including its non-static closures. Trait bodies, anonymous classes and
+  static closures leave the receiver scope uncertain.
+- A directly constructed named class or `new self` uses the class name
+  at that location. `new static`, `new parent` and computed class names
+  remain dynamic.
+- Variables, properties and factory results stay dynamic. For
+  `$this->service()->run()`, only `service` uses the enclosing class.
+  A computed method name is reported as null.
+- A candidate describes a possible declaration. Subclasses can override
+  methods, closures can be rebound and a nullsafe call may never run.
 
 ## Composer PSR-4 lookups
 
