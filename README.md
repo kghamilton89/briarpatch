@@ -7,18 +7,20 @@ requests. Developers should be able to reproduce every finding locally with
 the same analysis engine, project configuration and baseline that CI uses.
 
 **Status** — Early development. Five [function health checks](#function-health)
-run locally and in CI, including [cognitive complexity](docs/cognitive-complexity.md).
-JSON reports and a sample GitHub Actions integration are next.
+run locally and in [GitHub Actions](docs/ci.md). Text and JSON reports include
+the evidence behind each finding. Baselines and exceptions are planned.
 
-## First milestone
+## Try the CI example
 
-Run a cognitive complexity check on a sample PHP project in GitHub Actions
-and reproduce the result locally from the command line.
+From a checkout of this repository, run the [sample PHP project](examples/php)
+with the pinned Rust toolchain. The sample passes at its configured limit of
+two. The [worked example](ARCHITECTURE.md#first-acceptance-case) shows a change
+that fails and how an incomplete scan differs from a violation.
 
-- A change within the configured limit passes.
-- A new violation fails the check and identifies the file, line, function or
-  method, score and limit. The report explains which statements added points.
-- A failed analysis returns a distinct error so CI cannot mistake it for a clean scan.
+```sh
+cargo run --locked --release -- check examples/php
+cargo run --locked --release -- check examples/php --format json
+```
 
 See the [project goals](PROJECT.md), [roadmap](ROADMAP.md),
 [architecture proposal](ARCHITECTURE.md) and [risk register](docs/risks.md).
@@ -64,6 +66,9 @@ src/Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)
 | 0 | All selected files were checked and every score was within the limit. |
 | 1 | At least one score exceeded the limit and the scan completed. |
 | 2 | Configuration was invalid, the scan was incomplete or no PHP files were selected. Findings from successfully checked files are still shown. |
+
+Use `--format json` after the directory to get a [machine-readable report](docs/ci.md#json-report).
+The exit codes are the same in both formats.
 
 Configure at least one limit. Each must be an integer from 0 to 4,294,967,295.
 Omitting a rule disables it. A score equal to the limit passes.

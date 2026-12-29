@@ -2,7 +2,7 @@
 
 Briarpatch can [check a PHP project](README.md#try-the-first-check) using a
 project-local TOML file. The [roadmap](ROADMAP.md) covers the remaining
-checks. Supported PHP versions and the public report schema remain open.
+checks. Supported PHP versions and the long-term report contract remain open.
 
 ## First acceptance case
 
@@ -84,6 +84,25 @@ The [boundary tests](tests/check.rs) apply exact and one-lower limits to
 the same PHP function and method. They also cover source order, independent
 closure and arrow scores, and the difference between multiple match
 conditions and one multi-catch clause.
+
+### CI and reporting
+
+The [report](src/report.rs) collects findings and diagnostics once. Its status
+drives both the exit code and the [versioned JSON report](docs/ci.md#json-report).
+Text and JSON share the same evidence, including nesting increments and
+the entry point for cyclomatic complexity. Missing input and configuration
+errors produce incomplete reports. A failed write or flush exits 2.
+
+Serde JSON writes directly to a buffered output stream and handles escaping
+of paths, symbols and diagnostic messages. It reuses Serde and adds three
+compiled packages in the locked build. The December 2026 review found
+2026 releases for all three. `serde_json` and `itoa` offer MIT or Apache-2.0
+licences and `zmij` uses MIT.
+
+The [acceptance test](tests/check.rs) copies the [sample](examples/php)
+into a temporary project and checks all three outcomes in both formats.
+[GitHub Actions](.github/workflows/ci.yml) runs those tests and checks
+the sample with the release binary.
 
 ## Parser evaluation
 

@@ -18,9 +18,20 @@ impl Project {
     }
 
     fn check(&self, expected: i32) -> Output {
+        self.run(&[], expected)
+    }
+
+    fn json(&self, expected: i32) -> serde_json::Value {
+        let output = self.run(&["--format", "json"], expected);
+        assert!(output.stderr.is_empty(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    fn run(&self, args: &[&str], expected: i32) -> Output {
         let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
             .arg("check")
             .arg(&self.0)
+            .args(args)
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(expected), "{output:?}");
@@ -35,30 +46,35 @@ impl Drop for Project {
 }
 
 #[test]
-fn equal_limit_passes_nesting_fails_and_incomplete_takes_precedence() {
+fn sample_project_reports_the_same_outcome_in_text_and_json() {
     let project = Project::new("acceptance");
-    project.write("briarpatch.toml", "max_cognitive_complexity = 2");
-    let path = "Permission.php";
     project.write(
-        path,
-        "<?php
-function canPublish($verified, $blocked)
-{
-    if (!$verified) { return false; }
-    if ($blocked) { return false; }
-    return true;
-}",
+        "briarpatch.toml",
+        include_str!("../examples/php/briarpatch.toml"),
     );
+    fs::create_dir(project.0.join("src")).unwrap();
+    let path = "src/Permission.php";
+    project.write(path, include_str!("../examples/php/src/Permission.php"));
     project.check(0);
+    assert_eq!(
+        project.json(0),
+        serde_json::json!({
+            "schema_version": 1, "status": "passed", "parsed": 1, "ignored": 0,
+            "findings": [], "errors": []
+        })
+    );
 
     let nested = "<?php
-function canPublish($verified, $blocked)
+function canPublish(bool $verified, bool $blocked): bool
 {
-    if ($verified) {
-        if (!$blocked) { return true; }
+    if ($verified) {        // +1
+        if (!$blocked) {    // +1 for the decision, +1 for nesting
+            return true;
+        }
     }
     return false;
-}";
+}
+";
     project.write(path, nested);
     let output = project.check(1);
     let text = String::from_utf8_lossy(&output.stdout);
@@ -69,11 +85,46 @@ function canPublish($verified, $blocked)
     assert!(text.contains("5:9 if +2 (1 decision, 1 nesting)"));
     assert_eq!(project.check(1).stdout, output.stdout);
 
+    let json = project.json(1);
+    assert_eq!(json["status"], "violations");
+    assert_eq!(
+        json["findings"],
+        serde_json::json!([{
+            "rule": "cognitive-complexity", "path": path, "symbol": "canPublish",
+            "line": 2, "column": 10, "score": 3, "limit": 2,
+            "evidence": [
+                {"type":"decision", "line":4, "column":5, "kind":"if", "points":1, "nesting":0},
+                {"type":"decision", "line":5, "column":9, "kind":"if", "points":2, "nesting":1}
+            ]
+        }])
+    );
+
     project.write("Broken.php", &nested.replace("!$blocked)", "!$blocked"));
     let mixed = project.check(2);
-    assert!(mixed.stdout.starts_with(b"Permission.php:2:10:"));
-    assert!(mixed.stderr.starts_with(b"Broken.php:5:"));
+    assert!(mixed.stdout.starts_with(b"src/Permission.php:2:10:"));
+    // The parser first detects the missing parenthesis at the next return.
+    assert!(mixed.stderr.starts_with(b"Broken.php:6:13:"));
     assert!(String::from_utf8_lossy(&mixed.stdout).contains("Violations: 1"));
+    let incomplete = project.json(2);
+    assert_eq!(incomplete["status"], "incomplete");
+    assert_eq!(incomplete["findings"], json["findings"]);
+    assert_eq!(incomplete["errors"][0]["path"], "Broken.php");
+    assert_eq!(incomplete["errors"][0]["line"], 6);
+    assert_eq!(incomplete["errors"][0]["column"], 13);
+}
+
+#[test]
+fn json_explains_incomplete_checks_before_any_file_is_parsed() {
+    let project = Project::new("empty");
+    let missing = project.json(2);
+    assert_eq!(missing["status"], "incomplete");
+    assert_eq!(missing["errors"][0]["path"], "briarpatch.toml");
+    project.write("briarpatch.toml", "max_parameters = 1");
+    project.write("file.blade.php", "ignored");
+    let empty = project.json(2);
+    assert_eq!(empty["status"], "incomplete");
+    assert_eq!(empty["ignored"], 1);
+    assert_eq!(empty["errors"][0]["message"], "No PHP files selected.");
 }
 
 #[test]
