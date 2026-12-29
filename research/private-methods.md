@@ -68,6 +68,11 @@ A review candidate has `no_reference_found` or `no_entry_path`. An uncertain
 result counts as a miss for an isolated helper. For a helper with a caller
 it counts as withheld, separately from a resolved entry path.
 
+### Reflection guard
+
+These results compare the original seven scenarios before and after the
+reflection guard, prior to narrowing trait uncertainty.
+
 | Scenario | Review candidates before | Review candidates after | Entry path after | Uncertain after |
 | --- | ---: | ---: | ---: | ---: |
 | No calls | 1,220 | 1,220 | 0 | 527 |
@@ -97,6 +102,33 @@ runtime reachability or whether a framework can discover an injected method.
 The reflection examples also informed the fix. Keep the results advisory
 and test additional patterns independently.
 
+### Trait consumers
+
+Previously, any trait import could hide every private helper in its class.
+With [name-specific hints](../docs/symbols.md#private-method-review), the
+same two isolated scenarios surfaced **2,582 of 3,494 helpers (73.9%)**,
+up 142. Each scenario found 408 in BookStack, 687 in Laravel and 196 in
+Composer. Of the 456 misses per scenario, 272 reported dynamic dispatch,
+181 trait use, two ambiguous declarations and one reflection.
+
+Two additional controls move the public method into a separate trait for
+each class. The only difference between the two controls is a call to the
+private helper inside that trait.
+
+| Scenario | Candidates before | Candidates after | Total helpers |
+| --- | ---: | ---: | ---: |
+| No calls | 1,220 | 1,291 | 1,747 |
+| Self-call only | 1,220 | 1,291 | 1,747 |
+| Five original connected scenarios | 0 | 0 | 8,735 |
+| Empty trait entry method | 0 | 1,291 | 1,747 |
+| Trait is the only caller | 0 | 0 | 1,747 |
+
+All 1,747 trait-only calls remained uncertain. Across the six connected
+scenarios, **0 of 10,482** helpers appeared on the review list. The empty
+trait scenario is a separate control and is excluded from the 73.9% figure
+to keep the original comparison consistent. These are synthetic changes
+to public projects. They provide no estimate of real-world precision.
+
 ## Reproduce
 
 Follow the [calibration setup](calibration/README.md#reproduce) through
@@ -125,6 +157,8 @@ for path in ("bookstack/app", "laravel/src", "composer/src"):
 PY
 ```
 
-For the before column, run the same script with
-`--binary /path/to/previous/briarpatch` pointing to a release build of
-`625614a`. The experiment needs Python 3.9 or later and runs outside CI.
+To compare release builds, run the same script with
+`--binary /path/to/previous/briarpatch`. Use `625614a` for the original
+seven scenarios before the reflection guard and `af61bb0` for the build
+after that guard and before the trait change. The experiment needs
+Python 3.9 or later and runs outside CI.

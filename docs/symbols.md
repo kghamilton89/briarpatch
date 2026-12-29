@@ -344,6 +344,17 @@ A stored pair such as `[static::class, $method]` can also trigger this
 precaution. A matching string or a call on an unknown receiver can hide
 an individual use (`possible_name`).
 
+If a trait calls `$this->run()`, a private `run` in the consuming class
+gets a `trait_use` hint. An unrelated private `spare` can still come up for
+review. Briarpatch checks nested traits too, including method declarations,
+calls and possible callback names. A matching name alone cannot establish
+a call target.
+
+The hint covers the whole class if an import cannot be resolved uniquely,
+uses `as` or `insteadof`, cycles or exceeds 128 trait visits. A computed
+call, callback or reflection lookup with an unknown method name inside a
+trait can also trigger this precaution.
+
 For a `referenced` method, inspect `reachability` to see where the chain
 of references starts. In the example above, `prepare` has an `entry_path`
 through the public method `send`. If `prepare` only called itself, it

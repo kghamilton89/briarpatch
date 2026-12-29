@@ -8,8 +8,9 @@ alpha builds from source and supports baselines, reviewed exceptions,
 **M11 is in progress.** The [private method review](research/private-methods.md)
 traces chains and cycles and covers [indirect calls](research/private-methods.md#indirect-calls).
 [Controlled changes](research/private-methods.md#controlled-changes)
-surfaced 69.8% of isolated helpers and exposed two missed reflection patterns.
-Next, investigate the largest group of misses, classes using traits.
+surfaced 73.9% of isolated helpers after [narrowing trait uncertainty](research/private-methods.md#trait-consumers).
+All 10,482 connected controls stayed off the review list.
+Next, investigate the largest remaining group of misses, dynamic dispatch.
 Keep the review advisory. A missing reference alone cannot prove a declaration is unused.
 
 These are planning estimates in focused engineering days, including verification.

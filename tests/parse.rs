@@ -1400,3 +1400,89 @@ class Unrelated { private function hidden() {} }
             .is_none()
     );
 }
+
+#[test]
+fn private_review_follows_nested_trait_hints_without_inventing_call_targets() {
+    let root = std::env::temp_dir().join(format!("briarpatch-trait-hints-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("consumer.php"),
+        r"<?php
+        namespace App;
+        use Lib\OuterTrait as Actions;
+        class Consumer {
+            use Actions;
+            private function run() { $this->downstream(); }
+            private function downstream() {}
+            private static function boot() {}
+            private function handle() {}
+            private function required() {}
+            private function spare() {}
+            private function cycle() { $this->cycle(); }
+        }
+    ",
+    )
+    .unwrap();
+    fs::write(
+        root.join("traits.php"),
+        r"<?php
+        namespace Lib;
+        trait OuterTrait { use InnerTrait; }
+        trait InnerTrait {
+            abstract private function required();
+            public function entry() {
+                $this->RUN();
+                return [self::boot(...), [$this, 'handle']];
+            }
+        }
+        trait Unrelated { public function entry() { $this->spare(); } }
+    ",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let methods = &report["symbols"][0]["methods"];
+    let review = |i: usize| &methods[i]["private_review"];
+    for i in [0, 2, 3, 4] {
+        assert_eq!(review(i)["status"], "uncertain");
+        assert_eq!(review(i)["reason"], "trait_use");
+    }
+    assert_eq!(review(1)["reason"], "uncertain_caller");
+    assert_eq!(review(5)["status"], "no_reference_found");
+    assert_eq!(review(6)["reachability"], "no_entry_path");
+}
+
+#[test]
+fn private_review_withholds_all_names_when_trait_evidence_is_incomplete() {
+    let root = std::env::temp_dir().join(format!("briarpatch-trait-unknown-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+        class Partial { use Wrapper; private function spare() {} }
+        class Ambiguous { use Duplicate; private function spare() {} }
+        class Recursive { use Cycle; private function spare() {} }
+        class Adapted { use Plain { entry as other; } private function spare() {} }
+        class DynamicCall { use Dispatch; private function spare() {} }
+        class DynamicCallback { use Callback; private function spare() {} }
+        class Inspected { use Inspect; private function spare() {} }
+        class StoredPair { use Store; private static function spare() {} }
+        trait Store { public function entry($name) { return [StoredPair::class, $name]; } }
+        trait Wrapper { use Missing; }
+        trait Duplicate {}
+        trait Duplicate {}
+        trait Cycle { use Cycle; }
+        trait Plain { public function entry() {} }
+        trait Dispatch { public function entry($name) { $this->$name(); } }
+        trait Callback { public function entry($cb) { call_user_func($cb); } }
+        trait Inspect { public function entry($name) { new ReflectionMethod($this, $name); } }
+    ",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    for ty in &report["symbols"].as_array().unwrap()[..8] {
+        let review = &ty["methods"][0]["private_review"];
+        assert_eq!(review["reason"], "trait_use", "{}", ty["name"]);
+    }
+}

@@ -84,6 +84,8 @@ impl Collector<'_> {
     pub(super) fn computed_local_callback(&self, items: &[ArrayElement<'_, '_>]) -> bool {
         let local = |receiver: Receiver| match receiver {
             Receiver::This { .. } | Receiver::Current { .. } | Receiver::LateStatic => true,
+            // The named receiver could be a consumer of this trait.
+            Receiver::Named { .. } if self.in_trait() => true,
             Receiver::Named { name } => self
                 .scope
                 .owner

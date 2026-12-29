@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 
-# Each run changes only the body of the public caller or the private helper.
+# Each run varies the public caller or the private helper in the same classes.
 # A split name checks for indirect uses without leaving a matching literal.
 CASES = {
     "unused": ("", ""),
@@ -67,12 +67,13 @@ def plan(tree, classes):
     return changes
 
 
-def insert(changes, caller, helper):
+def insert(changes, caller, helper, via_trait=False):
     for path, original, offsets in changes:
         data = original
         for offset, name in offsets:
+            entry = r"use \PROBETrait;" if via_trait else f"public function PROBEEntry() {{ {caller} }}"
             code = (
-                f"\npublic function PROBEEntry() {{ {caller} }}\n"
+                f"\n{entry}\n"
                 f"private function PROBE($depth = 0) {{ {helper} }}\n"
             ).replace("PROBE", name).replace("SUFFIX", name[len("briar"):])
             data = data[:offset] + code.encode() + data[offset:]
@@ -104,12 +105,29 @@ def calibrate(binary, source, files, expected):
         if len(baseline) != expected:
             raise ValueError(f"Unexpected number of classes in {source}")
         changes = plan(tree, baseline)
-        for label, (caller, helper) in CASES.items():
-            insert(changes, caller, helper)
-            counts = measure(scan(binary, tree, files), expected)
+
+        def report(label, file_count):
+            counts = measure(scan(binary, tree, file_count), expected)
             candidates = counts["no_reference_found"] + counts["no_entry_path"]
             print(f"{source.parent.name} {label}: {candidates}/{expected} candidates",
                   dict(sorted(counts.items())))
+
+        for label, (caller, helper) in CASES.items():
+            insert(changes, caller, helper)
+            report(label, files)
+
+        # Move the only public caller to a different file. Pair each trait
+        # with just one class so a different consumer cannot supply evidence.
+        insert(changes, "", "", via_trait=True)
+        traits = tree / f"{PREFIX}Traits.php"
+        for label, caller in [("trait_unused", ""), ("trait_call", CASES["direct"][0])]:
+            with traits.open("x") as out:
+                print("<?php", file=out)
+                for i in range(expected):
+                    code = f"trait PROBETrait {{ public function PROBEEntry() {{ {caller} }} }}"
+                    print(code.replace("PROBE", f"{PREFIX}{i}"), file=out)
+            report(label, files + 1)
+            traits.unlink()
 
 
 if __name__ == "__main__":
