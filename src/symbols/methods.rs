@@ -14,6 +14,8 @@ pub struct Method {
     pub visibility: Visibility,
     pub is_static: bool,
     pub has_body: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private_review: Option<super::private::Review>,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -82,8 +84,8 @@ pub enum Lookup {
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 pub struct Candidate {
-    target: usize,
-    method: usize,
+    pub(super) target: usize,
+    pub(super) method: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     visibility_override: Option<Visibility>,
 }

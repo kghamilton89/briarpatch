@@ -50,7 +50,8 @@ choosing a declaration would require more information.
 From the repository root, follow the [calibration setup](calibration/README.md#reproduce)
 through the three archive downloads. Keep the same shell so `corpus`
 points to the extracted trees. The script compares two offline scans of
-each directory and package root. The source checks above were manual.
+each directory and package root. To reproduce M10 counts it excludes the
+`Closure::fromCallable` method added in M11. The source checks above were manual.
 
 ```sh
 cargo test --locked --test parse
@@ -71,7 +72,7 @@ def scan(path):
 for project, source in [("bookstack", "app"), ("laravel", "src"), ("composer", "src")]:
     root = os.path.join(os.environ["corpus"], project)
     app = scan(os.path.join(root, source))
-    callbacks = app.get("callback_arguments", [])
+    callbacks = [s for s in app.get("callback_arguments", []) if s["builtin"] != "Closure::fromCallable"]
     expressions = [s for s in callbacks if s["kind"] == "dynamic"]
     computed = [s for s in callbacks if s["kind"] == "method" and s["name"] is None]
     assert all("target" not in s and "method" not in s for s in expressions + computed)

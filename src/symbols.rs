@@ -2,6 +2,7 @@
 //! about whether PHP will load its file or execute its declaration.
 pub mod callables;
 pub mod methods;
+pub mod private;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -17,6 +18,8 @@ pub enum Kind {
 
 #[derive(Serialize)]
 pub struct Declaration {
+    #[serde(skip)]
+    pub hints: private::Hints,
     pub kind: Kind,
     pub name: Option<String>,
     pub line: u32,
@@ -116,8 +119,9 @@ pub fn resolve(
             };
         }
     }
-    for site in calls {
+    for site in calls.iter_mut() {
         site.item.lookup = site.item.resolve(symbols, &index);
     }
     callables.resolve(symbols, &index);
+    private::review(symbols, &index, calls, callables);
 }

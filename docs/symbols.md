@@ -238,7 +238,7 @@ so `'valid'` alone would look for a global function. The assignment to
 
 | Callback position | Supported builtins |
 | --- | --- |
-| First | `array_map`, `call_user_func`, `call_user_func_array`, `register_shutdown_function` |
+| First | [`Closure::fromCallable`](https://www.php.net/manual/en/closure.fromcallable.php), `array_map`, `call_user_func`, `call_user_func_array`, `register_shutdown_function` |
 | Second | `array_filter`, `array_reduce`, `array_walk`, `array_walk_recursive`, `preg_replace_callback`, `uasort`, `uksort`, `usort` |
 
 - A named `callback:` argument works in any order. Each entry gives the
@@ -293,6 +293,31 @@ Each name has its own status. A unique match identifies one declaration
 in the scan. Duplicate names are `ambiguous` and an incomplete scan
 withholds all targets. The assignment `$format = label(...)` appears
 only in [first-class callable references](#first-class-callable-references).
+
+## Private method review
+
+On a complete scan, `parse --symbols` adds `private_review` to private methods
+with bodies in named classes. It skips names beginning with `__`. In the
+[instance example](#instance-calls), `Invoice::prepare` has status
+`referenced` because `send` calls it.
+
+| Status | Meaning |
+| --- | --- |
+| `referenced` | A call, first-class reference or callback points to this declaration. The caller itself might never run. |
+| `uncertain` | The report gives one `reason` to withhold a review candidate. |
+| `no_reference_found` | Check this method by hand. The scan found no recognised reference or hint. |
+
+Reasons include duplicate declarations (`ambiguous_declaration`), a method
+attribute (`attribute`) and traits used by the class (`trait_use`). A computed
+call or callback can put the whole class in doubt (`dynamic_dispatch`).
+A matching string or a call on an unknown receiver can hide an individual
+use (`possible_name`).
+
+These hints are local to the declaring class. Check for reflection, names
+built at runtime, framework hooks and uses outside the scan before removing
+anything. The [labelled examples](../research/private-methods.md) show how
+even a coincidental string can mask an unused method. The review never
+adds findings or changes the exit code. Incomplete scans omit it.
 
 ## Composer PSR-4 lookups
 

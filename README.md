@@ -211,8 +211,9 @@ For [function calls](docs/symbols.md#function-calls), inspect which names
 PHP can look up across files and namespaces. The report lists
 [first-class callable references](docs/symbols.md#first-class-callable-references)
 and [callback arguments](docs/symbols.md#string-and-array-callbacks)
-separately. This diagnostic makes no dead code claims and leaves the
-existing CI checks unchanged.
+separately. The [private method review](docs/symbols.md#private-method-review)
+identifies methods worth checking by hand and explains uncertain cases.
+It leaves CI checks unchanged.
 
 ```sh
 ./target/release/briarpatch parse /path/to/project --symbols

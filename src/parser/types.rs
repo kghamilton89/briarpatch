@@ -1,7 +1,7 @@
 mod callbacks;
 
 use super::{Diagnostic, Parsed, qualified};
-use crate::symbols::callables::{Function, FunctionName, Reference};
+use crate::symbols::callables::{Callback, CallbackValue, Function, FunctionName, Reference};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
@@ -82,6 +82,7 @@ impl Collector<'_> {
         };
         self.parsed.types.push(Declaration {
             kind,
+            hints: Default::default(),
             name: id
                 .and_then(|id| id.as_str())
                 .map(|name| qualified(name, &self.names)),
@@ -179,6 +180,7 @@ impl Collector<'_> {
             visibility,
             is_static: method.modifiers.is_static,
             has_body: method.body.is_some(),
+            private_review: None,
         });
     }
 
@@ -219,12 +221,33 @@ impl Collector<'_> {
         }
     }
 
+    fn possible_use(&mut self, name: Option<&str>) {
+        if let Some(owner) = self.scope.owner {
+            self.parsed.types[owner].hints.possible_use(name);
+        }
+    }
+
+    fn record_callback(&mut self, callback: Callback) {
+        if matches!(
+            callback.value,
+            CallbackValue::Dynamic | CallbackValue::Method { name: None, .. }
+        ) {
+            self.possible_use(None);
+        }
+        self.parsed.callbacks.push(callback);
+    }
+
     fn call(&mut self, receiver: Receiver, method: &Expr<'_, '_>, operator: Operator) {
         let call = self.method_use(receiver, method, operator);
         self.parsed.calls.push(call);
     }
 
-    fn method_use(&self, receiver: Receiver, method: &Expr<'_, '_>, operator: Operator) -> Call {
+    fn method_use(
+        &mut self,
+        receiver: Receiver,
+        method: &Expr<'_, '_>,
+        operator: Operator,
+    ) -> Call {
         let (line, column) = self
             .map
             .offset_to_line_col(method.span.start)
@@ -235,6 +258,14 @@ impl Collector<'_> {
             }
             _ => None,
         };
+        if name.is_none()
+            || matches!(
+                receiver,
+                Receiver::Dynamic | Receiver::LateStatic | Receiver::This { scope: None }
+            )
+        {
+            self.possible_use(name.as_deref());
+        }
         Call {
             operator,
             receiver,
@@ -245,7 +276,7 @@ impl Collector<'_> {
         }
     }
 
-    fn callable(&self, kind: &CallableCreateKind<'_, '_>, span: Span) -> Reference {
+    fn callable(&mut self, kind: &CallableCreateKind<'_, '_>, span: Span) -> Reference {
         match kind {
             CallableCreateKind::StaticMethod { class, method } => Reference::ScopedMethod(
                 self.method_use(self.receiver(class), method, Operator::Scoped),
@@ -286,6 +317,21 @@ impl Collector<'_> {
 
     fn class(&mut self, class: &ClassDecl<'_, '_>, span: Span) {
         self.declare(Kind::Class, class.name, span);
+        // Calls and callback strings can precede their declarations.
+        if let Some(owner) = self.scope.owner {
+            let hints = &mut self.parsed.types[owner].hints;
+            for member in class.body.members.iter() {
+                if let ClassMemberKind::Method(method) = &member.kind
+                    && let Some(name) = method.name.as_str()
+                    && matches!(
+                        method.modifiers.visibility,
+                        Some(php_ast::Visibility::Private)
+                    )
+                {
+                    hints.declare(name, !method.attributes.is_empty());
+                }
+            }
+        }
         if let Some(parent) = &class.extends {
             self.link(Link::Extends, parent);
         }
@@ -345,19 +391,39 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             ExprKind::FunctionCall(call) => {
                 let callee = self.function_reference(call.name);
                 if let Some(callback) = self.callback_argument(call, &callee) {
-                    self.parsed.callbacks.push(callback);
+                    self.record_callback(callback);
+                } else if matches!(callee, Reference::Dynamic { .. }) {
+                    self.possible_use(None);
                 }
                 self.parsed.function_calls.push(callee);
             }
             ExprKind::CallableCreate(callable) => {
                 let reference = self.callable(&callable.kind, expr.span);
+                if matches!(reference, Reference::Dynamic { .. }) {
+                    self.possible_use(None);
+                }
                 self.parsed.references.push(reference);
             }
             ExprKind::AnonymousClass(class) => self.class(class, expr.span),
             ExprKind::Closure(closure) if closure.is_static => self.scope.has_this = false,
             ExprKind::ArrowFunction(arrow) if arrow.is_static => self.scope.has_this = false,
+            ExprKind::Array(items) if items.len() == 2 && self.scope.owner.is_some() => {
+                if self.computed_local_callback(expr) {
+                    self.possible_use(None);
+                }
+            }
+            ExprKind::String(text) => {
+                if let Some(value) = text.to_str() {
+                    let method = value.rsplit_once("::").map_or(value, |(_, method)| method);
+                    self.possible_use(Some(method));
+                }
+            }
             ExprKind::StaticMethodCall(call) => {
-                self.call(self.receiver(call.class), call.method, Operator::Scoped)
+                let receiver = self.receiver(call.class);
+                if let Some(callback) = self.closure_callback(&receiver, call) {
+                    self.record_callback(callback);
+                }
+                self.call(receiver, call.method, Operator::Scoped)
             }
             ExprKind::StaticMethodCallDynamic(call) => self.call(
                 self.receiver(call.class),
