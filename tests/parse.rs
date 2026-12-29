@@ -73,3 +73,109 @@ fn missing_and_empty_projects_cannot_pass() {
             .contains("errors: 1")
     );
 }
+
+fn symbols(root: &Path, code: i32) -> serde_json::Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("parse")
+        .arg(root)
+        .arg("--symbols")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
+    assert!(output.stderr.is_empty());
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn symbols_link_forward_references_and_keep_imports_and_trait_owners_local() {
+    let root = std::env::temp_dir().join(format!("briarpatch-types-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("z.php"),
+        r"<?php
+namespace Lib;
+class Base {}
+interface Contract {}
+trait Helper {}
+trait Wrapper { use Helper; }
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App {
+use Lib\{Base as ParentType, Contract, Wrapper};
+class Child extends parenttype implements Contract {
+    function create() { return new class extends Child { use \Lib\Helper; }; }
+    use Wrapper;
+}
+interface Local extends namespace\Other, Contract {}
+interface Other {}
+enum State implements Contract { use Wrapper; case Open; }
+}
+namespace Next { class Item extends ParentType {} }
+",
+    )
+    .unwrap();
+    let result = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let types = result["symbols"].as_array().unwrap();
+    assert_eq!(types.len(), 10);
+    let links = |index: usize| {
+        types[index]["relations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["kind"].as_str().unwrap(), r["target"].as_u64().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(types[0]["name"], r"App\Child");
+    assert_eq!(
+        types[0]["relations"][0],
+        serde_json::json!({
+            "kind":"extends","line":4,"column":21,"name":r"Lib\Base","status":"unique","target":6
+        })
+    );
+    assert_eq!(links(0), [("extends", 6), ("implements", 7), ("uses", 9)]);
+    assert!(types[1]["name"].is_null());
+    assert_eq!(links(1), [("extends", 0), ("uses", 8)]);
+    assert_eq!(links(2), [("extends", 3), ("extends", 7)]);
+    assert_eq!(links(4), [("implements", 7), ("uses", 9)]);
+    assert_eq!(types[5]["relations"][0]["name"], r"Next\ParentType");
+    assert_eq!(types[5]["relations"][0]["status"], "not_indexed");
+    assert_eq!(types[6]["path"], "z.php");
+    assert_eq!(links(9), [("uses", 8)]);
+}
+
+#[test]
+fn symbols_do_not_guess_when_the_kind_or_project_is_uncertain() {
+    let root = std::env::temp_dir().join(format!("briarpatch-uncertain-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        "<?php class Child extends Base implements Wrong { use T; }",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        "<?php class Base {} class Wrong {} trait T {}",
+    )
+    .unwrap();
+    fs::write(root.join("c.php"), "<?php if ($enabled) { class BASE {} }").unwrap();
+    let full = symbols(&root, 0);
+    fs::write(root.join("c.php"), "<?php class Broken {").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+    let links = &full["symbols"][0]["relations"];
+    assert_eq!(links[0]["status"], "ambiguous");
+    assert_eq!(links[0]["candidates"], 2);
+    assert_eq!(links[1]["status"], "incompatible");
+    assert_eq!(links[2]["status"], "unique");
+    assert_eq!(partial["status"], "incomplete");
+    assert_eq!(partial["errors"][0]["path"], "c.php");
+    for link in partial["symbols"][0]["relations"].as_array().unwrap() {
+        assert_eq!(link["status"], "incomplete");
+        assert!(link.get("target").is_none());
+    }
+}

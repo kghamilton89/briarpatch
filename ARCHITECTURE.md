@@ -53,8 +53,9 @@ that unexpectedly found no input files.
 ## Check engine
 
 `check` and `parse` share discovery, the [parser adapter](src/parser.rs)
-and diagnostics. Only `check` reads configuration and visits successfully parsed
-trees. The [visitor](src/parser/branches.rs) records decision locations and
+and diagnostics. Function checks and baselines read configuration. The optional
+[symbol report](docs/symbols.md) has its own visitor for declarations.
+The [function visitor](src/parser/branches.rs) records decision locations and
 nesting within each function. The [engine](src/engine.rs) scores those
 decisions and applies the configured limit. Function findings belong to one
 project-relative file. The CLI prints them in file and declaration order.
@@ -210,6 +211,25 @@ can return at most one unused start for shorter matches. This greedy choice
 limits redundant reports and can omit shorter alternatives. The index uses
 linear storage and the comparison sorts cost O(n log² n) time for n tokens.
 See the [measurements](research/duplication.md) for repetitive inputs.
+
+## PHP type index
+
+`parse --symbols` uses the parser's [type visitor](src/parser/types.rs) to
+record direct relationships in each successfully parsed file. The visitor
+observes namespace and import statements in source order. It retains a
+declaration's namespace even when an import uses the same local spelling
+elsewhere. Anonymous classes carry their own parent and trait references.
+Restore the outer owner after visiting nested declarations.
+
+After discovery and parsing, [index the declarations](src/symbols.rs) in
+path and source order. Resolve direct names against all candidates before
+checking their kind. File traversal order and duplicate names must never
+select a winner. Target indices are local to the report. An incomplete
+scan preserves the successful declarations and withholds all targets.
+
+This stage records syntax. A unique name match can still depend on a
+conditional declaration or an autoloader. Keep loading and reachability
+decisions separate until their evidence is available.
 
 ## Performance targets
 

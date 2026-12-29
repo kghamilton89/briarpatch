@@ -5,6 +5,7 @@ use crate::{
     duplication::{self, Token},
     engine::{Evidence, Finding, Location},
     project::{Entry, Outcome},
+    symbols::{self, Symbol},
 };
 use serde::Serialize;
 use std::{
@@ -33,6 +34,8 @@ pub struct Report {
     ignored: usize,
     findings: Vec<Violation>,
     errors: Vec<Problem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    symbols: Option<Vec<Symbol>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     baseline: Option<baseline::Summary>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -79,6 +82,24 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
+    pub fn with_symbols(mut entries: Vec<Entry>) -> Self {
+        let mut symbols = Vec::new();
+        for entry in &mut entries {
+            if let Outcome::Parsed(file) = &mut entry.outcome {
+                symbols.extend(file.types.drain(..).map(|declaration| Symbol {
+                    path: relative_path(&entry.path),
+                    declaration,
+                }));
+            }
+        }
+        let mut report = Self::from_entries(entries);
+        if report.errors.is_empty() {
+            symbols::resolve(&mut symbols);
+        }
+        report.symbols = Some(symbols);
+        report
+    }
+
     pub fn from_scan(entries: Vec<Entry>, duplicate_limit: Option<u32>) -> Self {
         let mut tokens = Vec::new();
         let mut files = Vec::new();
@@ -88,7 +109,8 @@ impl Report {
         let mut errors = Vec::new();
         for entry in entries {
             match entry.outcome {
-                Outcome::Parsed(items, file_tokens) => {
+                Outcome::Parsed(file) => {
+                    let (items, file_tokens) = (file.findings, file.tokens);
                     if !file_tokens.is_empty() {
                         files.push((tokens.len(), relative_path(&entry.path)));
                         tokens.extend(file_tokens);
@@ -134,6 +156,7 @@ impl Report {
             ignored,
             findings,
             errors,
+            symbols: None,
             baseline: None,
             exceptions: Vec::new(),
         }

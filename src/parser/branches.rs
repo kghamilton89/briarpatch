@@ -70,7 +70,7 @@ impl Branches<'_> {
     }
 
     fn class_scope(&mut self, name: Option<&str>, walk: impl FnOnce(&mut Self) -> Walk) -> Walk {
-        let class = name.map(|n| cognitive::qualified(n, &self.names));
+        let class = name.map(|n| super::qualified(n, &self.names));
         let outer = std::mem::replace(&mut self.class, class);
         let result = walk(self);
         self.class = outer;
@@ -269,12 +269,7 @@ impl Branches<'_> {
     // Visit logical trees in source order. Parentheses keep a sequence
     // together, while a call argument or negated expression starts its own.
     fn sequence(&mut self, expr: &Expr<'_, '_>, previous: &mut Option<&'static str>) -> Walk {
-        if self.expression_depth >= 512 {
-            return ControlFlow::Break(Diagnostic {
-                location: Some(self.location(expr.span)),
-                message: "expression too deep to analyse".into(),
-            });
-        }
+        super::check_depth(self.expression_depth, self.map, expr.span)?;
         self.expression_depth += 1;
         match &expr.kind {
             ExprKind::Parenthesized(inner) => self.sequence(inner, previous)?,
@@ -366,7 +361,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
                     f.body.span.end,
                     f.params.len(),
                     self.needs_names()
-                        .then(|| Target::Function(cognitive::qualified(name, &self.names))),
+                        .then(|| Target::Function(super::qualified(name, &self.names))),
                     |v| v.visit_block(f.body),
                 );
             }
