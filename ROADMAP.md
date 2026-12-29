@@ -1,8 +1,8 @@
 # Roadmap
 
-**M0 through [M5](docs/cognitive-complexity.md) are complete.** M6 is next.
-Run the [worked example](ARCHITECTURE.md#first-acceptance-case) locally and
-in GitHub Actions and verify text and JSON reports for all three exit codes.
+**M0 through [M6](docs/ci.md) are complete.** M7 is next. Run the checks
+without blocking merges, review findings on real PHP projects and measure
+runtime and memory before recommending limits.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

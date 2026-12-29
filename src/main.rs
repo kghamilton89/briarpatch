@@ -1,19 +1,26 @@
 mod engine;
 mod parser;
 mod project;
+mod report;
 
-use engine::{Config, Evidence, Finding};
-use project::Outcome;
-use std::{env, path::Path, process::ExitCode};
+use engine::Config;
+use report::{Format, Report};
+use std::{
+    env,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+};
 
 const HELP: &str = "Briarpatch — code health for PHP
 
-Usage: briarpatch check <directory>
+Usage: briarpatch check <directory> [--format text|json]
        briarpatch parse <directory> [--list]
        briarpatch [OPTIONS]
 
   check          Apply the limits configured in briarpatch.toml
   parse          Check discovery and PHP parsing only
+  --format       Write a text (default) or JSON check report
   --list         Show parsed and ignored paths as well as errors
   -h, --help     Show this help
   -V, --version  Print the version
@@ -28,19 +35,22 @@ fn main() -> ExitCode {
         [flag] if flag == "-V" || flag == "--version" => {
             println!("briarpatch {}", env!("CARGO_PKG_VERSION"));
         }
-        [command, root] if command == "check" => {
-            let root = Path::new(root);
-            match Config::load(root) {
-                Ok(config) => return run(root, Some(&config), false),
-                Err(message) => {
-                    eprintln!("briarpatch.toml: {}", single_line(&message));
-                    return ExitCode::from(2);
-                }
-            }
+        [command, root] if command == "check" => return check(Path::new(root), Format::Text),
+        [command, root, flag, format]
+            if command == "check"
+                && flag == "--format"
+                && (format == "text" || format == "json") =>
+        {
+            let format = if format == "json" {
+                Format::Json
+            } else {
+                Format::Text
+            };
+            return check(Path::new(root), format);
         }
-        [command, root] if command == "parse" => return run(Path::new(root), None, false),
+        [command, root] if command == "parse" => return parse(Path::new(root), false),
         [command, root, flag] if command == "parse" && flag == "--list" => {
-            return run(Path::new(root), None, true);
+            return parse(Path::new(root), true);
         }
         _ => {
             eprintln!("Unsupported arguments. Run 'briarpatch --help' for available options.");
@@ -50,116 +60,28 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn run(root: &Path, config: Option<&Config>, list: bool) -> ExitCode {
-    let entries = project::scan(root, config);
-    let mut violations = 0;
-    let mut parsed = 0;
-    let mut ignored = 0;
-    let mut errors = 0;
-    for entry in entries {
-        let path = if entry.path.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            &entry.path
-        };
-        let path = display_path(path);
-        match entry.outcome {
-            Outcome::Parsed(findings) => {
-                violations += findings.len();
-                for finding in findings {
-                    print_finding(&path, &finding);
-                }
-                parsed += 1;
-                if list {
-                    println!("parsed {path}");
-                }
-            }
-            Outcome::Ignored(reason) => {
-                ignored += 1;
-                if list {
-                    println!("ignored {path} ({reason})");
-                }
-            }
-            Outcome::Diagnostic(error) => {
-                errors += 1;
-                let message = single_line(&error.message);
-                match error.location {
-                    Some((line, column)) => eprintln!("{path}:{line}:{column}: {message}"),
-                    None => eprintln!("{path}: {message}"),
-                }
-            }
-            Outcome::Failed(message) => {
-                errors += 1;
-                eprintln!("{path}: {}", single_line(&message));
-            }
-        }
-    }
-    println!("PHP files parsed: {parsed}, ignored entries: {ignored}, errors: {errors}");
-    if config.is_some() {
-        println!("Violations: {violations}");
-    }
-    if parsed == 0 && errors == 0 {
-        eprintln!("No PHP files selected.");
-    }
-    if errors > 0 || parsed == 0 {
-        ExitCode::from(2)
-    } else if violations > 0 {
-        ExitCode::from(1)
-    } else {
-        ExitCode::SUCCESS
-    }
+fn check(root: &Path, format: Format) -> ExitCode {
+    let report = match Config::load(root) {
+        Ok(config) => Report::from_entries(project::scan(root, Some(&config))),
+        Err(message) => Report::config_error(message),
+    };
+    write_report(report, format)
 }
 
-fn print_finding(path: &str, finding: &Finding) {
-    let (line, column) = finding.location;
-    println!(
-        "{path}:{line}:{column}: {} in {} scored {} (limit {})",
-        finding.rule,
-        single_line(&finding.symbol),
-        finding.score,
-        finding.limit
-    );
-    match &finding.evidence {
-        Evidence::Cognitive(decisions) => {
-            for decision in decisions {
-                let (line, column) = decision.location;
-                println!(
-                    "  {line}:{column} {} +{} (1 decision, {} nesting)",
-                    decision.kind,
-                    decision.points(),
-                    decision.nesting
-                );
-            }
-        }
-        Evidence::Lines { last } => println!("  lines {line} through {last} inclusive"),
-        Evidence::Parameters => {}
-        Evidence::Nesting {
-            deepest: (line, column),
-        } => println!("  {line}:{column} deepest control flow"),
-        Evidence::Paths(branches) => {
-            println!("  {line}:{column} entry +1");
-            for branch in branches {
-                let (line, column) = branch.location;
-                println!("  {line}:{column} {} +1", branch.kind);
-            }
-        }
+fn parse(root: &Path, list: bool) -> ExitCode {
+    let entries = project::scan(root, None);
+    if list {
+        report::list_files(&entries);
     }
+    write_report(Report::from_entries(entries), Format::Parse)
 }
 
-fn display_path(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    single_line(&path.replace(std::path::MAIN_SEPARATOR, "/"))
-}
-
-// A filename or parser message may contain newlines or terminal controls.
-fn single_line(text: &str) -> String {
-    let mut line = String::new();
-    for ch in text.chars() {
-        if ch.is_control() {
-            line.extend(ch.escape_default());
-        } else {
-            line.push(ch);
-        }
+fn write_report(report: Report, format: Format) -> ExitCode {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let result = report.write(&mut out, format);
+    if let Err(error) = result.and_then(|_| out.flush()) {
+        eprintln!("Could not write report: {error}");
+        return ExitCode::from(2);
     }
-    line
+    report.exit_code()
 }
