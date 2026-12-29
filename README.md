@@ -241,8 +241,9 @@ in production and development. Follow [PHP includes](docs/symbols.md#file-includ
 from each call site to its target file when the path is known.
 [File reachability](docs/symbols.md#file-reachability) shows one possible
 route from a web entry point, command or Composer startup file to each
-file reached. Briarpatch recognises [Laravel route registrations](docs/symbols.md#laravel-route-discovery)
-in providers and application bootstrap code. For other loading patterns,
+file reached. Briarpatch follows [Laravel provider files](docs/symbols.md#laravel-provider-files)
+and [route registrations](docs/symbols.md#laravel-route-discovery)
+from application bootstrap code. For other loading patterns,
 list the route files as [additional entry points](docs/symbols.md#configured-entry-points)
 in `briarpatch.toml`. The report also traces
 [scoped calls](docs/symbols.md#method-lookup) and

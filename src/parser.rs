@@ -60,6 +60,7 @@ pub struct Parsed {
     pub class_references: Vec<crate::symbols::Relation<crate::symbols::ClassUse>>,
     pub includes: Vec<crate::symbols::includes::Include>,
     pub routes: Vec<crate::symbols::laravel::Registration>,
+    pub provider_list: Option<crate::symbols::laravel::ProviderList>,
     pub calls: Vec<crate::symbols::methods::Call>,
     pub functions: Vec<crate::symbols::callables::Function>,
     pub function_calls: Vec<crate::symbols::callables::Reference>,

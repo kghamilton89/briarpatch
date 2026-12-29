@@ -35,7 +35,7 @@ or evidence about unlabelled files.
   [Laravel discovery](../docs/symbols.md#laravel-route-discovery) now follows
   lines 49 and 72 to the web and API files without configuration. These files
   registered 55 and 21 distinct controllers respectively, with one in common.
-  This result depends on the trace already reaching the provider.
+  The [provider experiment](#provider-experiment) checks this dependency.
 - **Root constant.** The [front controller](https://github.com/phpmyadmin/phpmyadmin/blob/ca3c5e17b041690d585794d4595f2e7250cdd589/index.php#L10-L21)
   conditionally defines `ROOT_PATH`. The trace reached the [dispatcher](https://github.com/phpmyadmin/phpmyadmin/blob/ca3c5e17b041690d585794d4595f2e7250cdd589/libraries/classes/Routing.php#L22),
   where `require ROOT_PATH . 'libraries/routes.php'` stayed dynamic.
@@ -49,6 +49,25 @@ in BookStack and `libraries/routes.php` in phpMyAdmin recovered paths to
 all 164 controllers. No controller was itself configured as an entry point.
 The command sample also confirmed all 30 paths with its registration file
 explicitly configured.
+
+## Provider experiment
+
+The [initial route trace](https://github.com/kghamilton89/briarpatch/commit/284ceeb6a48c91e03fa1199b6f86d161ef104e22)
+reached BookStack's route provider through a redirect in middleware.
+The scorer now applies two successive edits to a fresh temporary copy
+with no configured entry points. Both runs use the same 75 controller labels.
+
+| BookStack input | Initial route trace | With provider discovery |
+| --- | ---: | ---: |
+| Original snapshot | 75 | 75 |
+| Replace the middleware reference to `RouteServiceProvider::HOME` with a literal | 0 | 75 |
+| Also remove the route provider registration from `app/Config/app.php` | 0 | 0 |
+
+The new path starts at the application constructor in `bootstrap/app.php`
+on line 14. The subclass's `configPath()` points to `app/Config`. The class
+reference on line 144 of `app/Config/app.php` leads to the provider and
+then to both route files. The last row verifies that those files do not
+become unconditional entry points.
 
 ## Called and dormant helpers
 

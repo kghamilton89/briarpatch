@@ -30,8 +30,10 @@ files](docs/symbols.md#configured-entry-points) recovered all 164 paths
 without changing Composer manifests. The first M12 [Laravel route
 patterns](docs/symbols.md#laravel-route-discovery) now recover all 75
 BookStack controller paths automatically. The 89 phpMyAdmin controllers
-still need a configured route file. Next, check how the trace reaches
-registered Laravel providers. Keep untraced files off the review list.
+still need a configured route file. [Provider discovery](docs/symbols.md#laravel-provider-files)
+keeps the BookStack paths intact after removing an incidental middleware
+reference. Next, validate these conventions on an independent Laravel
+application. Keep untraced files off the review list.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

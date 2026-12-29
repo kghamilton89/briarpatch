@@ -457,6 +457,15 @@ a helper declared in a later file can rule out a match. Keep these links
 separate from ordinary PHP includes. A framework convention cannot prove
 that a helper runs at Composer startup.
 
+For [provider files](docs/symbols.md#laravel-provider-files), connect a
+bootstrap call to the file containing the registrations. Ordinary class
+references then lead to provider declarations. This preserves the source
+of each step and avoids treating every class in the file as a registered
+provider. A custom application must resolve to one direct subclass. If
+its declared `configPath` override cannot be interpreted, leave the path
+unknown. Falling back to the default directory could connect a stale copy
+of the configuration.
+
 ## Performance targets
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files

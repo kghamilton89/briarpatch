@@ -106,7 +106,7 @@ pub enum Step {
 pub fn trace(
     roots: Roots,
     includes: &[Site<includes::Link>],
-    routes: &[Site<laravel::Route>],
+    laravel: &laravel::Evidence,
     symbols: &[Symbol],
     classes: &[Site<Relation<ClassUse>>],
     calls: &[Site<Call>],
@@ -122,7 +122,7 @@ pub fn trace(
             graph.add(&site.path, to, "include", link.line, link.column);
         }
     }
-    for site in routes {
+    for site in &laravel.routes {
         let route = &site.item;
         graph.add(
             &site.path,
@@ -134,6 +134,15 @@ pub fn trace(
     }
     for site in classes {
         let reference = &site.item;
+        if let Some(config) = laravel.config_for_new(site, symbols) {
+            graph.add(
+                &site.path,
+                config,
+                "laravel_config",
+                reference.line,
+                reference.column,
+            );
+        }
         if let Resolution::Unique { target } = reference.resolution {
             graph.add(
                 &site.path,
@@ -159,6 +168,20 @@ pub fn trace(
     }
     for site in calls {
         let call = &site.item;
+        if laravel.builder(site) {
+            if laravel.has_bootstrap_providers() {
+                graph.add(
+                    &site.path,
+                    laravel::PROVIDERS,
+                    "laravel_providers",
+                    call.line,
+                    call.column,
+                );
+            }
+            if let Some(config) = laravel.default_config() {
+                graph.add(&site.path, config, "laravel_config", call.line, call.column);
+            }
+        }
         if let Lookup::Candidate(method) = call.lookup {
             graph.add(
                 &site.path,
