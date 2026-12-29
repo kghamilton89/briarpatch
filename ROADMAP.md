@@ -44,6 +44,10 @@ notices and SHA-256 checksums. The [release procedure](CONTRIBUTING.md#prepare-a
 separates rehearsals from signed drafts. Next, validate [download verification](docs/verify.md)
 on the first approved release tag before publishing binaries.
 
+The [GitHub Action](docs/ci.md#github-action) builds a pinned revision and
+annotates pull requests. Composer and Homebrew installs and the public
+guides at briarpatch.dev remain open.
+
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
 implementation challenge. Risk measures the potential for misleading results,

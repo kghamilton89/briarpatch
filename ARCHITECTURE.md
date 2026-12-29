@@ -112,6 +112,13 @@ It checks the archive digest, extracts the files, compares them with the
 originals and runs the sample with the extracted binary. Successful jobs
 keep [review downloads](CONTRIBUTING.md#verify-a-review-download) for seven days.
 
+The [GitHub Action](action.yml) uses the runner's Node runtime and built-in
+modules. It builds from its own checkout and invokes the same CLI as a local
+check. The [adapter](scripts/action.cjs) translates the JSON report into
+file and line annotations, prefixes paths for nested projects and preserves
+the CLI exit code. The original report retains UTF-8 byte columns and
+evidence. The native jobs exercise the Action against the sample project.
+
 ## Parser evaluation
 
 Repeat the [M1 comparison](research/parsers/README.md) when reconsidering
@@ -149,7 +156,7 @@ is recorded. The PHP examples above are enough to begin.
    Framework integrations supply possible entry points to the resolver.
 4. **Evaluate.** Apply project thresholds, baseline matches and narrow exceptions
    to findings. Keep analysis errors outside suppression logic.
-5. **Report.** Sort findings deterministically. Render text, JSON and later
+5. **Report.** Sort findings deterministically. Render text, JSON and
    GitHub annotations from the same result. The CI adapter translates outcomes
    into job status. It must not recalculate scores or limits.
 
