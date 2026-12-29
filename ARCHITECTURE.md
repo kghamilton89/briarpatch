@@ -464,6 +464,14 @@ links iteratively and caches ancestry within the scan. Link the loader to
 each concrete command. Let ordinary type relations reach shared bases
 and traits. A directory name alone adds no paths.
 
+For [authorization policies](docs/symbols.md#laravel-authorization-policies),
+match model and policy names against the resolved types and production
+Composer paths. When both candidates and explicit registrations exist,
+walk the graph once without inferred policy links to identify reachable
+overrides. This keeps disconnected test providers from suppressing
+application policies. Add the remaining links before choosing shortest
+paths. Only the diagnostic file trace uses these links.
+
 For [provider files](docs/symbols.md#laravel-provider-files), connect a
 bootstrap call to the file containing the registrations. Ordinary class
 references then lead to provider declarations. This preserves the source

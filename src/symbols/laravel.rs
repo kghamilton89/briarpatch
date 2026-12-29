@@ -1,5 +1,7 @@
 //! A Laravel registration is a possible file edge, never a new entry point.
 mod commands;
+mod policies;
+pub use policies::PolicyOverride;
 
 use super::{
     ClassUse, Link, Relation, Resolution, Site, Symbol, includes,
@@ -84,6 +86,8 @@ pub enum ProviderList {
 pub struct Evidence {
     pub routes: Vec<Site<Route>>,
     pub(super) commands: Vec<Site<commands::Command>>,
+    pub(super) policies: Vec<policies::Pair>,
+    pub(super) policy_overrides: Vec<Site<PolicyOverride>>,
     configs: HashSet<String>,
     bootstrap_providers: bool,
 }
@@ -160,6 +164,12 @@ pub fn collect(entries: &[Entry]) -> Evidence {
             continue;
         };
         parsed.insert(entry.path.as_path());
+        for item in &file.policy_overrides {
+            evidence.policy_overrides.push(Site {
+                path: relative_path(&entry.path),
+                item: item.clone(),
+            });
+        }
         match file.provider_list {
             Some(ProviderList::Bootstrap) if entry.path == Path::new(PROVIDERS) => {
                 evidence.bootstrap_providers = true;

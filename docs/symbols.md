@@ -463,6 +463,33 @@ or a parsed path that cannot be represented in UTF-8 omits the object.
 External callers, framework registration, custom entry points and dynamic
 names can all hide uses. **A missing path is no reason to delete a file.**
 
+### Laravel authorization policies
+
+Laravel can find a policy by the model's name. For example, when a file
+refers to `App\Models\Album`, the trace can continue from `app/Models/Album.php`
+to `app/Policies/AlbumPolicy.php`. The `laravel_policy` step points to the
+model declaration. It shows a possible dependency. It cannot tell you
+whether the application checked a permission.
+
+Briarpatch checks concrete classes directly under `app/Models/` in a
+complete Laravel symbol scan. The application namespace comes from the
+single production PSR-4 mapping to `app/`. Both classes must be unique
+and match their production paths. For `Album`, Briarpatch first looks
+for `Models\Policies\AlbumPolicy` under that namespace, then
+`Policies\AlbumPolicy`. A conflicting declaration in the closer namespace
+stops the search.
+
+An explicit choice takes priority. Briarpatch recognises the model's
+`UsePolicy` attribute, `Gate::policy(...)` and the `$policies` array on
+direct subclasses of Laravel's auth service provider. Explicit
+`::class` references retain their ordinary paths. A reachable
+`Gate::guessPolicyNamesUsing(...)` call or an unknown model key disables
+name guessing across the scan. See the [policy study](../research/file-paths.md#laravel-authorization-policies).
+
+Nested model directories, instance calls on a gate and custom resolution
+at runtime are outside this convention. A matching filename alone never
+makes a policy reachable.
+
 ### Laravel console commands
 
 A command can run through Artisan even when the application never calls

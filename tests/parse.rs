@@ -2638,3 +2638,94 @@ class Kernel extends \Illuminate\Foundation\Console\Kernel {
         assert!(trace.get("app/Console/Commands/Sync.php").is_none());
     }
 }
+
+#[test]
+fn laravel_policy_discovery_respects_reachability_and_explicit_choices() {
+    let root = std::env::temp_dir().join(format!("briarpatch-policies-{}", process::id()));
+    for dir in ["app/Models/Policies", "app/Policies"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^13.0"},"autoload":{"psr-4":{"Site\\":"app/"}}}"#,
+    )
+    .unwrap();
+    let entry = root.join("index.php");
+    let model = root.join("app/Models/Album.php");
+    let policy = "app/Policies/AlbumPolicy.php";
+    let nearer = "app/Models/Policies/AlbumPolicy.php";
+    let start = r"<?php use Site\Models\Album as Record; new Record();";
+    fs::write(&entry, start).unwrap();
+    fs::write(&model, "<?php namespace Site\\Models;\nclass Album {}").unwrap();
+    fs::write(
+        root.join(policy),
+        r"<?php namespace Site\Policies; class AlbumPolicy {}",
+    )
+    .unwrap();
+    fs::write(root.join("alternate.php"), "<?php class Alternate {}").unwrap();
+    fs::write(
+        root.join("provider.php"),
+        r"<?php
+class Provider extends \Illuminate\Foundation\Support\Providers\AuthServiceProvider {
+    protected $policies = [\Site\Models\Album::class => Alternate::class];
+}",
+    )
+    .unwrap();
+    let paths = || symbols(&root, 0)["file_reachability"].take();
+    let conventional = paths();
+    let step = &conventional[policy];
+    assert_eq!(step["via"], "laravel_policy");
+    assert_eq!(step["from"], "app/Models/Album.php");
+    assert_eq!(
+        (step["line"].as_u64(), step["column"].as_u64()),
+        (Some(2), Some(7))
+    );
+    assert!(conventional.get("alternate.php").is_none());
+
+    fs::write(&entry, "<?php").unwrap();
+    assert!(paths().get(policy).is_none());
+    for statement in [
+        "require __DIR__.'/provider.php';",
+        r"use Illuminate\Support\Facades\Gate as G; G::policy(Record::class, Alternate::class);",
+    ] {
+        fs::write(&entry, format!("{start} {statement}")).unwrap();
+        let explicit = paths();
+        assert_eq!(explicit["alternate.php"]["via"], "class_reference");
+        assert!(explicit.get(policy).is_none());
+    }
+    fs::write(
+        &entry,
+        format!(r"{start} \Illuminate\Support\Facades\Gate::guessPolicyNamesUsing($callback);"),
+    )
+    .unwrap();
+    assert!(paths().get(policy).is_none());
+
+    fs::write(&entry, start).unwrap();
+    fs::write(
+        root.join(nearer),
+        r"<?php namespace Site\Models\Policies; class AlbumPolicy {}",
+    )
+    .unwrap();
+    let local = paths();
+    assert_eq!(local[nearer]["via"], "laravel_policy");
+    assert!(local.get(policy).is_none());
+    let duplicate = root.join("duplicate.php");
+    fs::copy(root.join(nearer), &duplicate).unwrap();
+    let ambiguous = paths();
+    assert!(ambiguous.get(nearer).is_none());
+    assert!(ambiguous.get(policy).is_none());
+    fs::remove_file(duplicate).unwrap();
+
+    fs::write(
+        &model,
+        r"<?php namespace Site\Models;
+#[\Illuminate\Database\Eloquent\Attributes\UsePolicy(\Alternate::class)]
+class Album {}",
+    )
+    .unwrap();
+    let attributed = paths();
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(attributed["alternate.php"]["via"], "class_reference");
+    assert!(attributed.get(nearer).is_none());
+    assert!(attributed.get(policy).is_none());
+}

@@ -28,6 +28,8 @@ pub struct Declaration {
     #[serde(skip)]
     pub is_abstract: bool,
     #[serde(skip)]
+    pub has_policy_attribute: bool,
+    #[serde(skip)]
     pub command_load: Option<(u32, u32)>,
     pub kind: Kind,
     pub name: Option<String>,
