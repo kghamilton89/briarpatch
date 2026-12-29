@@ -1,20 +1,24 @@
+mod engine;
 mod parser;
 mod project;
 
+use engine::{Config, Finding};
 use project::Outcome;
 use std::{env, path::Path, process::ExitCode};
 
 const HELP: &str = "Briarpatch — code health for PHP
 
-Usage: briarpatch parse <directory> [--list]
+Usage: briarpatch check <directory>
+       briarpatch parse <directory> [--list]
        briarpatch [OPTIONS]
 
+  check          Apply the if-complexity limit in briarpatch.toml
   parse          Check discovery and PHP parsing only
   --list         Show parsed and ignored paths as well as errors
   -h, --help     Show this help
   -V, --version  Print the version
 
-Development build. Code health rules are not available yet.";
+Development build. Only if/elseif decisions contribute to the current rule.";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -24,9 +28,19 @@ fn main() -> ExitCode {
         [flag] if flag == "-V" || flag == "--version" => {
             println!("briarpatch {}", env!("CARGO_PKG_VERSION"));
         }
-        [command, root] if command == "parse" => return parse(Path::new(root), false),
+        [command, root] if command == "check" => {
+            let root = Path::new(root);
+            match Config::load(root) {
+                Ok(config) => return run(root, Some(&config), false),
+                Err(message) => {
+                    eprintln!("briarpatch.toml: {}", single_line(&message));
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        [command, root] if command == "parse" => return run(Path::new(root), None, false),
         [command, root, flag] if command == "parse" && flag == "--list" => {
-            return parse(Path::new(root), true);
+            return run(Path::new(root), None, true);
         }
         _ => {
             eprintln!("Unsupported arguments. Run 'briarpatch --help' for available options.");
@@ -36,8 +50,9 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn parse(root: &Path, list: bool) -> ExitCode {
-    let entries = project::scan(root);
+fn run(root: &Path, config: Option<&Config>, list: bool) -> ExitCode {
+    let entries = project::scan(root, config);
+    let mut violations = 0;
     let mut parsed = 0;
     let mut ignored = 0;
     let mut errors = 0;
@@ -49,7 +64,11 @@ fn parse(root: &Path, list: bool) -> ExitCode {
         };
         let path = display_path(path);
         match entry.outcome {
-            Outcome::Parsed => {
+            Outcome::Parsed(findings) => {
+                violations += findings.len();
+                for finding in findings {
+                    print_finding(&path, &finding);
+                }
                 parsed += 1;
                 if list {
                     println!("parsed {path}");
@@ -61,7 +80,7 @@ fn parse(root: &Path, list: bool) -> ExitCode {
                     println!("ignored {path} ({reason})");
                 }
             }
-            Outcome::Syntax(error) => {
+            Outcome::Diagnostic(error) => {
                 errors += 1;
                 let message = single_line(&error.message);
                 match error.location {
@@ -76,13 +95,38 @@ fn parse(root: &Path, list: bool) -> ExitCode {
         }
     }
     println!("PHP files parsed: {parsed}, ignored entries: {ignored}, errors: {errors}");
+    if config.is_some() {
+        println!("Violations: {violations}");
+    }
     if parsed == 0 && errors == 0 {
         eprintln!("No PHP files selected.");
     }
     if errors > 0 || parsed == 0 {
         ExitCode::from(2)
+    } else if violations > 0 {
+        ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn print_finding(path: &str, finding: &Finding) {
+    let (line, column) = finding.location;
+    println!(
+        "{path}:{line}:{column}: {} in {} scored {} (limit {})",
+        finding.rule,
+        single_line(&finding.symbol),
+        finding.score,
+        finding.limit
+    );
+    for decision in &finding.evidence {
+        let (line, column) = decision.location;
+        println!(
+            "  {line}:{column} {} +{} (1 decision, {} nesting)",
+            decision.kind,
+            decision.points(),
+            decision.nesting
+        );
     }
 }
 

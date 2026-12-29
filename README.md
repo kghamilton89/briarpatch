@@ -6,8 +6,8 @@ Briarpatch aims to catch overly complex, duplicated and unused PHP code in pull
 requests. Developers should be able to reproduce every finding locally with
 the same analysis engine, project configuration and baseline that CI uses.
 
-**Status** — Early development. The CLI discovers and parses PHP files.
-Code health rules and configurable limits are still in development.
+**Status** — Early development. The first configurable check measures nested
+`if` statements. Full cognitive complexity and JSON reports are planned.
 
 ## First milestone
 
@@ -32,6 +32,49 @@ cargo run --locked -- --help
 cargo build --locked --release
 ./target/release/briarpatch --version
 ```
+
+## Try the first check
+
+Create a regular file named `briarpatch.toml` in the directory being checked.
+Use this limit for the [worked example](ARCHITECTURE.md#first-acceptance-case).
+
+```toml
+max_if_complexity = 2
+```
+
+Run the same command locally and in CI after building the executable.
+
+```sh
+./target/release/briarpatch check /path/to/project
+```
+
+The experimental `if-complexity` rule scores each function, method and closure
+independently. Each `if` or `elseif` adds one point plus one per enclosing
+conditional. An unbraced `else if` continues the chain. A plain `else` adds
+no point, but an `if` inside its braces is nested. File-level statements,
+property hooks, loops and logical operators contribute no points.
+
+Two consecutive conditions score 2 and pass. Nesting the second inside the
+first scores 3 and produces this finding.
+
+```text
+src/Permission.php:2:10: if-complexity in canPublish scored 3 (limit 2)
+  4:5 if +1 (1 decision, 0 nesting)
+  5:9 if +2 (1 decision, 1 nesting)
+```
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | All selected files were checked and every score was within the limit. |
+| 1 | At least one score exceeded the limit and the scan completed. |
+| 2 | Configuration was invalid, the scan was incomplete or no PHP files were selected. Findings from successfully checked files are still shown. |
+
+The limit is required and must be an integer from 0 to 4,294,967,295.
+Missing files, symlinks in place of the configuration file, unknown keys and
+duplicate settings fail the check. File selection follows the rules below.
+Very deep expression trees can exceed the visitor's 512-level recursion
+budget and produce an incomplete result. Configuration and rule names may
+change before alpha.
 
 ## Check project discovery and parsing
 
