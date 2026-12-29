@@ -1,6 +1,7 @@
 # Architecture proposal
 
-Briarpatch currently builds a Rust executable. The design below describes the
+Briarpatch can [discover and parse PHP files](README.md#check-project-discovery-and-parsing).
+The design below describes the
 [planned analysis workflow](ROADMAP.md). The [M1 decision](docs/parser-decision.md)
 selects php-rs-parser for M2. Supported PHP versions, configuration syntax
 and the public report schema remain open.
