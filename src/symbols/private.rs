@@ -1,6 +1,6 @@
 //! A reference is evidence of a possible use, never proof of reachability.
 use super::{
-    Declaration, Kind, Link, Site, Symbol, TypeIndex,
+    Declaration, Kind, Link, Resolution, Site, Symbol, TypeIndex,
     callables::{CallbackValue, Evidence, Reference},
     methods::{Call, Lookup, Method, Visibility},
 };
@@ -43,16 +43,28 @@ pub enum Reason {
     UncertainCaller,
 }
 
-// Collect only the names under review. Never copy arbitrary string literals
-// into the report or keep a project-wide dictionary of their contents.
+// Trait consumers are unknown until linking. Keep only fingerprints of
+// potential names. A collision can only withhold a review candidate.
+fn fingerprint(name: &str) -> u64 {
+    xxhash_rust::xxh3::xxh3_64(name.to_ascii_lowercase().as_bytes())
+}
+
 #[derive(Default)]
 pub struct Hints {
     names: HashMap<String, Option<Reason>>,
+    trait_names: Option<HashSet<u64>>,
     dynamic: bool,
     reflected: bool,
 }
 
 impl Hints {
+    pub fn for_type(kind: Kind) -> Self {
+        Self {
+            trait_names: (kind == Kind::Trait).then(HashSet::new),
+            ..Self::default()
+        }
+    }
+
     pub fn declare(&mut self, name: &str, attributed: bool) {
         let reason = attributed.then_some(Reason::Attribute);
         self.names
@@ -62,19 +74,25 @@ impl Hints {
     }
 
     pub fn possible_use(&mut self, name: Option<&str>) {
-        if self.names.is_empty() {
+        if self.names.is_empty() && self.trait_names.is_none() {
             return;
         }
         let Some(name) = name else {
             self.dynamic = true;
             return;
         };
-        if let Some(reason) = self.names.get_mut(&name.to_ascii_lowercase()) {
+        if let Some(names) = &mut self.trait_names {
+            names.insert(fingerprint(name));
+        } else if let Some(reason) = self.names.get_mut(&name.to_ascii_lowercase()) {
             reason.get_or_insert(Reason::PossibleName);
         }
     }
 
     fn reflect(&mut self, name: Option<&str>) {
+        if self.trait_names.is_some() {
+            self.possible_use(name);
+            return;
+        }
         let Some(name) = name else {
             self.reflected = true;
             return;
@@ -113,7 +131,8 @@ pub(super) fn review(
     // to the inspected class, even if the lookup is in a different file.
     for site in &evidence.reflected_methods {
         let class = site.item.class.to_ascii_lowercase();
-        let Some([(index, Kind::Class)]) = types.get(&class).map(Vec::as_slice) else {
+        let Some([(index, Kind::Class | Kind::Trait)]) = types.get(&class).map(Vec::as_slice)
+        else {
             continue;
         };
         symbols[*index]
@@ -159,30 +178,53 @@ pub(super) fn review(
         }
     }
 
-    for (index, symbol) in symbols.iter_mut().enumerate() {
+    // A class can precede its traits in the index.
+    for symbol in symbols.iter_mut() {
         let ty = &mut symbol.declaration;
+        if dynamic.contains(&(symbol.path.as_str(), (ty.line, ty.column))) {
+            ty.hints.dynamic = true;
+        }
+    }
+    for index in 0..symbols.len() {
+        let ty = &symbols[index].declaration;
         let (Kind::Class, Some(name)) = (ty.kind, &ty.name) else {
             continue;
         };
         if ty.hints.names.is_empty() {
             continue;
         }
-        if dynamic.contains(&(symbol.path.as_str(), (ty.line, ty.column))) {
-            ty.hints.dynamic = true;
-        }
-        let class_reason = if types[&name.to_ascii_lowercase()].len() > 1 {
-            Some(Reason::AmbiguousDeclaration)
-        } else if ty.relations.iter().any(|r| matches!(r.kind, Link::Uses)) {
-            Some(Reason::TraitUse)
-        } else {
-            None
-        };
-        review_class(
-            ty,
-            class_reason,
-            incoming.remove(&index).unwrap_or_default(),
-        );
+        let ambiguous = types[&name.to_ascii_lowercase()].len() > 1;
+        let edges = incoming.remove(&index).unwrap_or_default();
+        let nodes = private_graph(ty, symbols, ambiguous, edges);
+        review_class(&mut symbols[index].declaration, nodes);
     }
+}
+
+// None means any private name could be used. Bound total visits like method
+// lookup so cycles, deep nesting and repeated imports all fail conservatively.
+fn imported_names<'a>(ty: &'a Declaration, symbols: &'a [Symbol]) -> Option<Vec<&'a HashSet<u64>>> {
+    let mut names = Vec::new();
+    let mut pending = vec![ty];
+    while let Some(owner) = pending.pop() {
+        if owner.trait_adaptations {
+            return None;
+        }
+        for relation in &owner.relations {
+            if !matches!(relation.kind, Link::Uses) {
+                continue;
+            }
+            let Resolution::Unique { target } = relation.resolution else {
+                return None;
+            };
+            let imported = &symbols[target].declaration;
+            if imported.hints.dynamic || names.len() >= 128 {
+                return None;
+            }
+            names.push(imported.hints.trait_names.as_ref()?);
+            pending.push(imported);
+        }
+    }
+    Some(names)
 }
 
 fn eligible(method: &Method) -> bool {
@@ -197,14 +239,35 @@ struct Node {
     callees: Vec<usize>,
 }
 
-fn review_class(ty: &mut Declaration, class_reason: Option<Reason>, edges: Vec<Edge>) {
+fn private_graph(
+    ty: &Declaration,
+    symbols: &[Symbol],
+    ambiguous: bool,
+    edges: Vec<Edge>,
+) -> Vec<Node> {
+    let imports = imported_names(ty, symbols);
+    let possible_trait_use = |name: &str| match imports.as_deref() {
+        None => true,
+        Some([]) => false,
+        Some(sets) => {
+            let key = fingerprint(name);
+            sets.iter().any(|names| names.contains(&key))
+        }
+    };
     let mut positions = HashMap::new();
     let mut nodes: Vec<Node> = ty.methods.iter().map(|_| Node::default()).collect();
     for (i, method) in ty.methods.iter().enumerate() {
-        if eligible(method) {
-            positions.insert((method.line, method.column), i);
-            nodes[i].reason = class_reason.or_else(|| ty.hints.reason(&method.name));
+        if !eligible(method) {
+            continue;
         }
+        positions.insert((method.line, method.column), i);
+        nodes[i].reason = if ambiguous {
+            Some(Reason::AmbiguousDeclaration)
+        } else if possible_trait_use(&method.name) {
+            Some(Reason::TraitUse)
+        } else {
+            ty.hints.reason(&method.name)
+        };
     }
     for Edge { caller, target } in edges {
         if let Some(&source) = caller.as_ref().and_then(|pos| positions.get(pos)) {
@@ -216,6 +279,10 @@ fn review_class(ty: &mut Declaration, class_reason: Option<Reason>, edges: Vec<E
         }
     }
 
+    nodes
+}
+
+fn review_class(ty: &mut Declaration, nodes: Vec<Node>) {
     let paths = trace(&nodes);
     for ((method, mut node), reachability) in ty.methods.iter_mut().zip(nodes).zip(paths) {
         if !eligible(method) {

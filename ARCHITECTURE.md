@@ -323,8 +323,22 @@ A nested class or named function starts a fresh scope.
 
 [Reflection lookups](src/parser/types/reflection.rs) can cross files. Keep
 the inspected class and any literal method name until the type index is
-complete. Apply the hint to a unique class only. A computed name puts its
-private methods in doubt. Metadata inspection alone creates no call edge.
+complete. Apply the hint to a unique class or trait. A computed name puts
+all its potential targets in doubt. Metadata inspection alone creates no
+call edge.
+
+Trait consumers may appear in other files. Collect case-insensitive
+fingerprints of method declarations, calls and plausible literal names
+per trait. This keeps arbitrary string contents out of the index. A hash
+collision can only withhold a candidate. Resolve dynamic callback and
+reflection hints before reviewing any consumer so file order has no effect.
+
+Follow plain, uniquely resolved trait imports iteratively. Check each
+private name against the imported sets without copying them into each
+consumer. Count repeated imports towards a 128-visit budget. If traversal
+exceeds the budget, encounters an adaptation or lacks a complete set of
+names, retain class-wide uncertainty. A matching name adds uncertainty
+to that method and its downstream calls without inventing a receiver.
 
 Within each class, follow calls, first-class references and callbacks
 from outside the reviewed methods. Then propagate uncertainty from methods

@@ -6,7 +6,7 @@ use crate::symbols::callables::{Function, FunctionName, Reference};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
-use crate::symbols::{Declaration, Kind, Link, Relation, Resolution};
+use crate::symbols::{Declaration, Kind, Link, Relation, Resolution, private::Hints};
 use php_ast::{
     CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr,
     ExprKind, Ident, MethodDecl, Name, Program, Span, Stmt, StmtKind, TraitAdaptationKind,
@@ -88,7 +88,7 @@ impl Collector<'_> {
         };
         self.parsed.types.push(Declaration {
             kind,
-            hints: Default::default(),
+            hints: Hints::for_type(kind),
             name: id
                 .and_then(|id| id.as_str())
                 .map(|name| qualified(name, &self.names)),
@@ -179,6 +179,11 @@ impl Collector<'_> {
             .visibility
             .map(visibility)
             .unwrap_or(Visibility::Public);
+        // An importing class can supply an abstract requirement or override
+        // a trait implementation with a private method of the same name.
+        if self.parsed.types[owner].kind == Kind::Trait {
+            self.possible_use(Some(name));
+        }
         self.scope.method = Some((line, column));
         self.parsed.types[owner].methods.push(Method {
             name: name.to_owned(),
@@ -228,6 +233,12 @@ impl Collector<'_> {
         }
     }
 
+    fn in_trait(&self) -> bool {
+        self.scope
+            .owner
+            .is_some_and(|i| self.parsed.types[i].kind == Kind::Trait)
+    }
+
     fn possible_use(&mut self, name: Option<&str>) {
         if let Some(owner) = self.scope.owner {
             self.parsed.types[owner].hints.possible_use(name);
@@ -263,7 +274,9 @@ impl Collector<'_> {
             }
             _ => None,
         };
+        // Trait calls have no single consuming class at parse time.
         if name.is_none()
+            || self.in_trait()
             || matches!(
                 receiver,
                 Receiver::Dynamic | Receiver::LateStatic | Receiver::This { scope: None }
@@ -424,7 +437,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             ExprKind::String(text) if self.scope.method_literal != Some(expr.span.start) => {
                 if let Some(value) = text.to_str() {
                     let method = value.rsplit_once("::").map_or(value, |(_, method)| method);
-                    self.possible_use(Some(method));
+                    if callbacks::identifier(method) {
+                        self.possible_use(Some(method));
+                    }
                 }
             }
             ExprKind::StaticMethodCall(call) => {
