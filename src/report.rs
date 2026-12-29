@@ -2,6 +2,7 @@ mod baseline;
 mod exceptions;
 
 use crate::{
+    composer,
     duplication::{self, Token},
     engine::{Evidence, Finding, Location},
     project::{Entry, Outcome},
@@ -36,6 +37,8 @@ pub struct Report {
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     symbols: Option<Vec<Symbol>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    psr4: Option<composer::Lookups>,
     #[serde(skip_serializing_if = "Option::is_none")]
     baseline: Option<baseline::Summary>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -82,7 +85,17 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    pub fn with_symbols(mut entries: Vec<Entry>) -> Self {
+    pub fn with_symbols(root: &Path, mut entries: Vec<Entry>) -> Self {
+        let psr4 = match composer::inspect(root, &entries) {
+            Ok(lookups) => lookups,
+            Err(error) => {
+                entries.push(Entry {
+                    path: "composer.json".into(),
+                    outcome: Outcome::Failed(error),
+                });
+                None
+            }
+        };
         let mut symbols = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
@@ -95,6 +108,7 @@ impl Report {
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
             symbols::resolve(&mut symbols);
+            report.psr4 = psr4;
         }
         report.symbols = Some(symbols);
         report
@@ -157,6 +171,7 @@ impl Report {
             findings,
             errors,
             symbols: None,
+            psr4: None,
             baseline: None,
             exceptions: Vec::new(),
         }

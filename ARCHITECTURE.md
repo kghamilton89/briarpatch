@@ -231,6 +231,21 @@ This stage records syntax. A unique name match can still depend on a
 conditional declaration or an autoloader. Keep loading and reachability
 decisions separate until their evidence is available.
 
+### Composer mapping evidence
+
+The [PSR-4 lookup](src/composer.rs) uses the regular `composer.json` at
+the selected root and the same discovery snapshot as the type index.
+Never follow paths from a manifest, execute project scripts or include
+generated PHP. Preserve lookup order even when a directory is outside
+the scan. An earlier unknown candidate prevents a confident later choice.
+
+Keep the [mapping table](docs/symbols.md#composer-psr-4-lookups) separate
+from declaration resolution. Two files can declare the same class while
+a mapping selects only one of them. A declaration lookup can also succeed
+when its spelling would miss the expected file on a case-sensitive disk.
+The report stores one lookup per exact name so repeated references share
+the same evidence. It leaves the original ambiguity visible in both cases.
+
 ## Performance targets
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files

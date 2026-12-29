@@ -183,11 +183,13 @@ project-relative path and why an entry was ignored.
   offline without running PHP or loading the application.
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
   and directories named `.git`, `vendor` or `node_modules`. Each skipped
-  directory counts once. Other file types fall outside the scan. The
-  scanner does not yet read Composer configuration or Git ignore files.
-- The summary goes to standard output. Errors go to standard error. The
-  first parser diagnostic for each failed file includes a one-based line
-  and UTF-8 byte column when available. Other files are still checked.
+  directory counts once. Other file types fall outside the scan. Git
+  ignore rules do not affect selection. Only `parse --symbols` reads
+  the root `composer.json`. Its mappings never change file selection.
+- Plain `parse` and `--list` print the summary to standard output and
+  errors to standard error. The first parser diagnostic for each failed
+  file includes a one-based line and UTF-8 byte column when available.
+  Other files are still checked.
 - Exit `0` means the parser accepted every selected file. Exit `2` means
   discovery, reading or parsing failed, or no PHP files were selected.
   Successful parsing alone cannot establish that PHP will execute the
@@ -197,7 +199,9 @@ project-relative path and why an entry was ignored.
 
 Run `parse` with `--symbols` to see which declarations match each direct
 `extends`, `implements` or trait `use`. This optional [JSON report](docs/symbols.md)
-works without configuration and uses the same file selection as `parse`.
+works without a `briarpatch.toml`. When the project root contains Composer
+[PSR-4 mappings](docs/symbols.md#composer-psr-4-lookups), the report also
+shows which file each name maps to in production and development.
 It makes no dead code claims and leaves the existing CI checks unchanged.
 
 ```sh
