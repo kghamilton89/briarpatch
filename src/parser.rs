@@ -1,3 +1,6 @@
+mod branches;
+
+use crate::engine::{Config, Finding};
 use php_rs_parser::{ParseOptions, ParserContext, PhpVersion};
 
 pub struct Parser(ParserContext);
@@ -14,7 +17,11 @@ impl Parser {
         Self(ParserContext::with_options(options))
     }
 
-    pub fn parse(&mut self, source: &str) -> Result<(), Diagnostic> {
+    pub fn parse(
+        &mut self,
+        source: &str,
+        config: Option<&Config>,
+    ) -> Result<Vec<Finding>, Diagnostic> {
         // Recovery can produce a complete-looking tree even for broken input.
         // Keep the first cause per file and discard the tree before the next parse.
         let result = self.0.reparse(source);
@@ -34,6 +41,9 @@ impl Parser {
                 message: "parser diagnostics truncated".into(),
             });
         }
-        Ok(())
+        match config {
+            Some(config) => branches::check(&result.program, &result.source_map, config),
+            None => Ok(Vec::new()),
+        }
     }
 }

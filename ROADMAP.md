@@ -1,9 +1,9 @@
 # Roadmap
 
-**M0 through [M2](docs/parser-decision.md#m2-integration-check) are complete.**
-M3, engine and configuration, is next. The first user-visible milestone is one cognitive
-complexity rule running end to end on a sample PHP project. The [worked example](ARCHITECTURE.md#first-acceptance-case)
-defines the result we expect.
+**M0 through [M3](README.md#try-the-first-check) are complete.** M4, function
+health, is next. The experimental conditional rule covers the
+[worked example](ARCHITECTURE.md#first-acceptance-case). Broader cognitive
+complexity scoring and downstream CI reporting remain in M5 and M6.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

@@ -1,10 +1,8 @@
 # Architecture proposal
 
-Briarpatch can [discover and parse PHP files](README.md#check-project-discovery-and-parsing).
-The design below describes the
-[planned analysis workflow](ROADMAP.md). The [M1 decision](docs/parser-decision.md)
-selects php-rs-parser for M2. Supported PHP versions, configuration syntax
-and the public report schema remain open.
+Briarpatch can [check a PHP project](README.md#try-the-first-check) using a
+project-local TOML file. The [roadmap](ROADMAP.md) covers the remaining
+checks. Supported PHP versions and the public report schema remain open.
 
 ## First acceptance case
 
@@ -42,7 +40,7 @@ function canPublish(bool $verified, bool $blocked): bool
 Run each variant separately as `src/Permission.php`. For the third case,
 remove the closing parenthesis from the inner condition.
 
-| Input | Expected result in CI and locally | Proposed exit code |
+| Input | Expected result in CI and locally | Exit code |
 | --- | --- | --- |
 | Flat | Score 2 equals the limit. The check passes. | `0` |
 | Nested | Report `src/Permission.php:2`, `canPublish`, score 3, limit 2 and contributions from lines 4 and 5. | `1` |
@@ -51,6 +49,23 @@ remove the closing parenthesis from the inner condition.
 If violations and an analysis error occur together, the error takes precedence.
 CI should surface both. A valid report must distinguish a clean scan from one
 that unexpectedly found no input files.
+
+## M3 implementation
+
+`check` and `parse` share discovery, the [parser adapter](src/parser.rs)
+and diagnostics. Only `check` reads configuration and visits successfully parsed
+trees. The [visitor](src/parser/branches.rs) records decision locations and
+nesting within each function. The [engine](src/engine.rs) scores those
+decisions and applies the configured limit. A finding belongs to one
+project-relative file. The CLI prints findings in file and declaration order.
+
+Use TOML with Serde to validate types and reject unknown fields. Both
+libraries had releases in the last two months at the December 2026 review
+and offer MIT or Apache-2.0 licences. The locked build adds eight compiled
+packages for configuration, including derive support, with TOML formatting
+disabled. The pinned `php-ast` was already part of the parser build.
+The [integration tests](tests/check.rs) exercise all three exit codes using
+the same binary on a developer machine and in the Rust checks job.
 
 ## Parser evaluation
 

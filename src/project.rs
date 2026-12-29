@@ -1,3 +1,4 @@
+use crate::engine::{Config, Finding};
 use crate::parser::{Diagnostic, Parser};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,13 +9,13 @@ pub struct Entry {
 }
 
 pub enum Outcome {
-    Parsed,
+    Parsed(Vec<Finding>),
     Ignored(&'static str),
-    Syntax(Diagnostic),
+    Diagnostic(Diagnostic),
     Failed(String),
 }
 
-pub fn scan(root: &Path) -> Vec<Entry> {
+pub fn scan(root: &Path, config: Option<&Config>) -> Vec<Entry> {
     let mut parser = Parser::new();
     let mut results = Vec::new();
     let mut pending = vec![PathBuf::new()];
@@ -58,7 +59,7 @@ pub fn scan(root: &Path) -> Vec<Entry> {
                 Ok(kind) if !kind.is_file() => {
                     Outcome::Failed("expected a regular PHP file".into())
                 }
-                Ok(_) => parse_file(&mut parser, &entry.path()),
+                Ok(_) => parse_file(&mut parser, &entry.path(), config),
             };
             results.push(Entry { path, outcome });
         }
@@ -72,7 +73,7 @@ fn has_extension(path: &Path, extension: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
-fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
+fn parse_file(parser: &mut Parser, path: &Path, config: Option<&Config>) -> Outcome {
     if path
         .file_stem()
         .is_some_and(|stem| has_extension(Path::new(stem), "blade"))
@@ -83,8 +84,8 @@ fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
         Ok(source) => source,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    match parser.parse(&source) {
-        Ok(()) => Outcome::Parsed,
-        Err(error) => Outcome::Syntax(error),
+    match parser.parse(&source, config) {
+        Ok(findings) => Outcome::Parsed(findings),
+        Err(error) => Outcome::Diagnostic(error),
     }
 }

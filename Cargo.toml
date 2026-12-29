@@ -10,3 +10,6 @@ publish = false
 
 [dependencies]
 php-rs-parser = "=0.30.1"
+php-ast = "=0.30.1"
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
