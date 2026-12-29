@@ -69,6 +69,36 @@ reference on line 144 of `app/Config/app.php` leads to the provider and
 then to both route files. The last row verifies that those files do not
 become unconditional entry points.
 
+## Laravel route groups
+
+Two more applications exercise a different way of loading a route file.
+The [previous trace](https://github.com/kghamilton89/briarpatch/commit/64090fd3f2fec17a2c70acbab950bd93f567cd7b)
+reached the registration code in both applications and stopped at `group`.
+The [scorer](calibration/file_paths.py) counts local controller files from
+the source before inspecting the trace. All results below count distinct
+controller files reached, with no configured entry points except in the
+column marked **Configured**.
+
+| Sample | PHP files parsed | Local sites | Before | With group support | Configured | Groups detached |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| LinkAce v2.7.0 web and API | 802 | 107 | 0/47 | 47/47 | 47/47 | 0/47 |
+| Koel v10.0.0 Subsonic | 1,763 | 51 | 0/51 | 51/51 | 51/51 | 0/51 |
+
+- [LinkAce's provider](https://github.com/Kovah/LinkAce/blob/387ff507ee7910720fba995caf349f1bfe9d3c3d/app/Providers/RouteServiceProvider.php#L79-L94)
+  loads web routes through `middleware` and API routes through `prefix` and
+  `middleware`. Count direct controller arguments, resource registrations
+  and controller-method pairs. Exclude one external log viewer controller.
+- [Koel's bootstrap](https://github.com/koel/koel/blob/1cd9caa89911ddf6d781d5bed38111158c590b45/bootstrap/app.php#L30-L39)
+  uses a custom closure. Its Subsonic group names a literal file containing
+  an [endpoint map](https://github.com/koel/koel/blob/1cd9caa89911ddf6d781d5bed38111158c590b45/routes/subsonic.php#L59-L133).
+  Count each controller in that map. The separate web and API loaders
+  construct paths dynamically and are outside this sample.
+
+For the last column, replace just the three group arguments with empty
+closures in temporary copies. All files remain present. The paths disappear
+when the registrations disappear. This tests file discovery only. It cannot
+establish which handler runs for a given request.
+
 ## Called and dormant helpers
 
 Each two-file example has one entry point and one helper containing a
@@ -121,4 +151,16 @@ fetch composer composer/composer 3e38919bc9a2c3c026f2151b5e56d04084ce8f0b
 fetch bookstack BookStackApp/BookStack e3198608d9f6c797ab31fec8b3fa38821ed45f33
 fetch admin phpmyadmin/phpmyadmin ca3c5e17b041690d585794d4595f2e7250cdd589
 python3 research/calibration/file_paths.py "$corpus"
+```
+
+To run the independent route group study, use the same shell and `fetch`
+function. The Koel archive contains three documentation symlinks. Omit
+those Markdown files during extraction to keep the input check strict.
+
+```sh
+fetch linkace Kovah/LinkAce 387ff507ee7910720fba995caf349f1bfe9d3c3d
+mkdir "$corpus/koel"
+curl -fsSL "https://codeload.github.com/koel/koel/tar.gz/1cd9caa89911ddf6d781d5bed38111158c590b45" -o "$corpus/koel.tar.gz"
+tar -xzf "$corpus/koel.tar.gz" -C "$corpus/koel" --strip-components=1 --exclude='*/CLAUDE.md'
+python3 research/calibration/file_paths.py "$corpus" --route-groups
 ```

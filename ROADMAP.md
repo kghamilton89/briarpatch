@@ -32,8 +32,11 @@ patterns](docs/symbols.md#laravel-route-discovery) now recover all 75
 BookStack controller paths automatically. The 89 phpMyAdmin controllers
 still need a configured route file. [Provider discovery](docs/symbols.md#laravel-provider-files)
 keeps the BookStack paths intact after removing an incidental middleware
-reference. Next, validate these conventions on an independent Laravel
-application. Keep untraced files off the review list.
+reference. The [independent route group study](research/file-paths.md#laravel-route-groups)
+now traces 47 LinkAce controllers and 51 Koel Subsonic controllers through
+three literal route files. Next, check command and channel registrations
+when an application supplies its own routing closure. Keep untraced files
+off the review list.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

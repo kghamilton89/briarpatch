@@ -495,7 +495,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         match &expr.kind {
             ExprKind::Include(kind, operand) => {
                 let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
-                self.laravel_include(operand, line, column);
+                self.laravel_base_path(operand, "base_path", line, column);
                 self.parsed.includes.push(Include {
                     kind: match kind {
                         IncludeKind::Include => "include",
@@ -547,6 +547,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 }
             }
             ExprKind::StaticMethodCall(call) => {
+                self.laravel_static_group(call);
                 self.scoped_call(call.class, call.method, Operator::Scoped, &call.args)
             }
             ExprKind::StaticMethodCallDynamic(call) => {

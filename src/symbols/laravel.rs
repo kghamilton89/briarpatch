@@ -11,12 +11,13 @@ use std::path::Path;
 pub struct Registration {
     pub line: u32,
     pub column: u32,
+    pub kind: &'static str,
     pub source: Source,
 }
 
 pub enum Source {
     BasePath { local: Option<String>, path: String },
-    WithRouting { kind: &'static str, suffix: String },
+    WithRouting { suffix: String },
 }
 
 #[derive(Serialize)]
@@ -29,20 +30,20 @@ pub struct Route {
 
 impl Registration {
     fn resolve(&self, file: &Path, helpers: &HashSet<String>) -> Option<Route> {
-        let (kind, target) = match &self.source {
+        let target = match &self.source {
             Source::BasePath { local, path } => {
                 if helpers.contains("base_path")
                     || local.as_ref().is_some_and(|key| helpers.contains(key))
                 {
                     return None;
                 }
-                ("base_path", path.clone())
+                path.clone()
             }
-            Source::WithRouting { kind, suffix } => {
+            Source::WithRouting { suffix } => {
                 if file != Path::new("bootstrap/app.php") {
                     return None;
                 }
-                (*kind, includes::target(file, suffix)?)
+                includes::target(file, suffix)?
             }
         };
         if !target.starts_with("routes/")
@@ -59,7 +60,7 @@ impl Registration {
             line: self.line,
             column: self.column,
             target,
-            kind,
+            kind: self.kind,
         })
     }
 }

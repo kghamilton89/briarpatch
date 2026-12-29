@@ -15,7 +15,13 @@ SAMPLES = {
     "bookstack": ("928275f5b5db0c3c1fa0e8301acba9a986046f6990749ad0f4037173636fc612", 1537, 348, 75),
     "admin": ("cd18a36e1bb44773bc42f18057fe908cedc1988b7f710369e6b03273f9d6b16e", 722, 134, 89),
 }
+GROUP_SAMPLES = {
+    "linkace": ("cc464a45c0cf67c2d2e316d3fba0b957d0f60dfe3f1a1e1681ef8062679dc294", 802, 107, 47),
+    "koel": ("493251452193ff877e97d3d23b772281089cb7fd63d213315843d8fa010ab060", 1763, 51, 51),
+}
 REGISTRIES = {
+    "linkace": ["routes/web.php", "routes/api.php"],
+    "koel": ["routes/subsonic.php"],
     "composer": ["src/Composer/Console/Application.php"],
     "bookstack": ["routes/web.php", "routes/api.php"],
     "admin": ["libraries/routes.php"],
@@ -57,6 +63,15 @@ def registrations(sample, root, manifest):
         if sample == "composer":
             names = re.findall(r"^ +new (Command\\\w+Command)\(\),$", source, re.M)
             handlers = [(name, None) for name in names]
+        elif sample == "linkace":
+            # Invokable controllers, resources and [Controller::class, 'method'].
+            route = r"^\s*Route::\w+\('[^']+', \[?(\w+Controller)::class(?:,\s*'(\w+)')?"
+            handlers = [(name, method) for name, method in re.findall(route, source, re.M)
+                        if imports[name].startswith("App\\")]
+        elif sample == "koel":
+            # The Subsonic route loop registers each value in the endpoint map.
+            names = re.findall(r"^ +'\w+' => (\w+Controller)::class,", source, re.M)
+            handlers = [(name, None) for name in names]
         else:
             handlers = re.findall(r"\[\s*([\w\\]+)::class,\s*'(\w+)'", source)
         for name, method in handlers:
@@ -85,8 +100,8 @@ def trace(binary, root, expected):
     return paths
 
 
-def measure(binary, corpus, sample):
-    digest, parsed, sites, count = SAMPLES[sample]
+def measure(binary, corpus, sample, expected):
+    digest, parsed, sites, count = expected
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         copy_inputs(corpus / sample, root, digest)
@@ -110,6 +125,20 @@ def measure(binary, corpus, sample):
               f"{len(unidentified)} missing with configured entry points")
         for path in sorted(unidentified):
             print(f"  still missing {path}")
+        if sample in GROUP_SAMPLES:
+            (root / "briarpatch.toml").unlink()
+            # Leave every file in place, changing only the route loader.
+            source = root / ("bootstrap/app.php" if sample == "koel"
+                             else "app/Providers/RouteServiceProvider.php")
+            text = source.read_text(encoding="utf-8")
+            for route in REGISTRIES[sample]:
+                call = f"->group(base_path('{route}'))"
+                if text.count(call) != 1:
+                    raise ValueError(f"Expected one group loading {route}")
+                text = text.replace(call, "->group(function () {})")
+            source.write_text(text, encoding="utf-8")
+            detached = trace(binary, root, parsed)
+            print(f"{sample}: {len(targets & detached.keys())} reached after detaching groups")
 
 
 def provider_controls(binary, corpus):
@@ -167,9 +196,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
     parser.add_argument("--binary", type=Path, default=Path("target/release/briarpatch"))
+    parser.add_argument("--route-groups", action="store_true", help="Run the independent Laravel group study")
     args = parser.parse_args()
     binary = args.binary.resolve()
-    for project in SAMPLES:
-        measure(binary, args.corpus, project)
-    provider_controls(binary, args.corpus)
-    paired_controls(binary)
+    samples = GROUP_SAMPLES if args.route_groups else SAMPLES
+    for project, expected in samples.items():
+        measure(binary, args.corpus, project, expected)
+    if not args.route_groups:
+        provider_controls(binary, args.corpus)
+        paired_controls(binary)
