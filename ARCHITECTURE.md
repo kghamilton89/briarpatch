@@ -231,6 +231,21 @@ This stage records syntax. A unique name match can still depend on a
 conditional declaration or an autoloader. Keep loading and reachability
 decisions separate until their evidence is available.
 
+### Method lookup
+
+[Resolve scoped calls](src/symbols/methods.rs) after linking the type graph.
+Search for the requested name on demand. A local declaration wins, followed
+by ordinary trait imports, then an inherited declaration. Only a definite
+miss permits falling back to the next level. Preserve the original owner
+when a method comes from a nested trait. Two different trait implementations
+remain ambiguous even if the parent also provides a matching method.
+
+A single call can visit up to 128 declarations across the entire search.
+This bounds recursion and repeated visits through diamonds without copying
+whole method lists to each child. A budget exit leaves the target unknown.
+The result describes a declaration candidate only. Assessing access, binding
+and reachability requires more evidence.
+
 ### Composer mapping evidence
 
 The [PSR-4 lookup](src/composer.rs) uses the regular `composer.json` at

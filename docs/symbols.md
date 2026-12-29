@@ -52,6 +52,59 @@ Exit 0 means the scan completed. Unmatched names are informational. On an
 incomplete scan the command exits 2 and reports errors alongside declarations
 from successful files. A failed output write also exits 2.
 
+## Method lookup
+
+Try this in a separate directory and run `briarpatch parse <directory> --symbols`.
+
+```php
+<?php
+class Base {
+    public static function label() { return 'base'; }
+}
+trait Labels {
+    public static function label() { return 'trait'; }
+}
+class Item extends Base {
+    use Labels;
+    public static function previous() { return parent::label(); }
+}
+Item::label();
+```
+
+Each type with declared methods has a `methods` array in source order. Each
+entry gives the name, line, byte column, visibility, `is_static` and `has_body`.
+When present, the top-level `static_calls` array lists calls written with
+`::` in path and method-token order. The first call above, `parent::label()`,
+points to `symbols[0].methods[0]` in `Base`. The second, `Item::label()`,
+points to `symbols[1].methods[0]` in `Labels`.
+
+Named receivers use the expanded class name. For `self` and `parent`,
+`receiver.scope` records the enclosing type name when available. Search
+starts at that type for `self` and its direct parent for `parent`. Lookup
+ignores ASCII case and follows [PHP method precedence](https://www.php.net/manual/en/language.oop5.traits.php#language.oop5.traits.precedence)
+through local declarations, nested traits and parent classes. A class
+using `as` or `insteadof` has `trait_adaptations: true`.
+
+| Call status | Meaning |
+| --- | --- |
+| `candidate` | `target` indexes `symbols` and `method` indexes that type's `methods`. |
+| `dynamic` | Late-bound `static`, a computed receiver or a computed method name. |
+| `unknown_scope` | No named class or enum context, including `self` in a trait or anonymous class. |
+| `not_indexed` | The named starting type is outside the index. |
+| `ambiguous` | Duplicate types, duplicate methods or conflicting trait implementations. |
+| `unresolved_relation` | A required parent or trait link lacks a unique compatible target. |
+| `trait_adaptation` | Lookup reached a type with trait adaptation rules after checking its own methods. |
+| `no_body` | An abstract declaration prevents a confident match. |
+| `private_parent` | A private method cannot be inherited by this child. |
+| `limit_reached` | The search exceeded 128 type visits, including repeated visits in cycles. |
+| `not_found` | No ordinary declaration matched along the inspected paths. |
+| `incomplete` | A scan error withheld all targets. |
+
+Only `candidate` carries indices. The report does not check whether the
+caller has access, whether a static invocation is legal or whether magic
+methods handle a missing name. Instance calls (`->`, `?->`) and first-class
+callable expressions are outside this view.
+
 ## Composer PSR-4 lookups
 
 Run `briarpatch parse <directory> --symbols` at the package root. If
@@ -153,6 +206,5 @@ separate when interpreting a name. A generated loader can override the
 source candidate, as Composer does for its own `Composer\InstalledVersions`.
 
 Conditional declarations count as candidates even if their branch never
-runs. The report does not evaluate runtime aliases, method dispatch, trait
-adaptations, dynamic calls or transitive inheritance. A unique match alone
-cannot establish that the code runs. No declaration is classified as unused.
+runs. The report does not simulate runtime aliases, method dispatch or
+dynamic calls. A unique match alone cannot establish that the code runs. No declaration is classified as unused.

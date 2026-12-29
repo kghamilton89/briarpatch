@@ -6,7 +6,9 @@ opt-in duplicate detection. **M10 is in progress.**
 [PHP type declarations and direct relationships](docs/symbols.md) can be
 inspected across files alongside root Composer [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 [classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files).
-Inherited and trait methods and uncertainty about dynamic calls still need work.
+[Method lookup](docs/symbols.md#method-lookup) traces named `::` calls through
+ordinary trait imports and parent classes. Trait adaptations, instance calls
+and broader dynamic reference coverage still need work.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

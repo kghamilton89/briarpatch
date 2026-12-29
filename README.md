@@ -202,8 +202,10 @@ Run `parse` with `--symbols` to see which declarations match each direct
 works without a `briarpatch.toml`. For projects with a root `composer.json`,
 inspect [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 [classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files)
-in production and development.
-It makes no dead code claims and leaves the existing CI checks unchanged.
+in production and development. The report also traces
+[method calls written with `::`](docs/symbols.md#method-lookup) to local,
+trait and inherited declarations. It makes no dead code claims and leaves
+the existing CI checks unchanged.
 
 ```sh
 ./target/release/briarpatch parse /path/to/project --symbols
