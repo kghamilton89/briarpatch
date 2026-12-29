@@ -2,7 +2,7 @@ mod engine;
 mod parser;
 mod project;
 
-use engine::{Config, Finding};
+use engine::{Config, Evidence, Finding};
 use project::Outcome;
 use std::{env, path::Path, process::ExitCode};
 
@@ -12,13 +12,13 @@ Usage: briarpatch check <directory>
        briarpatch parse <directory> [--list]
        briarpatch [OPTIONS]
 
-  check          Apply the if-complexity limit in briarpatch.toml
+  check          Apply the limits configured in briarpatch.toml
   parse          Check discovery and PHP parsing only
   --list         Show parsed and ignored paths as well as errors
   -h, --help     Show this help
   -V, --version  Print the version
 
-Development build. Only if/elseif decisions contribute to the current rule.";
+Development build. Each rule requires an explicit limit.";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -119,14 +119,30 @@ fn print_finding(path: &str, finding: &Finding) {
         finding.score,
         finding.limit
     );
-    for decision in &finding.evidence {
-        let (line, column) = decision.location;
-        println!(
-            "  {line}:{column} {} +{} (1 decision, {} nesting)",
-            decision.kind,
-            decision.points(),
-            decision.nesting
-        );
+    match &finding.evidence {
+        Evidence::Conditions(decisions) => {
+            for decision in decisions {
+                let (line, column) = decision.location;
+                println!(
+                    "  {line}:{column} {} +{} (1 decision, {} nesting)",
+                    decision.kind,
+                    decision.points(),
+                    decision.nesting
+                );
+            }
+        }
+        Evidence::Lines { last } => println!("  lines {line} through {last} inclusive"),
+        Evidence::Parameters => {}
+        Evidence::Nesting {
+            deepest: (line, column),
+        } => println!("  {line}:{column} deepest control flow"),
+        Evidence::Paths(branches) => {
+            println!("  {line}:{column} entry +1");
+            for branch in branches {
+                let (line, column) = branch.location;
+                println!("  {line}:{column} {} +1", branch.kind);
+            }
+        }
     }
 }
 

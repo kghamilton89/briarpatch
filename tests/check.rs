@@ -128,3 +128,122 @@ fn invalid_policy_cannot_silently_disable_the_check() {
         assert!(project.check(2).stderr.starts_with(b"briarpatch.toml:"));
     }
 }
+
+#[test]
+fn function_and_method_limits_are_inclusive_and_independent() {
+    let project = Project::new("function-health");
+    // Five physical lines, two parameters, depth two, three paths (entry, loop, if).
+    let function = "function selectRows($rows, ...$filters) {
+    foreach ($rows as $row) {
+        if ($row) { return $row; }
+    }
+}";
+    project.write(
+        "Rows.php",
+        &format!("<?php\n{function}\nclass Rows {{\n    public {function}\n}}")
+            .replace('\n', "\r\n"),
+    );
+    project.write(
+        "briarpatch.toml",
+        "max_function_lines = 5
+max_parameters = 2
+max_nesting = 2
+max_cyclomatic_complexity = 3",
+    );
+    project.check(0);
+
+    project.write(
+        "briarpatch.toml",
+        "max_function_lines = 4
+max_parameters = 1
+max_nesting = 1
+max_cyclomatic_complexity = 2",
+    );
+    let report = String::from_utf8(project.check(1).stdout).unwrap();
+    for rule in [
+        "function-lines in selectRows scored 5 (limit 4)",
+        "parameters in selectRows scored 2 (limit 1)",
+        "nesting in selectRows scored 2 (limit 1)",
+        "cyclomatic-complexity in selectRows scored 3 (limit 2)",
+    ] {
+        assert_eq!(report.matches(rule).count(), 2, "{report}");
+    }
+    assert!(report.contains("lines 2 through 6 inclusive"));
+    assert!(report.contains("lines 8 through 12 inclusive"));
+    assert!(report.contains("4:9 deepest control flow"));
+    assert!(report.contains("Violations: 8"));
+}
+
+#[test]
+fn path_evidence_counts_alternatives_and_short_circuits_once() {
+    let project = Project::new("paths");
+    project.write("briarpatch.toml", "max_cyclomatic_complexity = 10");
+    project.write(
+        "Route.php",
+        "<?php
+function route($x, $y) {
+    try {
+        $x ??= $y;
+        if ($x && $y) { return $x ?: $y; }
+        elseif ($x || $y) { return $x ?? $y; }
+        switch ($x) { case 0: break; default: return 1; }
+        return match ($y) { 1, 2 => true, default => false };
+    } catch (Exception | Error $e) { return false; }
+}",
+    );
+    let report = String::from_utf8(project.check(1).stdout).unwrap();
+    let points: Vec<_> = report
+        .lines()
+        .filter_map(|line| line.trim().strip_suffix(" +1"))
+        .map(|line| line.split_once(' ').unwrap().1)
+        .collect();
+    assert_eq!(
+        points,
+        [
+            "entry",
+            "??=",
+            "if",
+            "&&",
+            "ternary",
+            "elseif",
+            "||",
+            "??",
+            "case",
+            "match condition",
+            "match condition",
+            "catch"
+        ]
+    );
+    assert!(report.contains("route scored 12"));
+}
+
+#[test]
+fn nested_callables_reset_depth_and_keep_their_own_paths() {
+    let project = Project::new("callables");
+    project.write(
+        "briarpatch.toml",
+        "max_if_complexity = 1
+max_nesting = 2
+max_parameters = 1
+max_cyclomatic_complexity = 3",
+    );
+    project.write(
+        "Inner.php",
+        "<?php
+function outer($items) {
+    foreach ($items as $item) {
+        if ($item) {
+            $arrow = fn($a, $b) => $a && $b ? $a : ($b ?? 0);
+            $callback = function ($a) { while ($a) { if ($a) break; } };
+        }
+    }
+}",
+    );
+    let report = String::from_utf8(project.check(1).stdout).unwrap();
+    assert!(
+        report.contains("parameters in {arrow} scored 2"),
+        "{report}"
+    );
+    assert!(report.contains("cyclomatic-complexity in {arrow} scored 4"));
+    assert!(report.contains("Violations: 2"), "{report}");
+}

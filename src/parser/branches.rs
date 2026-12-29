@@ -1,12 +1,14 @@
 use super::Diagnostic;
-use crate::engine::{Config, Decision, Finding, check_function};
+use crate::engine::{Branch, Config, Decision, Finding, Location, Metrics, check_function};
 use php_ast::{
-    Block, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr, ExprKind, Program, Span,
-    Stmt, StmtKind,
+    AssignOp, BinaryOp, CatchClause, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind,
+    Expr, ExprKind, IfStmt, MatchArm, MethodDecl, Program, Span, Stmt, StmtKind,
     visitor::{self, Visitor},
 };
 use php_rs_parser::source_map::SourceMap;
 use std::ops::ControlFlow;
+
+type Walk = ControlFlow<Diagnostic>;
 
 pub(super) fn check(
     program: &Program<'_, '_>,
@@ -30,8 +32,10 @@ pub(super) fn check(
 
 #[derive(Default)]
 struct Function {
-    nesting: u32,
-    decisions: Vec<Decision>,
+    // Loops affect overall depth but never the existing if-only score.
+    if_depth: u32,
+    depth: u32,
+    metrics: Metrics,
 }
 
 struct Branches<'a> {
@@ -43,90 +47,219 @@ struct Branches<'a> {
 }
 
 impl Branches<'_> {
-    fn location(&self, span: Span) -> (u32, u32) {
+    fn location(&self, span: Span) -> Location {
         self.map.offset_to_line_col(span.start).to_one_based()
     }
 
     fn function(
         &mut self,
         name: &str,
-        span: Span,
-        body: &Block<'_, '_>,
-    ) -> ControlFlow<Diagnostic> {
-        // A nested declaration or closure has its own nesting and score.
+        start: Span,
+        end: u32,
+        parameters: usize,
+        walk_body: impl FnOnce(&mut Self) -> Walk,
+    ) -> Walk {
+        if end <= start.start {
+            return ControlFlow::Break(Diagnostic {
+                location: Some(self.location(start)),
+                message: "missing function source range".into(),
+            });
+        }
         let outer = self.current.replace(Function::default());
-        self.visit_block(body)?;
-        let function = std::mem::replace(&mut self.current, outer).unwrap();
-        if let Some(finding) =
-            check_function(self.config, name, self.location(span), function.decisions)
+        walk_body(self)?;
+        let mut function = std::mem::replace(&mut self.current, outer).unwrap();
+        // Chained operators and switch labels can be visited out of source order.
+        function.metrics.paths.sort_by_key(|branch| branch.location);
+        // Spans are half-open. The final byte belongs to the last physical line.
+        function.metrics.last_line = self.map.offset_to_line_col(end - 1).line + 1;
+        function.metrics.parameters = parameters;
+        check_function(
+            self.config,
+            name,
+            self.location(start),
+            function.metrics,
+            &mut self.findings,
+        );
+        ControlFlow::Continue(())
+    }
+
+    fn method(&mut self, method: &MethodDecl<'_, '_>) -> Walk {
+        let Some(body) = method.body else {
+            return ControlFlow::Continue(());
+        };
+        self.function(
+            method.name.or_error(),
+            method.name.span,
+            body.span.end,
+            method.params.len(),
+            |v| v.visit_block(body),
+        )
+    }
+
+    fn path(&mut self, kind: &'static str, span: Span) {
+        if self.config.max_cyclomatic_complexity.is_some()
+            && let Some(function) = &mut self.current
         {
-            self.findings.push(finding);
+            let location = self.map.offset_to_line_col(span.start).to_one_based();
+            function.metrics.paths.push(Branch { location, kind });
+        }
+    }
+
+    fn nested(&mut self, span: Span, walk: impl FnOnce(&mut Self) -> Walk) -> Walk {
+        if let Some(function) = &mut self.current {
+            function.depth += 1;
+            if function
+                .metrics
+                .deepest
+                .is_none_or(|(depth, _)| depth < function.depth)
+            {
+                let location = self.map.offset_to_line_col(span.start).to_one_based();
+                function.metrics.deepest = Some((function.depth, location));
+            }
+        }
+        walk(self)?;
+        if let Some(function) = &mut self.current {
+            function.depth -= 1;
         }
         ControlFlow::Continue(())
     }
 
-    fn branch(
+    fn condition(
         &mut self,
         kind: &'static str,
         span: Span,
+        test: &Expr<'_, '_>,
         body: &Stmt<'_, '_>,
-    ) -> ControlFlow<Diagnostic> {
-        let location = self.location(span);
-        if let Some(function) = &mut self.current {
-            function.decisions.push(Decision {
-                location,
+    ) -> Walk {
+        self.path(kind, span);
+        if self.config.max_if_complexity.is_some()
+            && let Some(function) = &mut self.current
+        {
+            function.metrics.conditions.push(Decision {
+                location: self.map.offset_to_line_col(span.start).to_one_based(),
                 kind,
-                nesting: function.nesting,
+                nesting: function.if_depth,
             });
         }
-        self.nested(body)
+        self.visit_expr(test)?;
+        self.conditional_body(body)
     }
 
-    fn nested(&mut self, body: &Stmt<'_, '_>) -> ControlFlow<Diagnostic> {
+    fn conditional_body(&mut self, body: &Stmt<'_, '_>) -> Walk {
         if let Some(function) = &mut self.current {
-            function.nesting += 1;
+            function.if_depth += 1;
         }
         self.visit_stmt(body)?;
         if let Some(function) = &mut self.current {
-            function.nesting -= 1;
+            function.if_depth -= 1;
         }
         ControlFlow::Continue(())
+    }
+
+    fn conditional(&mut self, span: Span, branch: &IfStmt<'_, '_>) -> Walk {
+        self.condition("if", span, &branch.condition, branch.then_branch)?;
+        for alternate in branch.elseif_branches.iter() {
+            self.condition(
+                "elseif",
+                alternate.span,
+                &alternate.condition,
+                &alternate.body,
+            )?;
+        }
+        if let Some(otherwise) = branch.else_branch {
+            // An unbraced "else if" continues the chain at the same depth.
+            if let StmtKind::If(next) = &otherwise.kind {
+                return self.conditional(otherwise.span, next);
+            }
+            self.conditional_body(otherwise)?;
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn expression(&mut self, expr: &Expr<'_, '_>) -> Walk {
+        match &expr.kind {
+            ExprKind::Closure(f) => {
+                return self.function(
+                    "{closure}",
+                    expr.span,
+                    f.body.span.end,
+                    f.params.len(),
+                    |v| v.visit_block(f.body),
+                );
+            }
+            ExprKind::ArrowFunction(f) => {
+                return self.function("{arrow}", expr.span, f.body.span.end, f.params.len(), |v| {
+                    v.visit_expr(f.body)
+                });
+            }
+            ExprKind::Match(_) => return self.nested(expr.span, |v| visitor::walk_expr(v, expr)),
+            ExprKind::Ternary(_) => {
+                self.path("ternary", expr.span);
+                return self.nested(expr.span, |v| visitor::walk_expr(v, expr));
+            }
+            ExprKind::NullCoalesce(op) => self.path("??", op.right.span),
+            ExprKind::Assign(op) if op.op == AssignOp::Coalesce => self.path("??=", op.value.span),
+            ExprKind::Binary(op) => match op.op {
+                BinaryOp::BooleanAnd => self.path("&&", op.right.span),
+                BinaryOp::BooleanOr => self.path("||", op.right.span),
+                BinaryOp::LogicalAnd => self.path("and", op.right.span),
+                BinaryOp::LogicalOr => self.path("or", op.right.span),
+                _ => {}
+            },
+            _ => {}
+        }
+        visitor::walk_expr(self, expr)
     }
 }
 
 impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
     type Break = Diagnostic;
 
-    fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> ControlFlow<Diagnostic> {
+    fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
         match &stmt.kind {
-            StmtKind::Function(f) => self.function(f.name.or_error(), f.name.span, f.body),
-            StmtKind::If(branch) => {
-                self.visit_expr(&branch.condition)?;
-                self.branch("if", stmt.span, branch.then_branch)?;
-                for alternate in branch.elseif_branches.iter() {
-                    self.visit_expr(&alternate.condition)?;
-                    self.branch("elseif", alternate.span, &alternate.body)?;
-                }
-                if let Some(otherwise) = branch.else_branch {
-                    // PHP also spells an elseif as an unbraced "else if".
-                    if matches!(otherwise.kind, StmtKind::If(_)) {
-                        self.visit_stmt(otherwise)?;
-                    } else {
-                        self.nested(otherwise)?;
-                    }
-                }
-                ControlFlow::Continue(())
+            StmtKind::Function(f) => {
+                return self.function(
+                    f.name.or_error(),
+                    f.name.span,
+                    f.body.span.end,
+                    f.params.len(),
+                    |v| v.visit_block(f.body),
+                );
             }
-            _ => visitor::walk_stmt(self, stmt),
+            StmtKind::If(branch) => {
+                return self.nested(stmt.span, |v| v.conditional(stmt.span, branch));
+            }
+            StmtKind::While(_) => self.path("while", stmt.span),
+            StmtKind::DoWhile(_) => self.path("do-while", stmt.span),
+            StmtKind::For(_) => self.path("for", stmt.span),
+            StmtKind::Foreach(_) => self.path("foreach", stmt.span),
+            StmtKind::Switch(switch) => {
+                for case in switch.body.cases.iter().filter(|case| case.value.is_some()) {
+                    self.path("case", case.span);
+                }
+            }
+            StmtKind::TryCatch(_) => {}
+            _ => return visitor::walk_stmt(self, stmt),
         }
+        self.nested(stmt.span, |v| visitor::walk_stmt(v, stmt))
     }
 
-    fn visit_expr(&mut self, expr: &Expr<'arena, 'src>) -> ControlFlow<Diagnostic> {
-        if let ExprKind::Closure(closure) = &expr.kind {
-            return self.function("{closure}", expr.span, closure.body);
+    fn visit_catch_clause(&mut self, catch: &CatchClause<'arena, 'src>) -> Walk {
+        self.path("catch", catch.span);
+        visitor::walk_catch_clause(self, catch)
+    }
+
+    fn visit_match_arm(&mut self, arm: &MatchArm<'arena, 'src>) -> Walk {
+        if let Some(conditions) = &arm.conditions {
+            for test in conditions.iter() {
+                self.path("match condition", test.span);
+            }
         }
+        visitor::walk_match_arm(self, arm)
+    }
+
+    fn visit_expr(&mut self, expr: &Expr<'arena, 'src>) -> Walk {
         // Long chains can parse iteratively but the AST visitor is recursive.
-        // Match the parser's nesting budget and discard partial results.
         if self.expression_depth >= 512 {
             return ControlFlow::Break(Diagnostic {
                 location: Some(self.location(expr.span)),
@@ -134,19 +267,14 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
             });
         }
         self.expression_depth += 1;
-        let result = visitor::walk_expr(self, expr);
+        let result = self.expression(expr);
         self.expression_depth -= 1;
         result
     }
 
-    fn visit_class_member(
-        &mut self,
-        member: &ClassMember<'arena, 'src>,
-    ) -> ControlFlow<Diagnostic> {
-        if let ClassMemberKind::Method(method) = &member.kind
-            && let Some(body) = method.body
-        {
-            return self.function(method.name.or_error(), method.name.span, body);
+    fn visit_class_member(&mut self, member: &ClassMember<'arena, 'src>) -> Walk {
+        if let ClassMemberKind::Method(method) = &member.kind {
+            return self.method(method);
         }
         // Property hook bodies must never be scored against an enclosing function.
         let outer = self.current.take();
@@ -155,11 +283,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
         ControlFlow::Continue(())
     }
 
-    fn visit_enum_member(&mut self, member: &EnumMember<'arena, 'src>) -> ControlFlow<Diagnostic> {
-        if let EnumMemberKind::Method(method) = &member.kind
-            && let Some(body) = method.body
-        {
-            return self.function(method.name.or_error(), method.name.span, body);
+    fn visit_enum_member(&mut self, member: &EnumMember<'arena, 'src>) -> Walk {
+        if let EnumMemberKind::Method(method) = &member.kind {
+            return self.method(method);
         }
         visitor::walk_enum_member(self, member)
     }

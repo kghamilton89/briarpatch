@@ -6,8 +6,9 @@ Briarpatch aims to catch overly complex, duplicated and unused PHP code in pull
 requests. Developers should be able to reproduce every finding locally with
 the same analysis engine, project configuration and baseline that CI uses.
 
-**Status** — Early development. The first configurable check measures nested
-`if` statements. Full cognitive complexity and JSON reports are planned.
+**Status** — Early development. [Function health checks](#function-health)
+and the experimental conditional rule run locally and in CI. Full cognitive
+complexity and JSON reports are planned.
 
 ## First milestone
 
@@ -69,12 +70,58 @@ src/Permission.php:2:10: if-complexity in canPublish scored 3 (limit 2)
 | 1 | At least one score exceeded the limit and the scan completed. |
 | 2 | Configuration was invalid, the scan was incomplete or no PHP files were selected. Findings from successfully checked files are still shown. |
 
-The limit is required and must be an integer from 0 to 4,294,967,295.
+Configure at least one limit. Each must be an integer from 0 to 4,294,967,295.
+Omitting a rule disables it. A score equal to the limit passes.
 Missing files, symlinks in place of the configuration file, unknown keys and
 duplicate settings fail the check. File selection follows the rules below.
 Very deep expression trees can exceed the visitor's 512-level recursion
 budget and produce an incomplete result. Configuration and rule names may
 change before alpha.
+
+## Function health
+
+Choose any combination of these settings in `briarpatch.toml`. These values
+are examples. Briarpatch imposes no default thresholds.
+
+```toml
+max_function_lines = 80
+max_parameters = 5
+max_nesting = 4
+max_cyclomatic_complexity = 10
+```
+
+| Setting | What counts |
+| --- | --- |
+| `max_function_lines` | Physical lines from the name through the closing brace, inclusive. For anonymous functions the range starts at the expression and for arrows ends at the last byte of the body expression. Blank lines, comments and nested declarations within the range count. |
+| `max_parameters` | Each declared parameter counts once, including optional, promoted and variadic parameters. Closure captures are excluded. |
+| `max_nesting` | Maximum depth of control structures. A flat body starts at zero. Each conditional chain, loop, switch, match, ternary or try/catch/finally group adds one level. Sibling branches share a depth. |
+| `max_cyclomatic_complexity` | One entry point plus one per decision, independent of nesting. The report lists each contribution. |
+
+Each function, concrete method, closure and arrow function has its own score.
+Nested functions start at depth zero. Decisions in a callback do not affect
+the enclosing function. Top-level code, property hooks, abstract declarations
+and parameter defaults are outside the body checks.
+
+### Counting decisions
+
+Count each `if`, `elseif`, loop, `catch` clause, non-default switch case,
+individual match condition and ternary (including `?:`). A multi-catch
+counts once. Each `&&`, `||`, `and`, `or`, `??` and `??=` adds one.
+For these operators the report points to the right-hand operand. An `else`,
+`default`, `finally`, `xor` or nullsafe member access adds no point.
+
+```php
+function selectRows($rows, ...$filters) {
+    foreach ($rows as $row) {
+        if ($row) { return $row; }
+    }
+}
+```
+
+This function has five lines and two parameters. The loop gives depth one
+and the conditional reaches depth two. Cyclomatic complexity is three
+(one entry, one loop and one conditional). The separate `if-complexity`
+score is one because the loop adds no conditional nesting.
 
 ## Check project discovery and parsing
 
