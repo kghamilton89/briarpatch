@@ -7,13 +7,18 @@ on:
     branches: [main]
     paths-ignore: ['**/*.md', 'assets/**', 'docs/**', 'research/**']
   workflow_dispatch:
+    inputs:
+      draft:
+        description: Sign a matching version tag and prepare a draft GitHub release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: binaries-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: binaries-${{ github.event_name }}-${{ github.ref }}-${{ inputs.draft || false }}
+  cancel-in-progress: ${{ ! inputs.draft }}
 
 jobs:
   smoke:
@@ -47,3 +52,101 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  assemble:
+    name: Verify the release set
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      candidate: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: briarpatch-*
+          path: downloads
+      - name: Check platforms, versions and SHA-256 checksums
+        env:
+          RELEASE_REF: ${{ inputs.draft && github.ref || '' }}
+        run: |
+          python3 -B scripts/assemble.py
+          cd dist
+          sha256sum --check --strict SHA256SUMS
+      - name: Require a release commit from main
+        if: inputs.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          test "$commit" = "$GITHUB_SHA"
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha)
+          test "$base" = "$GITHUB_SHA"
+      - name: Save the exact files for rehearsal or signing
+        id: upload
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-candidate
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  attest:
+    name: Sign release provenance
+    needs: assemble
+    if: >-
+      github.repository == 'kghamilton89/briarpatch' &&
+      github.event_name == 'workflow_dispatch' && inputs.draft &&
+      github.ref_type == 'tag' && needs.assemble.outputs.candidate != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.candidate }}
+          merge-multiple: true
+          path: dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+          create-storage-record: false
+
+  draft:
+    name: Verify provenance and create a draft
+    needs: [assemble, attest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.candidate }}
+          merge-multiple: true
+          path: dist
+      - name: Check the signer, source commit and tag before attaching files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in dist/*; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/binaries.yml" \
+              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners
+          done
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          test "$commit" = "$GITHUB_SHA"
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag "${flags[@]}" --title "Briarpatch $GITHUB_REF_NAME" \
+            --notes "Built from $GITHUB_SHA. [Verify the downloads](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/verify.md)."
