@@ -306,6 +306,24 @@ in the scan. Duplicate names are `ambiguous` and an incomplete scan
 withholds all targets. The assignment `$format = label(...)` appears
 only in [first-class callable references](#first-class-callable-references).
 
+## Reflection
+
+The optional `reflected_methods` array records lookups such as
+`new ReflectionMethod($this, $method)` and
+`(new ReflectionClass(Service::class))->getMethod('run')`. Inline
+`ReflectionObject` works too. Each entry gives the source path, line,
+column, class and method name. A computed name is null.
+
+[PHP reflection](https://www.php.net/manual/en/reflectionmethod.invoke.php)
+can inspect a method or invoke it. A lookup alone leaves a matching private
+method uncertain with reason `reflection`. If the name is unknown, the
+hint covers the inspected class. A separate entry path still takes priority.
+
+The report needs a class it can identify, even for a lookup in another file.
+It resolves class imports and recognises literal runtime class names.
+It does not trace stored reflectors, infer unknown object types or follow
+variable assignments. A lookup can still go undetected.
+
 ## Private method review
 
 On a complete scan, `parse --symbols` adds `private_review` to private methods
@@ -342,8 +360,9 @@ immediate private callers in the same class's `methods` array. The list
 includes callable creation and callback arguments. An entry path shows
 a possible use even when a closure is never invoked.
 
-These hints are local to the declaring class. Check for reflection, names
-built at runtime, framework hooks and uses outside the scan before removing
+Most hints are local to the declaring class. A [reflection lookup](#reflection)
+can also come from another file. Check for names built at runtime,
+framework hooks and uses outside the scan before removing
 anything. The [labelled examples](../research/private-methods.md) show how
 even a coincidental string can mask an unused method. The review never
 adds findings or changes the exit code. Incomplete scans omit it.

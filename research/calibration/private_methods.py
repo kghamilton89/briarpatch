@@ -1,0 +1,121 @@
+"""Offline, paired private-method probes for the pinned public PHP trees."""
+
+import argparse
+from collections import Counter, defaultdict
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+# Each run changes only the body of the public caller or the private helper.
+# A split name checks for indirect uses without leaving a matching literal.
+CASES = {
+    "unused": ("", ""),
+    "recursive": ("", "if ($depth) $this->PROBE($depth - 1);"),
+    "direct": ("return $this->PROBE();", ""),
+    "callback": (r"return \call_user_func([1 => 'PROBE', 0 => $this]);", ""),
+    "variable": ("$name = 'briar' . 'SUFFIX'; return $this->$name();", ""),
+    "reflection": (
+        r"$name = 'briar' . 'SUFFIX'; return (new \ReflectionMethod($this, $name))->invoke($this);",
+        "",
+    ),
+    "getMethod": (
+        r"$name = 'briar' . 'SUFFIX'; return (new \ReflectionClass(self::class))->getMethod($name)->invoke($this);",
+        "",
+    ),
+}
+PREFIX = "briarpatchCalibration"
+PROJECTS = [("bookstack/app", 530, 487), ("laravel/src", 1358, 1014), ("composer/src", 278, 246)]
+
+
+def scan(binary, tree, files):
+    cmd = [binary, "parse", tree, "--symbols"]
+    report = json.loads(subprocess.check_output(cmd, env={"PATH": ""}))
+    if report["errors"] or report["parsed"] != files:
+        raise ValueError(f"Incomplete or unexpected sample in {tree}")
+    return [s for s in report["symbols"] if s["kind"] == "class" and s["name"]]
+
+
+def plan(tree, classes):
+    # Use declaration positions so PHP embedded in strings stays untouched.
+    sites = defaultdict(list)
+    for i, symbol in enumerate(classes):
+        path = tree / symbol["path"]
+        if not path.resolve().is_relative_to(tree):
+            raise ValueError("Unexpected source path")
+        sites[path].append((symbol, f"{PREFIX}{i}"))
+
+    changes = []
+    for path, declarations in sites.items():
+        data = path.read_bytes()
+        if PREFIX.lower().encode() in data.lower():
+            raise ValueError(f"Probe name collision in {path}")
+        lines = data.split(b"\n")
+        offsets = []
+        for symbol, name in declarations:
+            row = symbol["line"] - 1
+            start = sum(map(len, lines[:row])) + row + symbol["column"] - 1
+            short = symbol["name"].split("\\")[-1].encode()
+            header = re.match(re.escape(short) + rb"\b[\w\\,\s]*\{", data[start:])
+            if not header:
+                raise ValueError(f"Unexpected declaration in {path}")
+            offsets.append((start + header.end(), name))
+        changes.append((path, data, sorted(offsets, reverse=True)))
+    return changes
+
+
+def insert(changes, caller, helper):
+    for path, original, offsets in changes:
+        data = original
+        for offset, name in offsets:
+            code = (
+                f"\npublic function PROBEEntry() {{ {caller} }}\n"
+                f"private function PROBE($depth = 0) {{ {helper} }}\n"
+            ).replace("PROBE", name).replace("SUFFIX", name[len("briar"):])
+            data = data[:offset] + code.encode() + data[offset:]
+        path.write_bytes(data)
+
+
+def measure(classes, expected):
+    counts = Counter()
+    for i, symbol in enumerate(classes):
+        name = f"{PREFIX}{i}"
+        (method,) = [m for m in symbol["methods"] if m["name"] == name]
+        review = method["private_review"]
+        outcome = review.get("reachability", review["status"])
+        if outcome not in ("no_reference_found", "no_entry_path", "uncertain", "entry_path"):
+            raise ValueError(f"Unknown result for {name}")
+        counts[review["reason"] if outcome == "uncertain" else outcome] += 1
+    if sum(counts.values()) != expected:
+        raise ValueError("Missing or unexpected probes")
+    return counts
+
+
+def calibrate(binary, source, files, expected):
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp).resolve() / "sample"
+        shutil.copytree(source, tree, symlinks=True)
+        if any(p.is_symlink() for p in tree.rglob("*")):
+            raise ValueError("Expected public sample without symlinks")
+        baseline = scan(binary, tree, files)
+        if len(baseline) != expected:
+            raise ValueError(f"Unexpected number of classes in {source}")
+        changes = plan(tree, baseline)
+        for label, (caller, helper) in CASES.items():
+            insert(changes, caller, helper)
+            counts = measure(scan(binary, tree, files), expected)
+            candidates = counts["no_reference_found"] + counts["no_entry_path"]
+            print(f"{source.parent.name} {label}: {candidates}/{expected} candidates",
+                  dict(sorted(counts.items())))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("corpus", type=Path)
+    parser.add_argument("--binary", default="target/release/briarpatch")
+    args = parser.parse_args()
+    for directory, files, size in PROJECTS:
+        calibrate(args.binary, args.corpus / directory, files, size)

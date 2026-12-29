@@ -55,6 +55,48 @@ supplies the callback to `array_map` through `...$params`. The scan records
 the unpack without following assignments. Reading the source shows a
 closure in the first position. No private method target is inferred.
 
+## Controlled changes
+
+The [calibration script](calibration/private_methods.py) inserts a uniquely
+named private helper and a public entry method in each of 1,747 named class
+declarations. It uses temporary copies of the three pinned source trees.
+Every scenario starts from the original files. The script checks the file
+and class counts, locates each inserted helper and scores only those helpers.
+It never executes PHP.
+
+A review candidate has `no_reference_found` or `no_entry_path`. An uncertain
+result counts as a miss for an isolated helper. For a helper with a caller
+it counts as withheld, separately from a resolved entry path.
+
+| Scenario | Review candidates before | Review candidates after | Entry path after | Uncertain after |
+| --- | ---: | ---: | ---: | ---: |
+| No calls | 1,220 | 1,220 | 0 | 527 |
+| Self-call only | 1,220 | 1,220 | 0 | 527 |
+| Direct public caller | 0 | 0 | 1,745 | 2 |
+| Indexed callback | 0 | 0 | 1,745 | 2 |
+| Variable method name | 0 | 0 | 0 | 1,747 |
+| `ReflectionMethod` with a computed name | 1,220 | 0 | 0 | 1,747 |
+| Inline `ReflectionClass::getMethod` with a computed name | 1,220 | 0 | 0 | 1,747 |
+
+Briarpatch surfaced **2,440 of 3,494 isolated helpers (69.8%)**. In each
+isolated scenario it caught 403 of 487 in BookStack, 623 of 1,014 in Laravel
+and 194 of 246 in Composer. The 527 misses per scenario split into 291
+trait uses, 233 dynamic dispatch hints, two ambiguous declarations and one
+reflection hint. Each method reports one reason even if several apply.
+
+The [previous build](https://github.com/kghamilton89/briarpatch/commit/625614ab0ef4fe00e2f2f21cfb51851c7e9012fa)
+put 2,440 of the 8,735 connected helpers on the review list. Both reflection
+scenarios built the method name from two strings. The class was known
+but there was no matching literal. The [reflection guard](../docs/symbols.md#reflection)
+reduced those false alarms to **0 of 8,735**. Of these, 3,490 had an entry
+path and 5,245 remained uncertain.
+
+These are paired source changes in the same classes. The labels describe
+the calls the script introduced. They cannot establish production accuracy,
+runtime reachability or whether a framework can discover an injected method.
+The reflection examples also informed the fix. Keep the results advisory
+and test additional patterns independently.
+
 ## Reproduce
 
 Follow the [calibration setup](calibration/README.md#reproduce) through
@@ -63,6 +105,7 @@ the archive downloads. Run from the repository root in the same shell.
 ```sh
 cargo test --locked --test parse private_
 cargo build --locked --release
+python3 research/calibration/private_methods.py "$corpus"
 export corpus
 python3 - <<'PY'
 from collections import Counter
@@ -81,3 +124,7 @@ for path in ("bookstack/app", "laravel/src", "composer/src"):
           sum("private_callers" in r for r in reviews), "with private callers")
 PY
 ```
+
+For the before column, run the same script with
+`--binary /path/to/previous/briarpatch` pointing to a release build of
+`625614a`. The experiment needs Python 3.9 or later and runs outside CI.

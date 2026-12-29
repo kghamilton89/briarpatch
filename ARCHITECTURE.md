@@ -321,6 +321,11 @@ the enclosing method's file, line and column for callers. Source positions
 survive sorting the declarations. Closures inherit the enclosing method.
 A nested class or named function starts a fresh scope.
 
+[Reflection lookups](src/parser/types/reflection.rs) can cross files. Keep
+the inspected class and any literal method name until the type index is
+complete. Apply the hint to a unique class only. A computed name puts its
+private methods in doubt. Metadata inspection alone creates no call edge.
+
 Within each class, follow calls, first-class references and callbacks
 from outside the reviewed methods. Then propagate uncertainty from methods
 with indirect-use hints to any remaining methods they can reach. The

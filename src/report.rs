@@ -121,6 +121,9 @@ impl Report {
                 callables
                     .callback_arguments
                     .extend(sites(&path, &mut file.callbacks));
+                callables
+                    .reflected_methods
+                    .extend(sites(&path, &mut file.reflections));
                 symbols.extend(file.types.drain(..).map(|declaration| Symbol {
                     path: path.clone(),
                     declaration,
