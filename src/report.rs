@@ -1,4 +1,5 @@
 mod baseline;
+mod exceptions;
 
 use crate::{
     engine::{Evidence, Finding, Location},
@@ -33,6 +34,8 @@ pub struct Report {
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     baseline: Option<baseline::Summary>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    exceptions: Vec<exceptions::Review>,
 }
 
 #[derive(Serialize)]
@@ -118,6 +121,7 @@ impl Report {
             findings,
             errors,
             baseline: None,
+            exceptions: Vec::new(),
         }
     }
 
@@ -156,6 +160,9 @@ impl Report {
         )?;
         if let Some(summary) = &self.baseline {
             summary.write(out)?;
+        }
+        for review in &self.exceptions {
+            review.write(out)?;
         }
         if let Format::Text = format {
             writeln!(out, "Violations: {}", self.findings.len())?;
