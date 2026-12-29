@@ -667,6 +667,23 @@ get `autoload_include`. A string matching the function's full name, ignoring ASC
 an optional leading backslash, gives `possible_name`. A resolved reference
 takes precedence over these hints.
 
+If another file includes a candidate's file, the text review shows each
+[matched include](#file-includes) once after the function list. For example,
+insert `require_once __DIR__ . '/helpers.php';` as line 2 of `run.php`.
+
+```text
+helpers.php:4:10: App\spare() — No recognised reference in this scan.
+  Possible file load at run.php:2:1 — require_once helpers.php
+```
+
+Check the loading code for indirect uses before removing a function.
+The include may be conditional or load the file for a different helper.
+As the [BookStack example](../research/file-paths.md#named-functions-in-included-files)
+shows, a match outside Composer startup files leaves the candidate count
+unchanged. The text review skips self-includes. It also omits targets
+containing the Unicode replacement character because two filenames can
+display alike.
+
 Even a self-call counts as a reference. This review does not trace whether
 a named function can run. A public API may have all its callers outside the
 package. Templates, generated names and runtime registration can hide uses.

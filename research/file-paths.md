@@ -197,6 +197,37 @@ among seven called targets and miss three of seven dormant targets. All
 seven pairs kept the same result after the call disappeared. File-level
 references survive inside uncalled functions.
 
+## Named functions in included files
+
+A developer reviewing a function with no recognised caller can still
+learn why its file is loaded. In the [LinkAce snapshot](#laravel-route-groups),
+four namespaced test helpers in [one file](https://github.com/Kovah/LinkAce/blob/387ff507ee7910720fba995caf349f1bfe9d3c3d/tests/Support/DnsInterceptStub.php#L13-L35)
+had no matching calls in the scan. The [command test](https://github.com/Kovah/LinkAce/blob/387ff507ee7910720fba995caf349f1bfe9d3c3d/tests/Commands/CheckLinksCommandTest.php#L128)
+and [controller test](https://github.com/Kovah/LinkAce/blob/387ff507ee7910720fba995caf349f1bfe9d3c3d/tests/Controller/FetchControllerTest.php#L219)
+both require the file. The dependency code is outside this scan. We
+cannot label the four helpers as used or unused from these sites alone.
+
+For a control, use the [BookStack snapshot](#reproduce). Two command
+scripts load [five shared helpers](https://github.com/BookStackApp/BookStack/blob/e3198608d9f6c797ab31fec8b3fa38821ed45f33/dev/licensing/gen-licenses-shared.php).
+The scripts call `findLicenseFile`, `findCopyright`, `warn` and
+`getWarnings`. The shared file passes `obfuscateEmail(...)` as a callback.
+
+Run `briarpatch review` on a temporary copy of the full tree after each
+change below. Make the edits under `dev/licensing/` in order. Never run
+the edited scripts.
+
+| Change | Helpers listed | Possible file loads shown |
+| --- | ---: | ---: |
+| Original sources | 0/5 | 0 |
+| Prefix only the five declarations in `gen-licenses-shared.php` with `probe_`. Leave every reference intact. | 5/5 | 0 |
+| In `gen-js-licenses` and `gen-php-licenses`, change `require "gen-licenses-shared.php"` to `require __DIR__ . "/gen-licenses-shared.php"`. | 5/5 | 2 |
+| Restore the five declaration names. Keep the anchored paths. | 0/5 | 0 |
+
+The original relative paths depend on runtime lookup. Anchoring them
+lets the scanner match both files without hiding any broken references.
+These are controlled naming mistakes. Deleting the renamed declarations
+would leave the calls broken.
+
 ## Decision
 
 Keep automatic and configured measurements separate when testing framework
