@@ -1,0 +1,39 @@
+#!/usr/bin/env php
+<?php
+
+$arch = strtolower(php_uname('m'));
+$target = match ([PHP_OS_FAMILY, $arch]) {
+    ['Linux', 'x86_64'] => 'x86_64-unknown-linux-gnu/briarpatch',
+    ['Darwin', 'arm64'], ['Darwin', 'aarch64'] => 'aarch64-apple-darwin/briarpatch',
+    ['Windows', 'amd64'], ['Windows', 'x86_64'] => 'x86_64-pc-windows-msvc/briarpatch.exe',
+    default => null,
+};
+
+if ($target === null) {
+    fwrite(STDERR, 'Unsupported Briarpatch platform ' . PHP_OS_FAMILY . ' ' . $arch . PHP_EOL);
+    exit(2);
+}
+
+$binary = __DIR__ . '/../platform/' . $target;
+if (!is_file($binary)) {
+    fwrite(STDERR, "Missing Briarpatch binary. Reinstall the package.\n");
+    exit(2);
+}
+if (!is_executable($binary)) {
+    fwrite(STDERR, "Briarpatch cannot run. Install unzip and run composer reinstall briarpatch/briarpatch to restore executable permissions.\n");
+    exit(2);
+}
+if (!function_exists('proc_open')) {
+    fwrite(STDERR, "Briarpatch requires proc_open in PHP CLI.\n");
+    exit(2);
+}
+
+$command = [$binary, ...array_slice($argv, 1)];
+$process = proc_open($command, [STDIN, STDOUT, STDERR], $pipes, null, null, ['bypass_shell' => true]);
+if (!is_resource($process)) {
+    fwrite(STDERR, "Could not start Briarpatch.\n");
+    exit(2);
+}
+
+$status = proc_close($process);
+exit(in_array($status, [0, 1, 2], true) ? $status : 2);

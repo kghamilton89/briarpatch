@@ -27,6 +27,7 @@ gh attestation verify ARCHIVE --repo kghamilton89/briarpatch --signer-workflow k
 | Linux x64 | `x86_64-unknown-linux-gnu.tar.gz` |
 | macOS on Apple silicon | `aarch64-apple-darwin.tar.gz` |
 | Windows x64 | `x86_64-pc-windows-msvc.zip` |
+| [Composer](composer.md) on any of the above | `composer.zip` |
 
 **Stop if verification fails** or no matching record exists. Check your
 tag, commit and filename, then retry with a fresh download. Keep all the

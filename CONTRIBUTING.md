@@ -65,7 +65,8 @@ replace the checksum, so verify the source of the build before running it.
 ## Prepare a release
 
 Run **Release binaries** manually with **draft** off to rehearse. The
-`release-candidate` download contains three archives and `SHA256SUMS`.
+`release-candidate` download contains three native archives, the
+[Composer ZIP](docs/composer.md) and `SHA256SUMS`.
 Unzip it in an empty directory and run `sha256sum -c SHA256SUMS` on Linux
 or `shasum -a 256 -c SHA256SUMS` on macOS. This creates no signatures,
 tags or releases.
@@ -81,7 +82,7 @@ gh workflow run binaries.yml --repo kghamilton89/briarpatch --ref "$TAG" -f draf
 ```
 
 The workflow checks that the tag still points to a commit on `main`,
-signs the three archives and checksum list, then verifies each file before
+signs the four archives and checksum list, then verifies each file before
 creating a draft. It marks versions with a prerelease suffix as prereleases.
 Review the draft assets against the exact tagged commit using the
 [verification guide](docs/verify.md). Confirm the tag still matches, edit
