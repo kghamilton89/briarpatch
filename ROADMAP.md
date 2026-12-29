@@ -22,8 +22,10 @@ The [project review](docs/symbols.md#named-function-review) also checks
 named functions across files. [File includes](docs/symbols.md#file-includes)
 now trace possible paths from Composer startup files to indirectly loaded
 helpers. [Class references](docs/symbols.md#class-references) link named
-uses to candidate files. Next, identify application entry points and trace
-which files they can reach before reporting potentially unused files.
+uses to candidate files. [File reachability](docs/symbols.md#file-reachability)
+now traces possible paths from web and command entry points and Composer
+startup files. Next, measure missed paths and false positives against
+labelled files before adding any unused-file recommendations.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

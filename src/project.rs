@@ -3,6 +3,8 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
+const COMMAND_HEADER_BYTES: usize = 256;
+
 pub struct Entry {
     pub path: PathBuf,
     pub outcome: Outcome,
@@ -87,7 +89,9 @@ pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
 fn read_command(parser: &mut Parser, path: &Path) -> std::io::Result<Option<Outcome>> {
     let mut file = fs::File::open(path)?;
     let mut bytes = Vec::new();
-    file.by_ref().take(256).read_to_end(&mut bytes)?;
+    file.by_ref()
+        .take(COMMAND_HEADER_BYTES as u64)
+        .read_to_end(&mut bytes)?;
     if !php_header(&bytes) {
         return Ok(None);
     }
@@ -145,7 +149,11 @@ fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
 
 fn parse_source(parser: &mut Parser, source: &str) -> Outcome {
     match parser.parse(source) {
-        Ok(file) => Outcome::Parsed(Box::new(file)),
+        Ok(mut file) => {
+            file.php_command = source.starts_with("#!")
+                && php_header(&source.as_bytes()[..source.len().min(COMMAND_HEADER_BYTES)]);
+            Outcome::Parsed(Box::new(file))
+        }
         Err(error) => Outcome::Diagnostic(error),
     }
 }

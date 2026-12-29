@@ -427,6 +427,20 @@ scan cannot establish that order or inspect generated replacements. Apply
 exclusions only to classmap candidates. A file excluded from a classmap
 can still run through an explicit include, even if it declares no types.
 
+### File reachability
+
+[Trace dependencies](src/symbols/files.rs) after resolving names against
+the complete scan. Start a breadth-first search with all recognised entry
+points in path order. Visit outgoing references in a fixed order and keep
+one predecessor and source location per reached file. This gives a shortest
+explanation even through cycles without storing every path. Withhold the
+trace when lossy path conversion could merge two parsed files.
+
+The trace deliberately combines production and development evidence.
+Keep the named-function review's narrower include walk separate. A type
+hint or a possible web entry point cannot establish that Composer loads a
+helper at startup. Missing paths do not change review or enforcement.
+
 ## Performance targets
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files

@@ -17,6 +17,8 @@ pub struct Evidence {
     psr4: Option<Lookups>,
     #[serde(skip_serializing_if = "Option::is_none")]
     autoload: Option<autoload::Report>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    composer_bin: Vec<autoload::Source>,
 }
 
 type Lookups = BTreeMap<String, Lookup>;
@@ -180,7 +182,8 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     let rules = autoload::Rules::parse(&manifest, "autoload")?;
     let dev_rules = autoload::Rules::parse(&manifest, "autoload-dev")?;
     let has_psr4 = !production.is_empty() || !dev.is_empty();
-    if !has_psr4 && rules.is_empty() && dev_rules.is_empty() {
+    let bins = binaries(&manifest)?;
+    if !has_psr4 && rules.is_empty() && dev_rules.is_empty() && bins.is_empty() {
         return Ok(Evidence::default());
     }
     let mut files = Files::default();
@@ -212,7 +215,28 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     Ok(Evidence {
         psr4: has_psr4.then(|| lookups(&files, names, production, dev)),
         autoload: rules.report(dev_rules, &files, entries),
+        composer_bin: bins
+            .into_iter()
+            .map(|path| autoload::include(path, &files))
+            .collect(),
     })
+}
+
+fn binaries(manifest: &Value) -> Result<Vec<&str>, String> {
+    let paths = match manifest.get("bin") {
+        None => return Ok(Vec::new()),
+        Some(Value::Array(paths)) => paths.as_slice(),
+        Some(path) => std::slice::from_ref(path),
+    };
+    paths
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|s| !s.contains('\0'))
+                .ok_or_else(|| "expected a path or array of paths for bin".into())
+        })
+        .collect()
 }
 
 fn lookups(files: &Files, names: BTreeSet<&str>, production: Mappings, dev: Mappings) -> Lookups {
