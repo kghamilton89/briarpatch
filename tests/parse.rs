@@ -5,10 +5,14 @@ use std::{
 };
 
 fn parse(root: &Path) -> Output {
+    parse_with(root, "--list")
+}
+
+fn parse_with(root: &Path, flag: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_briarpatch"))
         .arg("parse")
         .arg(root)
-        .arg("--list")
+        .arg(flag)
         .output()
         .unwrap()
 }
@@ -75,12 +79,7 @@ fn missing_and_empty_projects_cannot_pass() {
 }
 
 fn symbols(root: &Path, code: i32) -> serde_json::Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
-        .arg("parse")
-        .arg(root)
-        .arg("--symbols")
-        .output()
-        .unwrap();
+    let output = parse_with(root, "--symbols");
     assert_eq!(output.status.code(), Some(code), "{output:?}");
     assert!(output.stderr.is_empty());
     serde_json::from_slice(&output.stdout).unwrap()
@@ -1178,6 +1177,57 @@ class Example {
         assert_eq!(linked[i]["private_review"]["reachability"], "entry_path");
     }
     assert_eq!(isolated["findings"], serde_json::json!([]));
+}
+
+#[test]
+fn private_method_report_lists_only_candidates_from_complete_scans() {
+    let root = std::env::temp_dir().join(format!("briarpatch-review-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("Invoice.php"),
+        r"<?php
+namespace App;
+class Invoice {
+    private function prepare() { $this->format(); $this->format(); }
+    private function format() {}
+    private function retry() { $this->retry(); }
+    public function send() { $this->deliver(); }
+    private function deliver() {}
+    #[Listener] private function event() { $this->notify(); }
+    private function notify() {}
+    private function hook() {}
+    public function bind() { return 'hook'; }
+}",
+    )
+    .unwrap();
+    let complete = parse_with(&root, "--private-methods");
+    fs::write(root.join("Broken.php"), "<?php function (").unwrap();
+    let partial = parse_with(&root, "--private-methods");
+    fs::remove_dir_all(&root).unwrap();
+
+    assert!(complete.status.success());
+    let text = String::from_utf8(complete.stdout).unwrap();
+    assert!(text.contains(r"Invoice.php:4:22: App\Invoice::prepare — No recognised reference."));
+    assert!(text.contains(r"Invoice.php:5:22: App\Invoice::format — No entry path"));
+    assert_eq!(
+        text.matches("Referenced by prepare (declared at 4:22)")
+            .count(),
+        1
+    );
+    assert!(text.contains(r"App\Invoice::retry — Only referenced by itself."));
+    assert!(text.contains("(advisory): 3, uncertain: 3"));
+    assert_eq!(text.matches(r"App\Invoice::").count(), 3);
+
+    assert_eq!(partial.status.code(), Some(2));
+    assert!(
+        String::from_utf8(partial.stderr)
+            .unwrap()
+            .contains("Broken.php")
+    );
+    let text = String::from_utf8(partial.stdout).unwrap();
+    assert!(text.contains("review withheld"));
+    assert!(!text.contains("Invoice"));
+    assert!(!text.contains("advisory"));
 }
 
 #[test]

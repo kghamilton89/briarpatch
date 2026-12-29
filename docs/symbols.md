@@ -326,6 +326,43 @@ variable assignments. A lookup can still go undetected.
 
 ## Private method review
 
+Run `briarpatch parse <directory> --private-methods` for a short text
+report. Try this as `Invoice.php` in an otherwise empty directory.
+
+```php
+<?php
+namespace App;
+class Invoice {
+    private function prepare() { $this->format(); }
+    private function format() {}
+    private function retry($n) { if ($n > 0) $this->retry($n - 1); }
+}
+```
+
+```text
+Invoice.php:4:22: App\Invoice::prepare — No recognised reference.
+Invoice.php:5:22: App\Invoice::format — No entry path from outside this private chain or cycle.
+  Referenced by prepare (declared at 4:22)
+Invoice.php:6:22: App\Invoice::retry — Only referenced by itself.
+Private methods for review (advisory): 3, uncertain: 0
+Check for naming mistakes, indirect calls and framework hooks before removing code.
+PHP files parsed: 1, ignored entries: 0, errors: 0
+```
+
+Start with `prepare`. Adding a public method that calls it would give both
+`prepare` and `format` an entry path. The recursive reference to `retry`
+alone cannot start a call. Each direct private caller appears once per
+candidate, with its declaration line and byte column in the same file.
+References include callbacks and first-class callable creation.
+
+The text report omits methods with entry paths and counts uncertain methods
+separately. Use `--symbols` instead to see the evidence for those decisions.
+Both options use the same scan, including [Composer metadata](#composer-psr-4-lookups).
+If the scan is incomplete, the text report withholds all candidates, sends
+diagnostics to standard error and exits `2`.
+
+### JSON evidence
+
 On a complete scan, `parse --symbols` adds `private_review` to private methods
 with bodies in named classes. It skips names beginning with `__`. In the
 [instance example](#instance-calls), `Invoice::prepare` has status

@@ -13,10 +13,10 @@ All 15,723 connected controls stayed off the review list.
 An [independent review](research/private-history.md) surfaced three of four
 historical removals in complete trees and flagged none of the 16 labelled
 methods with callers. Three other candidates needed a naming fix.
-Next, make private method candidates easier to review with locations,
-reasons and caller context. Preserve the distinction between an isolated
-cycle and a method with no recognised references.
-Keep the review advisory. A missing reference alone cannot prove a declaration is unused.
+The [advisory report](docs/symbols.md#private-method-review) now shows
+locations, reasons and immediate private callers. It distinguishes missing
+references from isolated chains, cycles and self-references. A missing
+reference alone cannot prove a declaration is unused.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
