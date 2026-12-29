@@ -292,6 +292,17 @@ indexing all files. Skip the builtin interpretation on a match, even for
 a conditional declaration. Otherwise preserve the namespace candidate so
 consumers can see the assumption about PHP's global fallback.
 
+Apply uncertainty from callback arguments after checking for local functions
+that shadow builtins. Keep the enclosing type's source position so a dynamic
+callback only affects its own class. A stored pair with a local receiver
+and computed method name warrants caution independently of its consumer.
+
+Follow literal array indices 0 and 1 even when written in reverse order.
+An unpack can fill the callback slot, so keep its location and withhold a
+target unless an explicit named callback supplies the value. Treat a literal
+method name in braces as a single reference. Counting it again as an
+unrelated string would hide isolated recursive calls.
+
 Keep the callback site even when the argument is computed. A method
 array can provide a receiver while leaving the method name unknown.
 Record both facts. A bare variable supplies only a location and the
