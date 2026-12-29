@@ -159,6 +159,7 @@ impl Collector<'_> {
             hints: Hints::for_type(kind),
             config_path: Default::default(),
             is_abstract: false,
+            has_policy_attribute: false,
             command_load: None,
             name: id
                 .and_then(|id| id.as_str())
@@ -419,9 +420,13 @@ impl Collector<'_> {
 
     fn class(&mut self, class: &ClassDecl<'_, '_>, span: Span) {
         self.declare(Kind::Class, class.name, span);
+        if let Some(parent) = &class.extends {
+            self.link(Link::Extends, parent);
+        }
         // Calls and callback strings can precede their declarations.
         if let Some(owner) = self.scope.owner {
             self.parsed.types[owner].is_abstract = class.modifiers.is_abstract;
+            self.laravel_policy_class(owner, class);
             let hints = &mut self.parsed.types[owner].hints;
             for member in class.body.members.iter() {
                 if let ClassMemberKind::Method(method) = &member.kind
@@ -434,9 +439,6 @@ impl Collector<'_> {
                     hints.declare(name, !method.attributes.is_empty());
                 }
             }
-        }
-        if let Some(parent) = &class.extends {
-            self.link(Link::Extends, parent);
         }
         for interface in class.implements.iter() {
             self.link(Link::Implements, interface);
@@ -553,6 +555,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::StaticMethodCall(call) => {
                 self.laravel_static_group(call);
+                self.laravel_gate(call);
                 self.scoped_call(call.class, call.method, Operator::Scoped, &call.args)
             }
             ExprKind::StaticMethodCallDynamic(call) => {

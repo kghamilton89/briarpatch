@@ -203,6 +203,7 @@ pub fn trace(
         }
     }
     graph.callables(symbols, evidence);
+    graph.add_policies(&roots, laravel, symbols);
     graph.trace(roots)
 }
 
@@ -226,6 +227,62 @@ impl<'a> Graph<'a> {
                 column,
             });
         }
+    }
+
+    fn add_policies(&mut self, roots: &Roots, laravel: &laravel::Evidence, symbols: &'a [Symbol]) {
+        if laravel.policies.is_empty() {
+            return;
+        }
+        let mut excluded = HashSet::new();
+        if !laravel.policy_overrides.is_empty() {
+            // Only explicit choices reachable before guessing count. In
+            // particular, ignore disconnected test providers.
+            let known = self.reachable(roots);
+            for site in &laravel.policy_overrides {
+                if !known.contains(site.path.as_str()) {
+                    continue;
+                }
+                let laravel::PolicyOverride::Model(name) = &site.item else {
+                    return;
+                };
+                excluded.insert(name.as_str());
+            }
+        }
+        for pair in &laravel.policies {
+            let model = &symbols[pair.model];
+            let class = &model.declaration;
+            if class
+                .name
+                .as_deref()
+                .is_some_and(|name| excluded.contains(name))
+            {
+                continue;
+            }
+            self.add(
+                &model.path,
+                &symbols[pair.policy].path,
+                "laravel_policy",
+                class.line,
+                class.column,
+            );
+        }
+    }
+
+    // No path copies or predecessor records for the optional prepass.
+    fn reachable<'b>(&'b self, roots: &'b Roots) -> HashSet<&'b str> {
+        let mut pending: Vec<_> = roots.keys().map(String::as_str).collect();
+        let mut seen: HashSet<_> = pending.iter().copied().collect();
+        while let Some(path) = pending.pop() {
+            let Some(edges) = self.0.get(path) else {
+                continue;
+            };
+            for edge in edges {
+                if seen.insert(edge.to) {
+                    pending.push(edge.to);
+                }
+            }
+        }
+        seen
     }
 
     fn trace(mut self, roots: Roots) -> Trace {

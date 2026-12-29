@@ -1,5 +1,6 @@
 //! Collect syntax only. Project metadata and competing helper declarations
 //! are available once all files have been scanned.
+mod policies;
 use super::{
     Collector, Expr, ExprKind, NameContext, NameResolver, Operand, Receiver, Reference,
     ResolvedName, include_operand, unwrapped,

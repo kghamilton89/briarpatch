@@ -191,6 +191,7 @@ impl Report {
             );
             if inspect_laravel {
                 laravel.collect_commands(&composer, &symbols, &types, &calls);
+                laravel.collect_policies(&composer, &symbols, &types);
             }
             drop(types);
             report.file_reachability = roots.map(|roots| {

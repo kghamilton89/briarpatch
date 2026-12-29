@@ -144,6 +144,37 @@ production PSR-4 mapping to `app/`. All 61 command paths disappear again.
 These checks establish possible file paths. They cannot establish that
 a command ran or was scheduled.
 
+## Laravel authorization policies
+
+The pinned applications use two different ways to select a policy.
+We checked the lookup order in the framework revisions locked by
+[Koel](https://github.com/laravel/framework/blob/1449bf241017087fbd38c118ecaabef3f6797fdc/src/Illuminate/Auth/Access/Gate.php#L653-L744)
+and [LinkAce](https://github.com/laravel/framework/blob/c784622ee7ca60c909fe97bd02acbd26bc1df6ac/src/Illuminate/Auth/Access/Gate.php#L645-L735).
+
+| Sample | Registration | Before | With discovery |
+| --- | --- | ---: | ---: |
+| Koel v10.0.0 | Matching model and policy classes | 0/13 | 13/13 |
+| LinkAce v2.7.0 | Explicit provider mappings | 9/9 | 9/9 |
+
+Use the [snapshots below](#reproduce) without configured entry points
+and compare `parse --symbols` with the [previous build](https://github.com/kghamilton89/briarpatch/commit/29c6d6c9e6138daaddf2a4d2848d000bf0ac598f).
+
+- In Koel, list the 13 classes in `app/Policies/*Policy.php`. Remove the
+  `Policy` suffix and check each corresponding class in `app/Models/`.
+  All 13 model files already had paths. Each new `laravel_policy` step
+  points to the matching model declaration. The only other new path
+  reaches `app/Enums/Acl/Permission.php` through `UserPolicy`.
+- In a temporary Koel copy, register a different policy for `Album` with
+  `Gate::policy` in the reachable auth provider. Only the other 12
+  conventional paths remain. Replace that registration with
+  `Gate::guessPolicyNamesUsing` and all 13 guesses disappear.
+- Check LinkAce's [nine mappings](https://github.com/Kovah/LinkAce/blob/387ff507ee7910720fba995caf349f1bfe9d3c3d/app/Providers/AuthServiceProvider.php#L32-L42)
+  separately. Each policy keeps its original `class_reference` path
+  from the provider. The full symbol report is unchanged.
+
+These counts describe possible class lookups. We did not run either
+application or infer which permissions users receive.
+
 ## Called and dormant helpers
 
 Each two-file example has one entry point and one helper containing a
