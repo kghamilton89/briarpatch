@@ -1,8 +1,9 @@
 # Roadmap
 
-**M0 through [M6](docs/ci.md) are complete.** M7 is next. Run the checks
-without blocking merges, review findings on real PHP projects and measure
-runtime and memory before recommending limits.
+**M0 through [M7](research/calibration/README.md) are complete.** The working
+alpha builds from source. M8 is next. Track existing findings so a team
+can block regressions while it tackles the backlog. Keep narrow exceptions
+reviewable and flag stale or ambiguous matches.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
