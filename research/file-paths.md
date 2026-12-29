@@ -240,3 +240,25 @@ curl -fsSL "https://codeload.github.com/koel/koel/tar.gz/1cd9caa89911ddf6d781d5b
 tar -xzf "$corpus/koel.tar.gz" -C "$corpus/koel" --strip-components=1 --exclude='*/CLAUDE.md'
 python3 research/calibration/file_paths.py "$corpus" --route-groups
 ```
+
+### Laravel support matrix
+
+After both studies above, fetch the three earlier releases in the same
+shell. Use the same release binary for all six scans.
+
+```sh
+fetch linkace10 Kovah/LinkAce 38261c185dfc10096886de9630e15d2ab5495f05
+fetch linkace11 Kovah/LinkAce 4c83ef03cc8d4bdf52eba010765cfdaeb2f461a3
+fetch bookstack12 BookStackApp/BookStack cfeb035548fb944d68902d10fb7038ca744fcdcc
+python3 research/calibration/file_paths.py "$corpus" --laravel-matrix
+```
+
+The [matrix](../docs/laravel.md#verified-applications) uses each lockfile
+only to identify the framework version recorded by the project.
+The scorer checks the same source digests and complete scan counts as the
+other studies. It verifies the provider and route files, reads local
+controller registrations and compares concrete command and policy paths
+with the application source. The controller check records one missing
+method declaration in BookStack 26.03.5 and rejects any change to that
+observation. The original studies still require every named action to
+appear in its controller.

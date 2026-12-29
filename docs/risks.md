@@ -24,7 +24,7 @@ evidence from each milestone.
 | Local results diverge from CI | M3–M7, M13 | Paths, ordering, parallelism or stale caches change results. | Compare normalised reports and exit status on identical inputs across runners, including a clean run. |
 | A dependency or release is unsafe to distribute | M1, M14–M15 | Unclear licence terms, unresolved advisories or unverifiable binaries. | Record dependency provenance, review updates, verify checksums and release provenance, and hold affected releases. |
 | Private project data becomes public | M1, M7, M15 | A report or reproducer includes customer code, credentials or identifying paths. | Use synthetic fixtures or redistributable public examples. Keep private measurements local and publish only approved aggregates. |
-| Integration maintenance grows unchecked | M12–M15 | Framework updates invalidate findings or a release depends on one maintainer's machine. | Maintain a versioned support matrix, reproducible release instructions and documented limitations. |
+| Integration maintenance grows unchecked | M12–M15 | Framework updates invalidate findings or a release depends on one maintainer's machine. | Maintain a [versioned support matrix](laravel.md), reproducible release instructions and documented limitations. |
 
 ## Adoption risks
 

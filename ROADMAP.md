@@ -27,22 +27,15 @@ now traces possible paths from web and command entry points and Composer
 startup files. A [registration study](research/file-paths.md) found
 missing paths to 164 registered controllers. [Configuring three route
 files](docs/symbols.md#configured-entry-points) recovered all 164 paths
-without changing Composer manifests. The first M12 [Laravel route
-patterns](docs/symbols.md#laravel-route-discovery) now recover all 75
-BookStack controller paths automatically. The 89 phpMyAdmin controllers
-still need a configured route file. [Provider discovery](docs/symbols.md#laravel-provider-files)
-keeps the BookStack paths intact after removing an incidental middleware
-reference. The [independent route group study](research/file-paths.md#laravel-route-groups)
-now traces 47 LinkAce controllers and 51 Koel Subsonic controllers through
-three literal route files. [Koel's custom routing callback](research/file-paths.md#custom-routing-in-koel)
-also preserves the separate command and broadcast channel registrations.
-[Console command discovery](research/file-paths.md#laravel-console-commands)
-traces 61 concrete commands across BookStack, LinkAce and Koel.
-[Policy discovery](research/file-paths.md#laravel-authorization-policies)
-connects 13 Koel models to their policies and preserves LinkAce's nine
-explicit mappings. Next, consolidate the tested Laravel conventions and
-remaining gaps in a versioned support matrix. Keep untraced files off the
-review list.
+without changing Composer manifests. The 89 phpMyAdmin controllers
+still need a configured route file. Next, review the evidence for M11
+against labelled examples. Keep untraced files off the review list.
+
+**M12 is complete for the initial Laravel scope.** The
+[Laravel support matrix](docs/laravel.md) covers six snapshots of three
+applications on Laravel 10 through 13. The [offline study](research/file-paths.md#laravel-support-matrix)
+checks provider files, route registrations, console commands and policies.
+Computed route paths still need explicit entry points.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

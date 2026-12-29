@@ -51,7 +51,7 @@ def copy_inputs(source, root, expected):
         raise ValueError(f"Source mismatch in {source}")
 
 
-def registrations(sample, root, manifest):
+def registrations(sample, root, manifest, *, missing_methods=None):
     """Read the fixed registration forms directly, independently of symbol resolution."""
     mapping = manifest["autoload"]["psr-4"]
     for registry in REGISTRIES[sample]:
@@ -84,7 +84,9 @@ def registrations(sample, root, manifest):
             if f"namespace {namespace};" not in declared or not re.search(rf"\bclass {short}\b", declared):
                 raise ValueError(f"Expected {qualified} in {relative}")
             if method and not re.search(rf"\bfunction\s+{method}\s*\(", declared):
-                raise ValueError(f"Expected {method} in {relative}")
+                if missing_methods is None:
+                    raise ValueError(f"Expected {method} in {relative}")
+                missing_methods.append((relative.as_posix(), method))
             yield relative.as_posix()
 
 
@@ -192,13 +194,103 @@ def paired_controls(binary):
                       "traced" if "target.php" in paths else "missing")
 
 
+# Reuse the pinned Laravel 13 inputs and registry readers from the earlier studies.
+# Application, snapshot, locked framework version, concrete commands, policies.
+LARAVEL = {
+    "linkace10": ("linkace",
+        ("1eaff1f8baf70486c5a26a2a4ecfa3cbfe9243c8dcc06be78f612514d8facd11", 709, 105, 46),
+        "v10.50.0", 9, 9),
+    "linkace11": ("linkace",
+        ("5b9365e67fad4f9f5c104238113e04c75ce6e7e07ec3cbe2e5ee920cc8db322c", 799, 107, 47),
+        "v11.57.1", 12, 9),
+    "bookstack12": ("bookstack",
+        ("9f6f7f85d3c4c9da530f808eed6983f57bd29aecbfed711e52df529b6e8abdce", 1438, 330, 70),
+        "v12.60.2", 16, 0),
+    "bookstack": ("bookstack", SAMPLES["bookstack"], "v13.47.0", 17, 0),
+    "linkace": ("linkace", GROUP_SAMPLES["linkace"], "v13.49.0", 12, 9),
+    "koel": ("koel", GROUP_SAMPLES["koel"], "v13.40.0", 32, 13),
+}
+
+
+def laravel_matrix(binary, corpus):
+    for name, (app, snapshot, version, commands, policies) in LARAVEL.items():
+        digest, parsed, sites, count = snapshot
+        lock = json.loads((corpus / name / "composer.lock").read_bytes())
+        if [p["version"] for p in lock["packages"] if p["name"] == "laravel/framework"] != [version]:
+            raise ValueError(f"Unexpected framework version in {name}")
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            copy_inputs(corpus / name, root, digest)
+            manifest = json.loads((root / "composer.json").read_bytes())
+            missing = []
+            labels = list(registrations(app, root, manifest, missing_methods=missing))
+            # The older PageController is still a file reference. Keep the mismatch visible.
+            expected = []
+            if name == "bookstack12":
+                expected.append(("app/Entities/Controllers/PageController.php", "ajaxDestroy"))
+            if missing != expected or (len(labels), len(set(labels))) != (sites, count):
+                raise ValueError(f"Unexpected controller registrations in {name}: {missing}")
+            paths = trace(binary, root, parsed)
+            untraced = set(labels) - paths.keys()
+            if untraced:
+                raise ValueError(f"Untraced controllers in {name}: {sorted(untraced)}")
+            check_laravel_paths(app, root, paths, commands, policies)
+            print(f"{name} {version}: {parsed} PHP files, {count} controllers, "
+                  f"{commands} commands, {policies} policies, undeclared actions {missing}")
+
+
+def check_laravel_paths(app, root, paths, commands, policies):
+    def traced(via):
+        return {file for file, step in paths.items() if step.get("via") == via}
+
+    config = {"linkace": "config/app.php", "bookstack": "app/Config/app.php", "koel": "bootstrap/providers.php"}
+    via = "laravel_providers" if app == "koel" else "laravel_config"
+    routes = set(REGISTRIES[app])
+    if app == "koel":
+        routes.update(["routes/console.php", "routes/channels.php"])
+    if traced(via) != {config[app]} or traced("laravel_route") != routes:
+        raise ValueError(f"Unexpected provider or route paths for {app}")
+
+    # The pinned trees use these two base classes. Exclude abstract bases and traits.
+    concrete = {
+        file.relative_to(root).as_posix()
+        for file in (root / "app/Console/Commands").rglob("*.php")
+        if re.search(r"^class \w+ extends (?:SetupStorage)?Command\b", file.read_text(encoding="utf-8"), re.M)
+    }
+    if len(concrete) != commands or traced("laravel_command") != concrete:
+        raise ValueError(f"Unexpected command paths for {app}")
+
+    files = {f.relative_to(root).as_posix() for f in (root / "app/Policies").rglob("*Policy.php")}
+    inferred = files
+    if app == "linkace":
+        source = "app/Providers/AuthServiceProvider.php"
+        provider = (root / source).read_text(encoding="utf-8")
+        names = re.findall(r"=> (\w+Policy)::class", provider)
+        if {Path(f).stem for f in files} != set(names) or not files <= traced("class_reference"):
+            raise ValueError("Missing explicit LinkAce policy mapping")
+        if any(paths[file]["from"] != source for file in files):
+            raise ValueError("Unexpected LinkAce policy source")
+        inferred = set()
+    if len(files) != policies or traced("laravel_policy") != inferred:
+        raise ValueError(f"Unexpected policy paths for {app}")
+    for file in inferred:
+        model = Path(file).stem.removesuffix("Policy")
+        if paths[file]["from"] != f"app/Models/{model}.php":
+            raise ValueError(f"Unexpected model for {file}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
     parser.add_argument("--binary", type=Path, default=Path("target/release/briarpatch"))
-    parser.add_argument("--route-groups", action="store_true", help="Run the independent Laravel group study")
+    studies = parser.add_mutually_exclusive_group()
+    studies.add_argument("--laravel-matrix", action="store_true", help="Verify the Laravel support matrix")
+    studies.add_argument("--route-groups", action="store_true", help="Run the independent Laravel group study")
     args = parser.parse_args()
     binary = args.binary.resolve()
+    if args.laravel_matrix:
+        laravel_matrix(binary, args.corpus)
+        raise SystemExit(0)
     samples = GROUP_SAMPLES if args.route_groups else SAMPLES
     for project, expected in samples.items():
         measure(binary, args.corpus, project, expected)
