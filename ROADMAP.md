@@ -36,8 +36,10 @@ reference. The [independent route group study](research/file-paths.md#laravel-ro
 now traces 47 LinkAce controllers and 51 Koel Subsonic controllers through
 three literal route files. [Koel's custom routing callback](research/file-paths.md#custom-routing-in-koel)
 also preserves the separate command and broadcast channel registrations.
-Next, check which Laravel conventions still leave registered files
-untraced across the sample applications. Keep those files off the review list.
+[Console command discovery](research/file-paths.md#laravel-console-commands)
+traces 61 concrete commands across BookStack, LinkAce and Koel. Next,
+check Laravel policy discovery against model and policy pairs. Keep
+untraced files off the review list.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

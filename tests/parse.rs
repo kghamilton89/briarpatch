@@ -2545,3 +2545,96 @@ R::middleware('api')->group(base_path(sprintf('routes/%s.php', $type)));
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0]["target"], "routes/api.php");
 }
+
+#[test]
+fn laravel_console_discovery_requires_a_loader_and_a_concrete_command() {
+    let root = std::env::temp_dir().join(format!("briarpatch-commands-{}", process::id()));
+    let dir = root.join("app/Console/Commands");
+    fs::create_dir_all(dir.join("Admin")).unwrap();
+    fs::create_dir(root.join("bootstrap")).unwrap();
+    fs::write(
+        root.join("index.php"),
+        "<?php require __DIR__.'/bootstrap/app.php';",
+    )
+    .unwrap();
+    let manifest =
+        r#"{"require":{"laravel/framework":"^13.0"},"autoload":{"psr-4":{"Site\\":"app/"}}}"#;
+    fs::write(root.join("composer.json"), manifest).unwrap();
+    let bootstrap = root.join("bootstrap/app.php");
+    fs::write(
+        &bootstrap,
+        r"<?php \Illuminate\Foundation\Application::configure();",
+    )
+    .unwrap();
+    let base = r"<?php namespace Site\Console\Commands; use Illuminate\Console\Command as Task; ";
+    for (name, body) in [
+        ("Sync", "class Sync extends Task {}"),
+        ("Support", "abstract class Support extends Task {}"),
+        ("Unused", "abstract class Unused extends Task {}"),
+        ("Wrong", "class Other extends Task {}"),
+        ("Helper", "class Helper extends Command {}"),
+        (
+            "Copies",
+            "class Copies extends Task {} class COPIES extends Task {}",
+        ),
+        ("Loop", "class Loop extends Loop {}"),
+        ("Broken", "class Broken extends Misplaced {}"),
+    ] {
+        fs::write(dir.join(format!("{name}.php")), format!("{base}{body}")).unwrap();
+    }
+    fs::write(
+        dir.join("Admin/Clear.php"),
+        r"<?php namespace Site\Console\Commands\Admin;
+class Clear extends \Site\Console\Commands\Support {}",
+    )
+    .unwrap();
+
+    let paths = || symbols(&root, 0)["file_reachability"].take();
+    fs::write(
+        root.join("elsewhere.php"),
+        format!("{base}abstract class Misplaced extends Task {{}}"),
+    )
+    .unwrap();
+    let modern = paths();
+    fs::write(root.join("composer.json"), manifest.replace("app/", "src/")).unwrap();
+    let unmapped = paths();
+    fs::write(root.join("composer.json"), manifest).unwrap();
+    fs::write(&bootstrap, r"<?php Site\Console\Kernel::class;").unwrap();
+    let kernel = root.join("app/Console/Kernel.php");
+    let source = r"<?php namespace Site\Console;
+class Kernel extends \Illuminate\Foundation\Console\Kernel {
+    protected function commands() { $this->load(__DIR__.'/Commands'); }
+}";
+    fs::write(&kernel, source).unwrap();
+    let legacy = paths();
+    fs::write(&kernel, source.replace("'/Commands'", "$folder")).unwrap();
+    let dynamic = paths();
+    fs::write(&kernel, source.replace("Foundation", "Other")).unwrap();
+    let unrelated = paths();
+    fs::write(&kernel, source).unwrap();
+    fs::write(&bootstrap, "<?php").unwrap();
+    let detached = paths();
+    fs::remove_dir_all(&root).unwrap();
+
+    for (trace, from) in [
+        (&modern, "bootstrap/app.php"),
+        (&legacy, "app/Console/Kernel.php"),
+    ] {
+        for name in ["Sync", "Admin/Clear"] {
+            let step = &trace[format!("app/Console/Commands/{name}.php")];
+            assert_eq!(step["via"], "laravel_command");
+            assert_eq!(step["from"], from);
+        }
+        assert_eq!(trace["app/Console/Commands/Support.php"]["via"], "relation");
+        for name in ["Unused", "Wrong", "Helper", "Copies", "Loop", "Broken"] {
+            assert!(
+                trace
+                    .get(format!("app/Console/Commands/{name}.php"))
+                    .is_none()
+            );
+        }
+    }
+    for trace in [unmapped, dynamic, unrelated, detached] {
+        assert!(trace.get("app/Console/Commands/Sync.php").is_none());
+    }
+}

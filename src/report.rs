@@ -133,7 +133,8 @@ impl Report {
                 }
             }
         });
-        let laravel = if composer.requires_laravel && roots.is_some() {
+        let inspect_laravel = composer.requires_laravel && roots.is_some();
+        let mut laravel = if inspect_laravel {
             laravel::collect(&entries)
         } else {
             laravel::Evidence::default()
@@ -182,12 +183,16 @@ impl Report {
         }
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
-            symbols::resolve(
+            let types = symbols::resolve(
                 &mut symbols,
                 &mut class_references,
                 &mut calls,
                 &mut callables,
             );
+            if inspect_laravel {
+                laravel.collect_commands(&composer, &symbols, &types, &calls);
+            }
+            drop(types);
             report.file_reachability = roots.map(|roots| {
                 files::trace(
                     roots,

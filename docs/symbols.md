@@ -463,6 +463,32 @@ or a parsed path that cannot be represented in UTF-8 omits the object.
 External callers, framework registration, custom entry points and dynamic
 names can all hide uses. **A missing path is no reason to delete a file.**
 
+### Laravel console commands
+
+A command can run through Artisan even when the application never calls
+it by name. In a complete `parse --symbols` scan, look for a
+`laravel_command` step in `file_reachability`. Its location points to the
+call that enables discovery.
+
+| Source | Registration |
+| --- | --- |
+| `bootstrap/app.php` | `Illuminate\Foundation\Application::configure(...)` enables the default command directory. |
+| `app/Console/Kernel.php` | A direct subclass of `Illuminate\Foundation\Console\Kernel` calls `$this->load(__DIR__.'/Commands')` directly in its `commands()` method. |
+
+The source must itself be reachable. The root manifest must require
+`laravel/framework` and map a single nonempty production PSR-4 namespace
+to `app/`. For example, with `Site\` mapped to `app/`, the file
+`app/Console/Commands/Admin/Sync.php` must declare
+`Site\Console\Commands\Admin\Sync`. The class must be concrete, unambiguous
+and extend `Illuminate\Console\Command` directly or through uniquely resolved
+local classes that match their production mappings.
+
+Traits and abstract bases can appear through ordinary class relationships.
+The [command study](../research/file-paths.md#laravel-console-commands)
+shows both cases. This convention assumes the standard application path
+and command loader. Briarpatch does not evaluate custom container bindings,
+computed directories or runtime changes to command discovery.
+
 ### Laravel provider files
 
 In a complete `parse --symbols` scan with `laravel/framework` in the root
