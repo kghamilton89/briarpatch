@@ -1486,3 +1486,57 @@ fn private_review_withholds_all_names_when_trait_evidence_is_incomplete() {
         assert_eq!(review["reason"], "trait_use", "{}", ty["name"]);
     }
 }
+
+#[test]
+fn private_review_distinguishes_direct_closure_calls_from_rebindable_callbacks() {
+    let root = std::env::temp_dir().join(format!("briarpatch-closure-calls-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut source = String::from(
+        r"<?php namespace App; use Closure as Handler; use function extract as unpackLocals;",
+    );
+    let cases = [
+        ("Handler $next", "$next(1); return $next(2);", true),
+        (r"\Closure $next", "return $next();", true),
+        ("Closure $next", "return $next();", false), // App\Closure
+        ("callable $next", "return $next();", false),
+        ("Handler &$next", "return $next();", false),
+        ("Handler $next", "$next = replacement(); $next();", false),
+        (
+            "Handler $next",
+            "do { $next(); $next = replacement(); } while ($again);",
+            false,
+        ),
+        ("Handler $next", "change($next); $next();", false),
+        ("Handler $next", "unpackLocals($data); $next();", false),
+        ("Handler $next", "$$key = replacement(); $next();", false),
+        ("Handler $next", "include 'local.php'; $next();", false),
+        (
+            "Handler $next",
+            "return function ($next) { $next(); };",
+            false,
+        ),
+        ("Handler $next", "$next(); $other();", false),
+        ("Handler $next", "$next(); $this->$name();", false),
+    ];
+    for (i, (param, body, _)) in cases.iter().enumerate() {
+        source.push_str(&format!(
+            "\nclass Sample{i} {{ function run({param}) {{ {body} }} private function hidden() {{}} }}"
+        ));
+    }
+    fs::write(root.join("cases.php"), source).unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    for (i, (param, body, isolated)) in cases.iter().enumerate() {
+        let review = &report["symbols"][i]["methods"][1]["private_review"];
+        if *isolated {
+            assert_eq!(review["status"], "no_reference_found", "{param}: {body}");
+        } else {
+            assert_eq!(review["reason"], "dynamic_dispatch", "{param}: {body}");
+        }
+    }
+    // A closure still has no known target in the public symbol report.
+    for i in 0..3 {
+        assert_eq!(report["function_calls"][i]["kind"], "dynamic");
+        assert!(report["function_calls"][i].get("target").is_none());
+    }
+}

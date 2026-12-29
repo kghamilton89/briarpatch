@@ -344,6 +344,14 @@ A stored pair such as `[static::class, $method]` can also trigger this
 precaution. A matching string or a call on an unknown receiver can hide
 an individual use (`possible_name`).
 
+A direct call like `$next($request)` still appears as `dynamic` in
+`function_calls`. It can leave unrelated private methods available for
+review when the method takes a by-value `\Closure $next` and only ever
+calls it directly. Imports and aliases count. The check gives up if the
+parameter is reassigned, passed elsewhere or the method contains a nested
+scope or other code that could replace the variable. A general `callable`
+parameter can hold a method pair and stays uncertain.
+
 If a trait calls `$this->run()`, a private `run` in the consuming class
 gets a `trait_use` hint. An unrelated private `spare` can still come up for
 review. Briarpatch checks nested traits too, including method declarations,

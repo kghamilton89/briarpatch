@@ -129,6 +129,36 @@ trait scenario is a separate control and is excluded from the 73.9% figure
 to keep the original comparison consistent. These are synthetic changes
 to public projects. They provide no estimate of real-world precision.
 
+### Direct closure calls
+
+Middleware often calls a parameter such as `$next($request)`. Treating
+every such call as a potential reference to every private method hid
+unrelated helpers. The [updated review](../docs/symbols.md#private-method-review)
+recognises a parameter typed as `\Closure` when it is only invoked directly.
+
+| Scenario | Candidates before | Candidates after | Total helpers |
+| --- | ---: | ---: | ---: |
+| No calls | 1,291 | 1,328 | 1,747 |
+| Self-call only | 1,291 | 1,328 | 1,747 |
+| Empty trait entry method | 1,291 | 1,328 | 1,747 |
+| Six previous connected scenarios | 0 | 0 | 10,482 |
+| Direct invocation of a closure parameter | 0 | 1,328 | 1,747 |
+| Parameter replaced by a private callback | 0 | 0 | 1,747 |
+
+The two original isolated scenarios now surface **2,656 of 3,494 helpers
+(76.0%)**, up 74. Each found 424 in BookStack, 708 in Laravel and 196 in
+Composer. Of the 419 remaining misses per scenario, 235 reported dynamic
+dispatch, 181 trait use, two ambiguous declarations and one reflection.
+
+The new pair uses the same parameter and invocation in both cases. In the
+second case, the caller first builds a method pair in two steps, assigning
+`[$this]` to the parameter and appending a computed private method name.
+This avoids giving the analyser a complete literal pair or method name.
+All 1,747 replacements remained uncertain. Across seven connected scenarios,
+**0 of 12,229** helpers appeared on the review list. These results describe
+the controlled changes only. A closure can still wrap code from outside
+the scan, and the report makes no claim about which code it executes.
+
 ## Reproduce
 
 Follow the [calibration setup](calibration/README.md#reproduce) through
@@ -160,5 +190,6 @@ PY
 To compare release builds, run the same script with
 `--binary /path/to/previous/briarpatch`. Use `625614a` for the original
 seven scenarios before the reflection guard and `af61bb0` for the build
-after that guard and before the trait change. The experiment needs
+after that guard and before the trait change. Use `506e371` for the
+comparison immediately before the closure change. The experiment needs
 Python 3.9 or later and runs outside CI.

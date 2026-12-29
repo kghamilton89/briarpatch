@@ -1,4 +1,5 @@
 mod callbacks;
+mod closures;
 mod reflection;
 
 use super::{Diagnostic, Parsed, qualified};
@@ -15,7 +16,7 @@ use php_ast::{
     visitor::{self, Visitor},
 };
 use php_rs_parser::source_map::SourceMap;
-use std::ops::ControlFlow;
+use std::{collections::HashSet, ops::ControlFlow};
 
 type Walk = ControlFlow<Diagnostic>;
 
@@ -26,6 +27,7 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
         parsed: Parsed::default(),
         scope: Scope::default(),
         depth: 0,
+        closure_calls: HashSet::new(),
     };
     if let ControlFlow::Break(error) = collector.visit_program(program) {
         return Err(error);
@@ -59,6 +61,8 @@ struct Collector<'a> {
     parsed: Parsed,
     scope: Scope,
     depth: usize,
+    // File-local offsets of direct calls to unchanged Closure parameters.
+    closure_calls: HashSet<u32>,
 }
 
 fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'arena, 'src> {
@@ -170,6 +174,9 @@ impl Collector<'_> {
         let Some(name) = method.name.as_str() else {
             return;
         };
+        if self.parsed.types[owner].hints.tracks_names() {
+            self.collect_closure_calls(method);
+        }
         let (line, column) = self
             .map
             .offset_to_line_col(method.name.span.start)
@@ -414,7 +421,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 let callee = self.function_reference(call.name);
                 if let Some(callback) = self.callback_argument(call, &callee) {
                     self.parsed.callbacks.push(callback);
-                } else if matches!(callee, Reference::Dynamic { .. }) {
+                } else if matches!(callee, Reference::Dynamic { .. })
+                    && !self.closure_calls.remove(&call.name.span.start)
+                {
                     self.possible_use(None);
                 }
                 self.parsed.function_calls.push(callee);

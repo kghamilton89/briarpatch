@@ -73,8 +73,12 @@ impl Hints {
             .or_insert(reason);
     }
 
+    pub fn tracks_names(&self) -> bool {
+        !self.names.is_empty() || self.trait_names.is_some()
+    }
+
     pub fn possible_use(&mut self, name: Option<&str>) {
-        if self.names.is_empty() && self.trait_names.is_none() {
+        if !self.tracks_names() {
             return;
         }
         let Some(name) = name else {

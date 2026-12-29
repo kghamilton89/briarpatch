@@ -316,6 +316,19 @@ source order cannot hide an indirect reference. Match literal names within
 that class and retain only the reason for uncertainty. Computed dispatch
 can affect every private method in the class.
 
+For a method with a by-value, non-variadic `\Closure` parameter, a
+[bounded pass](src/parser/types/closures.rs) checks whether every occurrence
+is a direct invocation. Inspect the whole method before trusting any call.
+A later assignment could reach an earlier invocation through a loop.
+Discard the parameter on any other use, including passing it as an
+argument, since the receiving function could take a reference.
+
+Discard the pass on nested scopes, indirect writes such as `extract`,
+unsupported bindings or expression nesting beyond 128. Only file-local
+offsets of qualifying calls survive the pass. The main visitor still
+records each call as dynamic and performs the usual depth checks.
+Other dynamic calls in the same class retain their own hints.
+
 After a complete scan, use resolved declaration indices for targets and
 the enclosing method's file, line and column for callers. Source positions
 survive sorting the declarations. Closures inherit the enclosing method.
