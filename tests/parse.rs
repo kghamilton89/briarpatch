@@ -885,3 +885,116 @@ namespace { function work() {} }
     assert_eq!(pending[4]["status"], "incomplete");
     assert!(pending[4].get("target").is_none());
 }
+
+#[test]
+fn literal_callbacks_distinguish_runtime_strings_from_imported_names() {
+    let root = std::env::temp_dir().join(format!("briarpatch-callbacks-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App;
+use Lib\Worker as Job;
+use function array_map as map;
+use function Lib\help as assist;
+class Runner extends Job {
+    function run($rows, $other) {
+        map([Job::class, 'send'], $rows);
+        array_filter(callback: [$this, 'check'], array: $rows);
+        usort($rows, [$other, 'check']);
+        map(['Job', 'send'], $rows);
+        map('Lib\Worker::send', $rows);
+        \call_user_func('assist');
+        call_user_func_array('\Lib\HELP', $rows);
+    }
+}
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php
+namespace Lib;
+function help() {}
+class Worker {
+    public static function send() {}
+    public function check() {}
+}
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php function (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 7);
+    let imported = &sites[0];
+    assert_eq!(imported["builtin"], "array_map");
+    assert!(imported.get("namespace_candidate").is_none());
+    assert_eq!(imported["form"], "array");
+    assert_eq!(imported["line"], 8);
+    assert_eq!(imported["column"], 13);
+    assert_eq!(imported["receiver"]["name"], r"Lib\Worker");
+    assert_eq!(imported["target"], 1);
+    assert_eq!(imported["method"], 0);
+    assert_eq!(sites[1]["namespace_candidate"], r"App\array_filter");
+    assert_eq!(sites[1]["target"], 1);
+    assert_eq!(sites[1]["method"], 1);
+    assert_eq!(sites[2]["status"], "dynamic");
+    assert_eq!(sites[3]["receiver"]["name"], "Job");
+    assert_eq!(sites[3]["status"], "not_indexed");
+    assert_eq!(sites[4]["form"], "string");
+    assert_eq!(sites[4]["target"], 1);
+    assert_eq!(sites[4]["method"], 0);
+    assert_eq!(sites[5]["status"], "not_indexed");
+    assert_eq!(sites[6]["kind"], "function");
+    assert_eq!(sites[6]["target"], 0);
+    let pending = partial["callback_arguments"].as_array().unwrap();
+    assert_eq!(pending.len(), sites.len());
+    for site in pending {
+        assert_eq!(site["status"], "incomplete");
+        assert!(site.get("target").is_none());
+    }
+}
+
+#[test]
+fn callback_contracts_exclude_data_shadowed_builtins_and_indirect_values() {
+    let root = std::env::temp_dir().join(format!("briarpatch-callback-data-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App;
+use function Custom\sortRows as usort;
+array_map('ordinary', $rows);
+usort($rows, 'ordinary');
+$svc->array_map('ordinary', $rows);
+store(['Example', 'send']);
+array_filter(['Example', 'send']);
+\array_map(null, ['Example', 'send']);
+\array_map(['k' => 'Example', 'send'], $rows);
+\array_map([...$args, 'send'], $rows);
+\array_map('not a name', $rows);
+\array_map('Bad::call::name', $rows);
+\array_map([$obj, $method], $rows);
+array_filter(...$args);
+\array_map(trim(...), $rows);
+\array_map('trim', $rows);
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php namespace App; function ARRAY_MAP($label, $items) {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 1, "{sites:?}");
+    assert_eq!(sites[0]["name"], "trim");
+    assert_eq!(sites[0]["line"], 17);
+    assert_eq!(report["callable_references"].as_array().unwrap().len(), 1);
+}

@@ -82,6 +82,7 @@ pub fn resolve(
     calls: &mut [Site<methods::Call>],
     functions: &[Site<callables::Function>],
     references: &mut [Site<callables::Reference>],
+    callbacks: &mut Vec<Site<callables::Callback>>,
 ) {
     let mut index = TypeIndex::new();
     for (position, symbol) in symbols.iter().enumerate() {
@@ -120,5 +121,5 @@ pub fn resolve(
     for site in calls {
         site.item.lookup = site.item.resolve(symbols, &index);
     }
-    callables::resolve(references, functions, symbols, &index);
+    callables::resolve(references, callbacks, functions, symbols, &index);
 }

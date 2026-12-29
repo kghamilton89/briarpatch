@@ -272,6 +272,20 @@ or fall back to a global one. Record both lookups in order. A declaration
 in a scanned file may be conditional or never loaded. Even a unique lookup
 cannot tell us which function was available at runtime.
 
+### Literal callback arguments
+
+A pair of strings can describe ordinary data. Only interpret it as a
+possible callback when the [builtin signature](src/parser/types/callbacks.rs)
+identifies that argument. Resolve imports on the callee and on class
+constants such as `Handler::class`. Use the decoded runtime spelling for
+strings, even when a matching import is in scope.
+
+A call like `array_map($fn, $rows)` inside a namespace may select a project
+function with a different signature. Check for that declaration after
+indexing all files. Skip the builtin interpretation on a match, even for
+a conditional declaration. Otherwise preserve the namespace candidate so
+consumers can see the assumption about PHP's global fallback.
+
 ### Composer mapping evidence
 
 The [PSR-4 lookup](src/composer.rs) uses the regular `composer.json` at

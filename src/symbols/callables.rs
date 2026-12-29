@@ -1,6 +1,8 @@
-//! First-class callable creation records a reference, even if the resulting
-//! closure is never invoked. Keep the two possible function names separate.
-use super::{Resolution, Site, Symbol, TypeIndex, methods::Call};
+//! References to callable declarations do not establish that their bodies run.
+use super::{
+    Resolution, Site, Symbol, TypeIndex,
+    methods::{Call, Lookup, Receiver},
+};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -45,16 +47,65 @@ impl Reference {
     }
 }
 
+#[derive(Serialize)]
+pub struct Callback {
+    pub builtin: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub namespace_candidate: Option<String>,
+    pub form: Form,
+    pub line: u32,
+    pub column: u32,
+    #[serde(flatten)]
+    pub value: CallbackValue,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Form {
+    String,
+    Array,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CallbackValue {
+    Function(FunctionName),
+    Method {
+        receiver: Receiver,
+        name: String,
+        #[serde(flatten)]
+        lookup: Lookup,
+    },
+}
+
+type FunctionIndex = HashMap<String, Vec<usize>>;
+
+impl FunctionName {
+    fn resolve(&mut self, index: &FunctionIndex) {
+        self.resolution = match index
+            .get(&self.name.to_ascii_lowercase())
+            .map(Vec::as_slice)
+        {
+            None => Resolution::NotIndexed,
+            Some([target]) => Resolution::Unique { target: *target },
+            Some(matches) => Resolution::Ambiguous {
+                candidates: matches.len(),
+            },
+        };
+    }
+}
+
 pub(super) fn resolve(
     references: &mut [Site<Reference>],
+    callbacks: &mut Vec<Site<Callback>>,
     functions: &[Site<Function>],
     symbols: &[Symbol],
     types: &TypeIndex,
 ) {
-    if references.is_empty() {
+    if references.is_empty() && callbacks.is_empty() {
         return;
     }
-    let mut index: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut index = FunctionIndex::new();
     for (position, function) in functions.iter().enumerate() {
         index
             .entry(function.item.name.to_ascii_lowercase())
@@ -68,19 +119,29 @@ pub(super) fn resolve(
             }
             Reference::Function { names, .. } => {
                 for name in names {
-                    name.resolution = match index
-                        .get(&name.name.to_ascii_lowercase())
-                        .map(Vec::as_slice)
-                    {
-                        None => Resolution::NotIndexed,
-                        Some([target]) => Resolution::Unique { target: *target },
-                        Some(matches) => Resolution::Ambiguous {
-                            candidates: matches.len(),
-                        },
-                    };
+                    name.resolve(&index);
                 }
             }
             Reference::Dynamic { .. } => {}
+        }
+    }
+    // A namespaced function can replace PHP's builtin with an unrelated API.
+    callbacks.retain(|site| {
+        site.item
+            .namespace_candidate
+            .as_ref()
+            .is_none_or(|name| !index.contains_key(&name.to_ascii_lowercase()))
+    });
+    for site in callbacks {
+        match &mut site.item.value {
+            CallbackValue::Function(name) => name.resolve(&index),
+            CallbackValue::Method {
+                receiver,
+                name,
+                lookup,
+            } => {
+                *lookup = receiver.lookup(name, symbols, types);
+            }
         }
     }
 }
