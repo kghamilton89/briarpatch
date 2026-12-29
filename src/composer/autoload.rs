@@ -196,7 +196,7 @@ fn candidates<'a>(entries: &'a [Entry], exclude: &[&str]) -> Option<Vec<Candidat
             continue;
         }
         let file = match &entry.outcome {
-            Outcome::Parsed(file) if path.ends_with(".php") => Some(file),
+            Outcome::Parsed(file) if path.ends_with(".php") => Some(file.as_ref()),
             Outcome::Ignored(_) => None,
             _ => continue,
         };

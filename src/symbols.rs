@@ -25,7 +25,7 @@ pub struct Declaration {
     pub name: Option<String>,
     pub line: u32,
     pub column: u32,
-    pub relations: Vec<Relation>,
+    pub relations: Vec<Relation<Link>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub methods: Vec<methods::Method>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -43,8 +43,23 @@ pub enum Link {
 }
 
 #[derive(Serialize)]
-pub struct Relation {
-    pub kind: Link,
+#[serde(rename_all = "snake_case")]
+pub enum ClassUse {
+    New,
+    Instanceof,
+    StaticCall,
+    StaticCallable,
+    StaticProperty,
+    ClassName,
+    ClassConstant,
+    TypeHint,
+    Attribute,
+    Catch,
+}
+
+#[derive(Serialize)]
+pub struct Relation<K> {
+    pub kind: K,
     pub name: Option<String>,
     pub line: u32,
     pub column: u32,
@@ -79,10 +94,27 @@ pub struct Site<T> {
 
 type TypeIndex = HashMap<String, Vec<(usize, Kind)>>;
 
+fn lookup(index: &TypeIndex, name: Option<&str>, expected: Option<Kind>) -> Resolution {
+    let Some(name) = name else {
+        return Resolution::Unresolved;
+    };
+    match index.get(&name.to_ascii_lowercase()).map(Vec::as_slice) {
+        None => Resolution::NotIndexed,
+        Some([(target, kind)]) if expected.is_none_or(|required| *kind == required) => {
+            Resolution::Unique { target: *target }
+        }
+        Some([_]) => Resolution::Incompatible,
+        Some(matches) => Resolution::Ambiguous {
+            candidates: matches.len(),
+        },
+    }
+}
+
 // Index every declaration before looking up edges, including declarations
 // that occur later or inside conditional code. Never pick the first duplicate.
 pub fn resolve(
     symbols: &mut [Symbol],
+    references: &mut [Site<Relation<ClassUse>>],
     calls: &mut [Site<methods::Call>],
     callables: &mut callables::Evidence,
 ) {
@@ -99,26 +131,21 @@ pub fn resolve(
     for symbol in symbols.iter_mut() {
         let declaration = &mut symbol.declaration;
         for relation in &mut declaration.relations {
-            let Some(name) = &relation.name else {
-                relation.resolution = Resolution::Unresolved;
-                continue;
-            };
             let expected = match relation.kind {
                 Link::Extends => declaration.kind,
                 Link::Implements => Kind::Interface,
                 Link::Uses => Kind::Trait,
             };
-            relation.resolution = match index.get(&name.to_ascii_lowercase()).map(Vec::as_slice) {
-                None => Resolution::NotIndexed,
-                Some([(target, kind)]) if *kind == expected => {
-                    Resolution::Unique { target: *target }
-                }
-                Some([_]) => Resolution::Incompatible,
-                Some(matches) => Resolution::Ambiguous {
-                    candidates: matches.len(),
-                },
-            };
+            relation.resolution = lookup(&index, relation.name.as_deref(), Some(expected));
         }
+    }
+    for site in references {
+        let reference = &mut site.item;
+        let expected = match reference.kind {
+            ClassUse::New | ClassUse::Attribute => Some(Kind::Class),
+            _ => None,
+        };
+        reference.resolution = lookup(&index, reference.name.as_deref(), expected);
     }
     for site in calls.iter_mut() {
         site.item.lookup = site.item.resolve(symbols, &index);

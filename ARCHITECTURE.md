@@ -231,6 +231,13 @@ This stage records syntax. A unique name match can still depend on a
 conditional declaration or an autoloader. Keep loading and reachability
 decisions separate until their evidence is available.
 
+[Class references](src/parser/types/classes.rs) share the declaration index
+and ambiguity rules with direct relationships. Collect the class operand
+independently of member lookup. In `Child::method()` the child can live in
+one file and the inherited method in another. Keep the class reference
+even when a dynamic member name prevents method lookup. Incomplete scans
+preserve reference sites without linking them to declarations.
+
 ### Method lookup
 
 [Resolve method calls](src/symbols/methods.rs) after linking the type graph.

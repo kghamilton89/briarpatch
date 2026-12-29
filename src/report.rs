@@ -8,7 +8,7 @@ use crate::{
     engine::{Evidence, Finding, Location},
     parser::Analysis,
     project::{self, Entry, Outcome, relative_path},
-    symbols::{self, Site, Symbol, callables, includes, methods::Call},
+    symbols::{self, ClassUse, Relation, Site, Symbol, callables, includes, methods::Call},
 };
 use serde::Serialize;
 use std::{
@@ -42,6 +42,8 @@ pub struct Report {
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     symbols: Option<Vec<Symbol>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    class_references: Vec<Site<Relation<ClassUse>>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     file_includes: Vec<Site<includes::Link>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -115,6 +117,7 @@ impl Report {
         let eager_files = composer.eager_files();
         let included = includes::from_autoload(&file_includes, &eager_files);
         let mut symbols = Vec::new();
+        let mut class_references = Vec::new();
         let mut calls = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
@@ -130,6 +133,7 @@ impl Report {
                             .get_or_insert(callables::FunctionReason::AutoloadInclude);
                     }
                 }
+                class_references.extend(sites(&path, &mut file.class_references));
                 calls.extend(sites(&path, &mut file.calls));
                 callables
                     .functions
@@ -154,9 +158,15 @@ impl Report {
         }
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
-            symbols::resolve(&mut symbols, &mut calls, &mut callables);
+            symbols::resolve(
+                &mut symbols,
+                &mut class_references,
+                &mut calls,
+                &mut callables,
+            );
             report.composer = composer;
         }
+        report.class_references = class_references;
         report.file_includes = file_includes;
         report.symbols = Some(symbols);
         report.callables = callables;
@@ -223,6 +233,7 @@ impl Report {
             findings,
             errors,
             symbols: None,
+            class_references: Vec::new(),
             file_includes: Vec::new(),
             static_calls: Vec::new(),
             instance_calls: Vec::new(),

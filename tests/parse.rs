@@ -1867,3 +1867,123 @@ require __DIR__ . '/./helpers.php';
     );
     assert!(!report.to_string().contains("outside.php"));
 }
+
+#[test]
+fn class_references_link_aliased_uses_to_files_without_counting_imports() {
+    let root = std::env::temp_dir().join(format!("briarpatch-class-uses-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{"autoload":{"psr-4":{"Lib\\":"src/"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/Invoice.php"),
+        "<?php namespace Lib; class Invoice {}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("run.php"),
+        r"<?php
+namespace App;
+use Lib\{Invoice as Bill, Unused};
+#[Tag(Bill::class)]
+function printBill(Bill|int $x): ?Bill {
+    try {
+        $other = new Bill();
+        if ($x instanceof Bill) Bill::send();
+        $fn = Bill::send(...);
+        echo Bill::LABEL, Bill::$value;
+        Bill::$method();
+        echo Bill::{$constant};
+    } catch (Bill|\Exception $e) {}
+    echo Bill;
+    return null;
+}
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let refs = report["class_references"].as_array().unwrap();
+    let kinds: Vec<_> = refs.iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "attribute",
+            "class_name",
+            "type_hint",
+            "type_hint",
+            "new",
+            "instanceof",
+            "static_call",
+            "static_callable",
+            "class_constant",
+            "static_property",
+            "static_call",
+            "class_constant",
+            "catch",
+            "catch",
+        ]
+    );
+    assert_eq!(refs[0]["name"], r"App\Tag");
+    assert_eq!(
+        report["psr4"][r"App\Tag"]["production"]["status"],
+        "unmapped"
+    );
+    assert_eq!(refs[4]["line"], 7);
+    assert_eq!(refs[4]["column"], 22);
+    for site in &refs[1..13] {
+        assert_eq!(site["path"], "run.php");
+        assert_eq!(site["name"], r"Lib\Invoice");
+        assert_eq!(site["status"], "unique");
+        let target = site["target"].as_u64().unwrap() as usize;
+        assert_eq!(report["symbols"][target]["path"], "src/Invoice.php");
+    }
+    assert_eq!(refs[13]["name"], "Exception");
+    assert_eq!(refs[13]["status"], "not_indexed");
+}
+
+#[test]
+fn class_references_withhold_ambiguous_dynamic_and_incomplete_targets() {
+    let root = std::env::temp_dir().join(format!("briarpatch-class-unknown-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("run.php"),
+        r"<?php
+interface Contract {}
+class Service {}
+new Service();
+new Contract();
+new $type();
+new UniqueName();
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("types.php"),
+        "<?php class SERVICE {} class UniqueName {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php function (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let refs = report["class_references"].as_array().unwrap();
+    assert_eq!(refs[0]["status"], "ambiguous");
+    assert_eq!(refs[0]["candidates"], 2);
+    assert_eq!(refs[1]["status"], "incompatible");
+    assert_eq!(refs[2]["status"], "unresolved");
+    assert!(refs[..3].iter().all(|r| r.get("target").is_none()));
+    assert_eq!(refs[3]["status"], "unique");
+    let withheld = partial["class_references"].as_array().unwrap();
+    assert_eq!(withheld.len(), refs.len());
+    assert!(
+        withheld
+            .iter()
+            .all(|r| r["status"] == "incomplete" && r.get("target").is_none())
+    );
+}

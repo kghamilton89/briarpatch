@@ -9,7 +9,7 @@ pub struct Entry {
 }
 
 pub enum Outcome {
-    Parsed(Parsed),
+    Parsed(Box<Parsed>),
     Ignored(&'static str),
     Diagnostic(Diagnostic),
     Failed(String),
@@ -145,7 +145,7 @@ fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
 
 fn parse_source(parser: &mut Parser, source: &str) -> Outcome {
     match parser.parse(source) {
-        Ok(file) => Outcome::Parsed(file),
+        Ok(file) => Outcome::Parsed(Box::new(file)),
         Err(error) => Outcome::Diagnostic(error),
     }
 }

@@ -52,6 +52,40 @@ Exit 0 means the scan completed. Unmatched names are informational. On an
 incomplete scan the command exits 2 and reports errors alongside declarations
 from successful files. A failed output write also exits 2.
 
+## Class references
+
+Suppose `src/Invoice.php` contains `<?php namespace App; class Invoice {}`
+and `run.php` imports the class under a shorter name.
+
+```php
+<?php
+use App\Invoice as Bill;
+new Bill();
+```
+
+Run `briarpatch parse . --symbols` in that two-file project. The
+`class_references` array contains one entry.
+
+```json
+{"path":"run.php","kind":"new","name":"App\\Invoice","line":3,"column":5,"status":"unique","target":0}
+```
+
+The location points to `Bill` after `new`. Follow `symbols[0].path` to
+`src/Invoice.php`. An import alone creates no reference. The array is
+omitted when empty. Inheritance and trait use stay in `symbols[].relations`.
+
+The report covers `new`, `instanceof`, `static_call`, `static_callable`,
+`static_property`, `class_name` (`::class`), `class_constant`, `type_hint`,
+`attribute` and `catch`. It uses the statuses above. For `new` and
+`attribute` the declaration must be a class. Other sites match by name
+alone. A match does not establish that the referenced code runs or that
+the operation is legal in PHP.
+
+A dynamic class such as `new $type()` has no target. A dynamic member
+such as `Bill::$method()` still names a class. For an inherited method,
+the class reference can point to the child while method lookup points
+to its parent. Incomplete scans retain the sites and withhold all targets.
+
 ## Method lookup
 
 Try this in a separate directory and run `briarpatch parse <directory> --symbols`.
