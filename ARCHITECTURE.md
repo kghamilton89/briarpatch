@@ -50,7 +50,7 @@ If violations and an analysis error occur together, the error takes precedence.
 CI should surface both. A valid report must distinguish a clean scan from one
 that unexpectedly found no input files.
 
-## M3 implementation
+## Check engine
 
 `check` and `parse` share discovery, the [parser adapter](src/parser.rs)
 and diagnostics. Only `check` reads configuration and visits successfully parsed
@@ -66,6 +66,21 @@ packages for configuration, including derive support, with TOML formatting
 disabled. The pinned `php-ast` was already part of the parser build.
 The [integration tests](tests/check.rs) exercise all three exit codes using
 the same binary on a developer machine and in the Rust checks job.
+
+### Function health
+
+The [function rules](README.md#function-health) share the same tree walk.
+On entering a callable, the visitor saves the outer counters and begins a
+fresh set. Conditional depth stays separate from control-flow depth so that
+adding a loop around an `if` leaves the original conditional score unchanged.
+The engine compares each enabled limit independently. A score equal to its
+limit passes. The CLI shows the measured line range, the first location at
+maximum depth or the individual decisions contributing to complexity.
+
+The [boundary tests](tests/check.rs) apply exact and one-lower limits to
+the same PHP function and method. They also cover source order, independent
+closure and arrow scores, and the difference between multiple match
+conditions and one multi-catch clause.
 
 ## Parser evaluation
 
