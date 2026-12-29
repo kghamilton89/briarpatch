@@ -159,6 +159,34 @@ All 1,747 replacements remained uncertain. Across seven connected scenarios,
 the controlled changes only. A closure can still wrap code from outside
 the scan, and the report makes no claim about which code it executes.
 
+### Computed method names
+
+A dynamic call can still rule out some names. For instance, Laravel
+builds method names with a fixed beginning and ending in
+[`DbCommand`](https://github.com/laravel/framework/blob/bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97/src/Illuminate/Database/Console/DbCommand.php#L111-L116).
+The [review](../docs/symbols.md#private-method-review) checks whether a
+private name could match both parts.
+
+| Scenario | Candidates before | Candidates after | Total helpers |
+| --- | ---: | ---: | ---: |
+| No calls | 1,328 | 1,336 | 1,747 |
+| Self-call only | 1,328 | 1,336 | 1,747 |
+| Seven previous connected scenarios | 0 | 0 | 12,229 |
+| Concatenation with a fixed prefix | 0 | 0 | 1,747 |
+| Interpolation with a fixed suffix | 0 | 0 | 1,747 |
+
+The two original isolated scenarios surfaced **2,672 of 3,494 helpers
+(76.5%)**, up 16. Each found 424 in BookStack, 715 in Laravel and 197 in
+Composer. Of the 411 misses per scenario, 227 reported dynamic dispatch,
+181 trait use, two ambiguous declarations and one reflection.
+
+Both new controls build the helper name at the call site. One uses
+an uppercase prefix and the other interpolates the beginning of the name.
+All 3,494 remained uncertain. Across the nine connected scenarios,
+**0 of 15,723** helpers appeared on the review list. Repeated changes
+in the same classes test specific behaviours. An independent sample is
+needed to assess how well this transfers to other code.
+
 ## Reproduce
 
 Follow the [calibration setup](calibration/README.md#reproduce) through
@@ -191,5 +219,6 @@ To compare release builds, run the same script with
 `--binary /path/to/previous/briarpatch`. Use `625614a` for the original
 seven scenarios before the reflection guard and `af61bb0` for the build
 after that guard and before the trait change. Use `506e371` for the
-comparison immediately before the closure change. The experiment needs
-Python 3.9 or later and runs outside CI.
+comparison immediately before the closure change and `e5236b8` for the
+build before computed method names. The experiment needs Python 3.9 or
+later and runs outside CI.

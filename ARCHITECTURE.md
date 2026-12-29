@@ -316,6 +316,19 @@ source order cannot hide an indirect reference. Match literal names within
 that class and retain only the reason for uncertainty. Computed dispatch
 can affect every private method in the class.
 
+For computed method calls and first-class method references, inspect
+the outer operands of concatenation and the ends of interpolated strings.
+Only a literal there constrains the name. Keep the byte lengths and
+fingerprints of the decoded prefix and suffix after folding ASCII case.
+A matching method must fit both parts without overlap. The middle may be
+empty. Keep the call target unknown. Apply patterns from nested traits
+and propagate uncertainty to private methods called by a match. Other
+string hints still apply independently.
+
+A call with no fixed part, or more than 32 such patterns in one class or
+trait, restores uncertainty for all names in that scope. This bounds
+comparisons for generated code. No variable assignments are evaluated.
+
 For a method with a by-value, non-variadic `\Closure` parameter, a
 [bounded pass](src/parser/types/closures.rs) checks whether every occurrence
 is a direct invocation. Inspect the whole method before trusting any call.

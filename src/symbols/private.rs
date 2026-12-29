@@ -6,6 +6,7 @@ use super::{
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use xxhash_rust::xxh3::xxh3_64;
 
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -43,16 +44,29 @@ pub enum Reason {
     UncertainCaller,
 }
 
-// Trait consumers are unknown until linking. Keep only fingerprints of
-// potential names. A collision can only withhold a review candidate.
-fn fingerprint(name: &str) -> u64 {
-    xxhash_rust::xxh3::xxh3_64(name.to_ascii_lowercase().as_bytes())
+// Keep fingerprints of the fixed bytes until trait consumers are known.
+// A collision can only withhold a review candidate.
+struct NamePattern {
+    prefix_len: usize,
+    prefix: u64,
+    suffix_len: usize,
+    suffix: u64,
+}
+
+impl NamePattern {
+    fn matches(&self, name: &[u8]) -> bool {
+        // An unknown middle can be empty, but the fixed parts cannot overlap.
+        name.len() >= self.prefix_len + self.suffix_len
+            && xxh3_64(&name[..self.prefix_len]) == self.prefix
+            && xxh3_64(&name[name.len() - self.suffix_len..]) == self.suffix
+    }
 }
 
 #[derive(Default)]
 pub struct Hints {
     names: HashMap<String, Option<Reason>>,
     trait_names: Option<HashSet<u64>>,
+    patterns: Vec<NamePattern>,
     dynamic: bool,
     reflected: bool,
 }
@@ -86,10 +100,33 @@ impl Hints {
             return;
         };
         if let Some(names) = &mut self.trait_names {
-            names.insert(fingerprint(name));
+            names.insert(xxh3_64(name.to_ascii_lowercase().as_bytes()));
         } else if let Some(reason) = self.names.get_mut(&name.to_ascii_lowercase()) {
             reason.get_or_insert(Reason::PossibleName);
         }
+    }
+
+    pub fn computed_use(&mut self, prefix: &[u8], suffix: &[u8]) {
+        if !self.tracks_names() || self.dynamic {
+            return;
+        }
+        // Bound comparisons per method even on generated input.
+        if (prefix.is_empty() && suffix.is_empty()) || self.patterns.len() >= 32 {
+            self.dynamic = true;
+            return;
+        }
+        self.patterns.push(NamePattern {
+            prefix_len: prefix.len(),
+            prefix: xxh3_64(&prefix.to_ascii_lowercase()),
+            suffix_len: suffix.len(),
+            suffix: xxh3_64(&suffix.to_ascii_lowercase()),
+        });
+    }
+
+    fn matches_pattern(&self, name: &str) -> bool {
+        self.patterns
+            .iter()
+            .any(|pattern| pattern.matches(name.as_bytes()))
     }
 
     fn reflect(&mut self, name: Option<&str>) {
@@ -110,11 +147,13 @@ impl Hints {
 
     fn reason(&self, name: &str) -> Option<Reason> {
         self.names
-            .get(&name.to_ascii_lowercase())
+            .get(name)
             .copied()
             .flatten()
             .or(self.reflected.then_some(Reason::Reflection))
-            .or(self.dynamic.then_some(Reason::DynamicDispatch))
+            .or_else(|| {
+                (self.dynamic || self.matches_pattern(name)).then_some(Reason::DynamicDispatch)
+            })
     }
 }
 
@@ -206,8 +245,8 @@ pub(super) fn review(
 
 // None means any private name could be used. Bound total visits like method
 // lookup so cycles, deep nesting and repeated imports all fail conservatively.
-fn imported_names<'a>(ty: &'a Declaration, symbols: &'a [Symbol]) -> Option<Vec<&'a HashSet<u64>>> {
-    let mut names = Vec::new();
+fn imported_hints<'a>(ty: &'a Declaration, symbols: &'a [Symbol]) -> Option<Vec<&'a Hints>> {
+    let mut imports = Vec::new();
     let mut pending = vec![ty];
     while let Some(owner) = pending.pop() {
         if owner.trait_adaptations {
@@ -221,14 +260,14 @@ fn imported_names<'a>(ty: &'a Declaration, symbols: &'a [Symbol]) -> Option<Vec<
                 return None;
             };
             let imported = &symbols[target].declaration;
-            if imported.hints.dynamic || names.len() >= 128 {
+            if imported.hints.dynamic || imports.len() >= 128 {
                 return None;
             }
-            names.push(imported.hints.trait_names.as_ref()?);
+            imports.push(&imported.hints);
             pending.push(imported);
         }
     }
-    Some(names)
+    Some(imports)
 }
 
 fn eligible(method: &Method) -> bool {
@@ -249,13 +288,19 @@ fn private_graph(
     ambiguous: bool,
     edges: Vec<Edge>,
 ) -> Vec<Node> {
-    let imports = imported_names(ty, symbols);
+    let imports = imported_hints(ty, symbols);
     let possible_trait_use = |name: &str| match imports.as_deref() {
         None => true,
         Some([]) => false,
-        Some(sets) => {
-            let key = fingerprint(name);
-            sets.iter().any(|names| names.contains(&key))
+        Some(traits) => {
+            let key = xxh3_64(name.as_bytes());
+            traits.iter().any(|hints| {
+                hints
+                    .trait_names
+                    .as_ref()
+                    .is_none_or(|names| names.contains(&key))
+                    || hints.matches_pattern(name)
+            })
         }
     };
     let mut positions = HashMap::new();
@@ -265,12 +310,13 @@ fn private_graph(
             continue;
         }
         positions.insert((method.line, method.column), i);
+        let name = method.name.to_ascii_lowercase();
         nodes[i].reason = if ambiguous {
             Some(Reason::AmbiguousDeclaration)
-        } else if possible_trait_use(&method.name) {
+        } else if possible_trait_use(&name) {
             Some(Reason::TraitUse)
         } else {
-            ty.hints.reason(&method.name)
+            ty.hints.reason(&name)
         };
     }
     for Edge { caller, target } in edges {

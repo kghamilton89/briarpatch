@@ -18,6 +18,8 @@ CASES = {
     "direct": ("return $this->PROBE();", ""),
     "callback": (r"return \call_user_func([1 => 'PROBE', 0 => $this]);", ""),
     "variable": ("$name = 'briar' . 'SUFFIX'; return $this->$name();", ""),
+    "prefix": ("$part = 'SUFFIX'; return $this->{'BRIAR' . $part}();", ""),
+    "suffix": ("""$part = 'briar'; return $this->{"{$part}SUFFIX"}();""", ""),
     "reflection": (
         r"$name = 'briar' . 'SUFFIX'; return (new \ReflectionMethod($this, $name))->invoke($this);",
         "",

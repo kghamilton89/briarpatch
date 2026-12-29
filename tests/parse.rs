@@ -1540,3 +1540,56 @@ fn private_review_distinguishes_direct_closure_calls_from_rebindable_callbacks()
         assert!(report["function_calls"][i].get("target").is_none());
     }
 }
+
+#[test]
+fn private_review_limits_computed_calls_to_names_that_fit_both_literals() {
+    let root = std::env::temp_dir().join(format!("briarpatch-computed-names-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("names.php"),
+        r#"<?php
+        class Query {
+            function dispatch($key) { $this->{"\x67et{$key}Rows"}(); }
+            private function GETactiveROWS() { $this->format(); }
+            private function format() {}
+            private function getRows() {}
+            private function getColumn() {}
+            private function countRows() {}
+        }
+        trait Actions {
+            function action($key) { return self::{'on' . ucfirst($key) . 'Done'}(...); }
+        }
+        class Handler {
+            use Actions;
+            private static function onSaveDone() {}
+            private static function onSave() {}
+            private static function saveDone() {}
+        }
+        class MixedCalls {
+            function run($key) { $this?->{'run' . $key}(); $this->{$key}(); }
+            private function spare() {}
+        }
+    "#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let review = |ty: usize, i: usize| &report["symbols"][ty]["methods"][i]["private_review"];
+    assert_eq!(review(0, 1)["reason"], "dynamic_dispatch");
+    assert_eq!(review(0, 2)["reason"], "uncertain_caller");
+    assert_eq!(review(0, 3)["reason"], "dynamic_dispatch");
+    assert_eq!(review(2, 0)["reason"], "trait_use");
+    for (ty, i) in [(0, 4), (0, 5), (2, 1), (2, 2)] {
+        assert_eq!(review(ty, i)["status"], "no_reference_found");
+    }
+    assert_eq!(review(3, 1)["reason"], "dynamic_dispatch");
+    for call in [
+        &report["instance_calls"][0],
+        &report["callable_references"][0],
+    ] {
+        assert_eq!(call["status"], "dynamic");
+        assert!(call["name"].is_null());
+        assert!(call.get("target").is_none());
+    }
+}
