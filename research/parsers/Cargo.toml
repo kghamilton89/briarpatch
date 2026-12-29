@@ -1,0 +1,18 @@
+[package]
+name = "parser-evaluation"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Isolated from Briarpatch's build and lockfile.
+[workspace]
+
+[dependencies]
+mago-allocator = "=1.74.0"
+mago-database = "=1.74.0"
+mago-span = "=1.74.0"
+mago-syntax = "=1.74.0"
+php-ast = "=0.30.1"
+php-rs-parser = "=0.30.1"
+tree-sitter = "=0.27.3"
+tree-sitter-php = "=0.26.0"

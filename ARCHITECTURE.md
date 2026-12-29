@@ -1,8 +1,9 @@
 # Architecture proposal
 
 Briarpatch currently builds a Rust executable. The design below describes the
-[planned analysis workflow](ROADMAP.md). Parser choice, supported PHP versions,
-configuration syntax and the public report schema remain open.
+[planned analysis workflow](ROADMAP.md). The [M1 decision](docs/parser-decision.md)
+selects php-rs-parser for M2. Supported PHP versions, configuration syntax
+and the public report schema remain open.
 
 ## First acceptance case
 
@@ -52,8 +53,8 @@ that unexpectedly found no input files.
 
 ## Parser evaluation
 
-For M1, start with a small comparison of viable Rust parsers, including Mago's syntax
-infrastructure. Keep candidate-specific code in the evaluation until a decision
+Repeat the [M1 comparison](research/parsers/README.md) when reconsidering
+the parser. Keep candidate-specific code in the evaluation until a decision
 is recorded. The PHP examples above are enough to begin.
 
 1. **Check fit.** Record the candidate version, licence, dependency footprint,
