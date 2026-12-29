@@ -48,6 +48,14 @@ impl Reference {
 }
 
 #[derive(Serialize)]
+pub struct Reflection {
+    pub class: String,
+    pub name: Option<String>,
+    pub line: u32,
+    pub column: u32,
+}
+
+#[derive(Serialize)]
 pub struct Callback {
     #[serde(skip)]
     pub caller: Option<(u32, u32)>,
@@ -112,6 +120,8 @@ pub struct Evidence {
     pub callable_references: Vec<Site<Reference>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub callback_arguments: Vec<Site<Callback>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reflected_methods: Vec<Site<Reflection>>,
 }
 
 impl Evidence {

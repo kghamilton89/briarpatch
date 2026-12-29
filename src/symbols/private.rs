@@ -39,6 +39,7 @@ pub enum Reason {
     TraitUse,
     DynamicDispatch,
     PossibleName,
+    Reflection,
     UncertainCaller,
 }
 
@@ -48,6 +49,7 @@ pub enum Reason {
 pub struct Hints {
     names: HashMap<String, Option<Reason>>,
     dynamic: bool,
+    reflected: bool,
 }
 
 impl Hints {
@@ -72,11 +74,24 @@ impl Hints {
         }
     }
 
+    fn reflect(&mut self, name: Option<&str>) {
+        let Some(name) = name else {
+            self.reflected = true;
+            return;
+        };
+        if let Some(reason) = self.names.get_mut(&name.to_ascii_lowercase())
+            && matches!(reason, None | Some(Reason::PossibleName))
+        {
+            *reason = Some(Reason::Reflection);
+        }
+    }
+
     fn reason(&self, name: &str) -> Option<Reason> {
         self.names
             .get(&name.to_ascii_lowercase())
             .copied()
             .flatten()
+            .or(self.reflected.then_some(Reason::Reflection))
             .or(self.dynamic.then_some(Reason::DynamicDispatch))
     }
 }
@@ -94,6 +109,19 @@ pub(super) fn review(
     calls: &[Site<Call>],
     evidence: &Evidence,
 ) {
+    // A lookup can inspect a method without invoking it. Apply the hint
+    // to the inspected class, even if the lookup is in a different file.
+    for site in &evidence.reflected_methods {
+        let class = site.item.class.to_ascii_lowercase();
+        let Some([(index, Kind::Class)]) = types.get(&class).map(Vec::as_slice) else {
+            continue;
+        };
+        symbols[*index]
+            .declaration
+            .hints
+            .reflect(site.item.name.as_deref());
+    }
+
     let mut incoming = HashMap::<usize, Vec<Edge>>::new();
     let mut record = |path: &str, caller: Option<(u32, u32)>, lookup: Lookup| {
         let Lookup::Candidate(candidate) = lookup else {

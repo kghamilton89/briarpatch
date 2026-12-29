@@ -1332,3 +1332,71 @@ fn indirect_callbacks_only_guard_local_private_methods() {
         }
     }
 }
+
+#[test]
+fn private_reflection_guards_only_the_inspected_class_and_propagates_uncertainty() {
+    let root = std::env::temp_dir().join(format!("briarpatch-reflection-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App;
+use ReflectionMethod as Inspect;
+use Lib\Service as Target;
+new Inspect(method: 'RUN', objectOrMethod: Target::class);
+new ReflectionMethod(Target::class, $unknown);
+new Inspect($unknown, $method);
+(new \ReflectionClass('Lib\Plugin'))->getMethod($method);
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php
+namespace Lib;
+class Service {
+    private function run() { $this->helper(); }
+    private function helper() {}
+    private function other() {}
+}
+class Plugin {
+    public function entry() { $this->used(); }
+    private function used() {}
+    private function hidden() {}
+}
+class Local {
+    public function entry($name) { return (new \ReflectionMethod($this, $name))->invoke($this); }
+    private function hidden() {}
+}
+class Unrelated { private function hidden() {} }
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php class Incomplete {").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["reflected_methods"].as_array().unwrap();
+    assert_eq!(sites.len(), 3);
+    assert_eq!(sites[0]["class"], r"Lib\Service");
+    assert_eq!(sites[0]["name"], "RUN");
+    assert_eq!(sites[0]["path"], "a.php");
+    assert_eq!(sites[0]["line"], 5);
+    assert_eq!(sites[1]["class"], r"Lib\Plugin");
+    assert!(sites[1]["name"].is_null());
+    let review =
+        |ty: usize, method: usize| &report["symbols"][ty]["methods"][method]["private_review"];
+    assert_eq!(review(0, 0)["reason"], "reflection");
+    assert_eq!(review(0, 1)["reason"], "uncertain_caller");
+    assert_eq!(review(0, 2)["status"], "no_reference_found");
+    assert_eq!(review(1, 1)["reachability"], "entry_path");
+    assert_eq!(review(1, 2)["reason"], "reflection");
+    assert_eq!(review(2, 1)["reason"], "reflection");
+    assert_eq!(review(3, 0)["status"], "no_reference_found");
+    assert!(
+        partial["symbols"][0]["methods"][0]
+            .get("private_review")
+            .is_none()
+    );
+}

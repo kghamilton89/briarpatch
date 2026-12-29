@@ -1,4 +1,5 @@
 mod callbacks;
+mod reflection;
 
 use super::{Diagnostic, Parsed, qualified};
 use crate::symbols::callables::{Function, FunctionName, Reference};
@@ -30,6 +31,7 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
         return Err(error);
     }
     let mut parsed = collector.parsed;
+    parsed.reflections.sort_by_key(|r| (r.line, r.column));
     parsed.types.sort_by_key(|ty| (ty.line, ty.column));
     parsed.calls.sort_by_key(|call| (call.line, call.column));
     parsed
@@ -391,6 +393,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         super::check_depth(self.depth, self.map, expr.span)?;
         self.depth += 1;
         let outer = self.scope;
+        if let Some(reflection) = self.reflected_method(expr) {
+            self.parsed.reflections.push(reflection);
+        }
         match &expr.kind {
             ExprKind::FunctionCall(call) => {
                 let callee = self.function_reference(call.name);

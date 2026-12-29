@@ -160,7 +160,7 @@ impl Collector<'_> {
         }
     }
 
-    fn callback_receiver(&self, owner: &Expr<'_, '_>) -> Option<Receiver> {
+    pub(super) fn callback_receiver(&self, owner: &Expr<'_, '_>) -> Option<Receiver> {
         match &owner.kind {
             ExprKind::String(class) => class_string(class.to_str()?),
             ExprKind::ClassConstAccess(access) => match &access.member.kind {
@@ -270,7 +270,7 @@ fn class_string(class: &str) -> Option<Receiver> {
     }
 }
 
-fn qualified_literal(text: &str) -> Option<String> {
+pub(super) fn qualified_literal(text: &str) -> Option<String> {
     let name = text.strip_prefix('\\').unwrap_or(text);
     name.split('\\').all(identifier).then(|| name.to_owned())
 }
