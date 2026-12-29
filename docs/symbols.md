@@ -2,7 +2,7 @@
 
 Use this diagnostic to inspect which declarations Briarpatch can match
 within the selected project. It needs no configuration file or PHP runtime.
-It follows [project discovery](../README.md#check-project-discovery-and-parsing)
+It follows [project discovery](reference.md#check-project-discovery-and-parsing)
 and never loads application code.
 
 ## Example

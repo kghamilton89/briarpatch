@@ -1,0 +1,216 @@
+# Briarpatch reference
+
+[Build the alpha](../README.md#build-locally) and run these commands from
+the checkout. Replace `/path/to/project` with your PHP project directory.
+
+- [Check results](#check-results)
+- [Function health](#function-health)
+- [Duplication](#duplication)
+- [File discovery](#check-project-discovery-and-parsing)
+- [Dead code review](#review-functions-and-private-methods)
+- [PHP type relationships](#inspect-php-type-relationships)
+
+## Check results
+
+Run `./target/release/briarpatch check /path/to/project` with at least
+one configured rule. Add `--baseline` to apply a previously recorded
+[baseline](ci.md#baselines).
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Analysis completed with no remaining violations. |
+| 1 | Analysis completed with at least one remaining violation. |
+| 2 | Configuration was invalid, the scan was incomplete or no PHP files were selected. Findings from successfully checked files are still shown. |
+
+Use `--format json` after the directory to get a [machine-readable report](ci.md#json-report).
+The exit codes are the same in both formats. Add `--report-only` to return
+0 for a completed scan with findings. Incomplete scans still return 2.
+
+To adopt function checks on an existing project, run `./target/release/briarpatch
+baseline /path/to/project` once and review the generated `briarpatch.baseline.json`.
+Commit it with the configuration. Use `check` with `--baseline` locally and
+in CI. New function findings and scores above the recorded ceilings fail the
+check. Ambiguous matches remain visible. Duplication is always checked in full
+when enabled.
+
+A [reviewed exception](ci.md#reviewed-exceptions) in `briarpatch.toml`
+can allow one named function or method to exceed one project limit. It needs
+a reason and an explicit score ceiling. A higher score still fails the check.
+
+Configure at least one limit for `check` and `baseline`. Each limit must
+be an integer from 0 to 4,294,967,295.
+Omitting a rule disables it. A score equal to the limit passes.
+Missing files, symlinks in place of the configuration file, unknown keys and
+duplicate settings fail the check. File selection follows the rules below.
+Very deep expression trees can exceed the visitor's 512-level recursion
+budget and produce an incomplete result. Configuration and rule names may
+change during alpha.
+
+## Function health
+
+Choose any combination of these settings in `briarpatch.toml`. These starting
+points come from [testing three PHP projects](../research/calibration/README.md).
+Briarpatch imposes no default thresholds.
+
+```toml
+max_cognitive_complexity = 15
+max_function_lines = 80
+max_parameters = 7
+max_nesting = 4
+max_cyclomatic_complexity = 15
+```
+
+| Setting | What counts |
+| --- | --- |
+| `max_cognitive_complexity` | [Control flow, nesting, logical sequences and direct recursion](cognitive-complexity.md). Each function starts at zero. |
+| `max_function_lines` | Physical lines from the name through the closing brace, inclusive. For anonymous functions the range starts at the expression and for arrows ends at the last byte of the body expression. Blank lines, comments and nested declarations within the range count. |
+| `max_parameters` | Each declared parameter counts once, including optional, promoted and variadic parameters. Closure captures are excluded. |
+| `max_nesting` | Maximum depth of control structures. A flat body starts at zero. Each conditional chain, loop, switch, match, ternary or try/catch/finally group adds one level. Sibling branches share a depth. |
+| `max_cyclomatic_complexity` | One entry point plus one per decision, independent of nesting. The report lists each contribution. |
+
+Each function, concrete method, closure and arrow function has its own score.
+Nested functions start at depth zero. Decisions in a callback do not affect
+the enclosing function. Top-level code, property hooks, abstract declarations
+and parameter defaults are outside the body checks.
+
+If you used the experimental `max_if_complexity` setting, replace it with
+`max_cognitive_complexity` and review the limit. The new rule counts more
+constructs. Using the old key returns exit 2 with migration instructions.
+
+### Counting cyclomatic decisions
+
+Count each `if`, `elseif`, loop, `catch` clause, non-default switch case,
+individual match condition and ternary (including `?:`). A multi-catch
+counts once. Each `&&`, `||`, `and`, `or`, `??` and `??=` adds one.
+For these operators the report points to the right-hand operand. An `else`,
+`default`, `finally`, `xor` or nullsafe member access adds no point.
+
+```php
+function selectRows($rows, ...$filters) {
+    foreach ($rows as $row) {
+        if ($row) { return $row; }
+    }
+}
+```
+
+This function has five lines and two parameters. The loop gives depth one
+and the conditional reaches depth two. Cyclomatic complexity is three
+(one entry, one loop and one conditional). Cognitive complexity is also three
+(one for the loop and two for the nested conditional).
+
+## Duplication
+
+To flag repeated blocks of **100 or more PHP tokens**, put this setting at
+the top level of `briarpatch.toml`, before any `[[exceptions]]` tables.
+
+```toml
+max_duplicate_tokens = 99
+```
+
+This is an [example threshold](../research/duplication.md). The check is off
+unless configured. Try `check <directory> --report-only` first. **Baselines
+and exceptions cover function rules only.** An enabled duplication check
+enforces all matches even with `--baseline`.
+
+A token can be a variable, operator, literal or punctuation mark. For example,
+`$x = trim($s);` contains seven tokens. Comments and whitespace between
+tokens are ignored. Names, case and literal spellings must match. HTML and
+PHP tags separate blocks. Matches can begin mid-expression and span several
+functions in the same PHP block.
+
+Briarpatch prefers longer matches and reports each selected block once,
+with the locations of its disjoint copies within or across files. It omits
+overlapping alternatives. Use the ranges to review whether the copies
+should change together. Shared syntax alone can be intentional boilerplate.
+
+## Check project discovery and parsing
+
+Run the development command against a directory. Add `--list` to see each
+project-relative path and why an entry was ignored.
+
+```sh
+./target/release/briarpatch parse /path/to/project --list
+```
+
+- The scanner reads regular `.php` files as UTF-8, including hidden files.
+  Extension matching is case-insensitive. It uses the PHP 8.5 grammar
+  offline without running PHP or loading the application.
+- Inside the supplied directory, it skips symlinks, `.blade.php` templates
+  and directories named `.git`, `vendor` or `node_modules`. Each skipped
+  directory counts once. Git ignore rules do not affect selection.
+- The symbol scans (`review`, `parse --symbols` and `parse --private-methods`)
+  also recognise [extensionless PHP commands](symbols.md#scope) and
+  read the root `composer.json`. Its mappings never change file selection.
+- Plain `parse` and `--list` print the summary to standard output and
+  errors to standard error. The first parser diagnostic for each failed
+  file includes a one-based line and UTF-8 byte column when available.
+  Other files are still checked.
+- Exit `0` means the parser accepted every selected file. Exit `2` means
+  discovery, reading or parsing failed, or no PHP files were selected.
+  Successful parsing alone cannot establish that PHP will execute the
+  program or that it meets any code health limits.
+
+### Review functions and private methods
+
+Run from the package root so that the scan can see Composer's autoload
+settings as well as callers in other files.
+
+```sh
+./target/release/briarpatch review /path/to/project
+```
+
+This lists [named functions](symbols.md#named-function-review) with no
+recognised reference in the scan, followed by the private method review.
+Check for callers outside the project, in templates and in dynamic code.
+The report is advisory. It exits `0` on a complete scan or `2` with diagnostics
+and no candidates on an incomplete one. No configuration is required.
+
+### Review private methods
+
+Find private methods with no recognised reference and groups of private
+methods that only reference each other. No configuration is required.
+
+```sh
+./target/release/briarpatch parse /path/to/project --private-methods
+```
+
+The [advisory report](symbols.md#private-method-review) shows where each
+candidate is declared and which private methods reference it. Check for
+misspelled calls, framework hooks and uses outside the scan before removing
+code. Uncertain methods are counted separately. A complete review exits
+`0` even with candidates. An incomplete scan withholds the review and exits
+`2`. This option leaves `check` and baselines unchanged.
+
+### Inspect PHP type relationships
+
+Run `parse` with `--symbols` to see which declarations match each direct
+`extends`, `implements` or trait `use`. This optional [JSON report](symbols.md)
+works without a `briarpatch.toml`. Follow [class references](symbols.md#class-references)
+such as `new Invoice()` and type hints to the files that declare those types.
+For projects with a root `composer.json`,
+inspect [PSR-4 lookups](symbols.md#composer-psr-4-lookups),
+[classmap candidates and explicitly loaded files](symbols.md#classmaps-and-explicit-files)
+in production and development. Follow [PHP includes](symbols.md#file-includes)
+from each call site to its target file when the path is known.
+[File reachability](symbols.md#file-reachability) shows one possible
+route from a web entry point, command or Composer startup file to each
+file reached. Briarpatch follows [Laravel provider files](symbols.md#laravel-provider-files)
+and [route registrations](symbols.md#laravel-route-discovery)
+from application bootstrap code. For other loading patterns,
+list the route files as [additional entry points](symbols.md#configured-entry-points)
+in `briarpatch.toml`. The report also traces
+[scoped calls](symbols.md#method-lookup) and
+[instance calls](symbols.md#instance-calls) to candidate declarations
+in classes, traits and parents.
+
+For [function calls](symbols.md#function-calls), inspect which names
+PHP can look up across files and namespaces. The report lists
+[first-class callable references](symbols.md#first-class-callable-references)
+and [callback arguments](symbols.md#string-and-array-callbacks)
+separately. The [private method review](symbols.md#private-method-review)
+traces private calls back to possible entry points. It highlights isolated
+chains and cycles for manual review and leaves CI checks unchanged.
+
+```sh
+./target/release/briarpatch parse /path/to/project --symbols
+```
