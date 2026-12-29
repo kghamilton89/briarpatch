@@ -125,19 +125,22 @@ impl Collector<'_> {
         {
             return;
         }
-        // A custom routing closure or an unpack may replace the default routes.
-        if call.args.iter().any(|arg| {
-            arg.name
-                .as_ref()
-                .is_none_or(|n| n.parts_slice() == ["using"])
-        }) {
-            return;
+        // A custom callback can replace web and API routing. Laravel
+        // registers commands and broadcast channels independently.
+        let mut custom_routing = false;
+        for arg in call.args.iter() {
+            let (Some(name), ArgKind::Value(value)) = (&arg.name, &arg.kind) else {
+                return;
+            };
+            if name.parts_slice() == ["using"] && !matches!(unwrapped(value).kind, ExprKind::Null) {
+                custom_routing = true;
+            }
         }
         for arg in call.args.iter() {
             let Some(name) = &arg.name else { continue };
             let kind = match name.parts_slice() {
-                ["web"] => "web",
-                ["api"] => "api",
+                ["web"] if !custom_routing => "web",
+                ["api"] if !custom_routing => "api",
                 ["commands"] => "commands",
                 ["channels"] => "channels",
                 _ => continue,

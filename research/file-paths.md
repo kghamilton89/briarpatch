@@ -99,6 +99,21 @@ closures in temporary copies. All files remain present. The paths disappear
 when the registrations disappear. This tests file discovery only. It cannot
 establish which handler runs for a given request.
 
+### Custom routing in Koel
+
+In the same Koel snapshot, `bootstrap/app.php` supplies its own routing
+callback. Lines 37 and 38 register commands and broadcast channels
+separately. Before this change the callback hid both registrations from
+Briarpatch. The channels file was still reachable through a provider.
+
+With no configured entry points, `parse --symbols` now traces
+`bootstrap/app.php` → `routes/console.php` → `app/Jobs/RunCommandJob.php`.
+It also shows a direct path to `routes/channels.php`. In a temporary copy,
+removing the `commands` argument alone dropped both new files from the
+trace. Removing only `channels` restored the path through
+`app/Providers/BroadcastServiceProvider.php`. Both changes left the
+Subsonic registration intact.
+
 ## Called and dormant helpers
 
 Each two-file example has one entry point and one helper containing a

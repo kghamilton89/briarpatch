@@ -34,9 +34,10 @@ still need a configured route file. [Provider discovery](docs/symbols.md#laravel
 keeps the BookStack paths intact after removing an incidental middleware
 reference. The [independent route group study](research/file-paths.md#laravel-route-groups)
 now traces 47 LinkAce controllers and 51 Koel Subsonic controllers through
-three literal route files. Next, check command and channel registrations
-when an application supplies its own routing closure. Keep untraced files
-off the review list.
+three literal route files. [Koel's custom routing callback](research/file-paths.md#custom-routing-in-koel)
+also preserves the separate command and broadcast channel registrations.
+Next, check which Laravel conventions still leave registered files
+untraced across the sample applications. Keep those files off the review list.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
