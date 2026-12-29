@@ -103,8 +103,11 @@ licences and `zmij` uses MIT.
 
 The [acceptance test](tests/check.rs) copies the [sample](examples/php)
 into a temporary project and checks all three outcomes in both formats.
-[GitHub Actions](.github/workflows/ci.yml) runs those tests and checks
-the sample with the release binary.
+[Rust checks](.github/workflows/ci.yml) run those tests on Linux.
+The [release binary workflow](.github/workflows/binaries.yml) also runs
+the sample and both integration suites against native release builds on
+Linux, macOS and Windows. Each job logs the Rust host target. These checks
+cover the runner's own architecture and do not publish artifacts.
 
 ## Parser evaluation
 

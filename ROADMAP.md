@@ -37,8 +37,9 @@ measurements produced identical output and exit codes over six runs.
 Eight incomplete scans returned explicit errors. The timings cover fresh
 processes with the operating system's file cache intact.
 
-**Next is M14, distribution and documentation.** Start by building and
-smoke-testing release binaries on Linux, macOS and Windows.
+**M14 is underway.** The [release binary workflow](.github/workflows/binaries.yml)
+builds and tests Briarpatch on Linux, macOS and Windows. Next, package
+the binaries with licence notices and verify the archives before release.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

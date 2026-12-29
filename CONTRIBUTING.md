@@ -20,3 +20,19 @@ Remove private code, personal data and credentials before posting.
 
 If a change affects how a score is calculated, show the before and after scores
 on the same example so reviewers can assess the trade-off.
+
+## Reproduce the release binary checks
+
+The [release binary workflow](.github/workflows/binaries.yml) runs on Linux,
+macOS and Windows. It skips changes confined to Markdown, assets, docs and
+research. You can also run it manually from the Actions tab.
+
+```sh
+rustc -vV
+cargo run --locked --release -- --version
+cargo run --locked --release -- check examples/php
+cargo test --locked --release --test check --test parse
+```
+
+The sample should pass with one PHP file and zero violations. The tests
+also check that a violation exits 1 and an incomplete scan exits 2.

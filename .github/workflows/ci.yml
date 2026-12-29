@@ -29,7 +29,3 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test rules and sample project outcomes in text and JSON
         run: cargo test --locked
-      - name: Build and run the CLI
-        run: cargo run --locked --release -- --version
-      - name: Check the sample PHP project
-        run: ./target/release/briarpatch check examples/php
