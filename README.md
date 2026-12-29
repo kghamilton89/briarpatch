@@ -6,9 +6,10 @@ Briarpatch aims to catch overly complex, duplicated and unused PHP code in pull
 requests. Developers should be able to reproduce every finding locally with
 the same analysis engine, project configuration and baseline that CI uses.
 
-**Status** — Early development. Five [function health checks](#function-health)
+**Status** — Working alpha from source. Five [function health checks](#function-health)
 run locally and in [GitHub Actions](docs/ci.md). Text and JSON reports include
-the evidence behind each finding. Baselines and exceptions are planned.
+the evidence behind each finding. Try [report-only checks](docs/ci.md#report-only-checks)
+on an existing application. Baselines and exceptions are planned.
 
 ## Try the CI example
 
@@ -68,7 +69,8 @@ src/Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)
 | 2 | Configuration was invalid, the scan was incomplete or no PHP files were selected. Findings from successfully checked files are still shown. |
 
 Use `--format json` after the directory to get a [machine-readable report](docs/ci.md#json-report).
-The exit codes are the same in both formats.
+The exit codes are the same in both formats. Add `--report-only` to return
+0 for a completed scan with findings. Incomplete scans still return 2.
 
 Configure at least one limit. Each must be an integer from 0 to 4,294,967,295.
 Omitting a rule disables it. A score equal to the limit passes.
@@ -76,19 +78,20 @@ Missing files, symlinks in place of the configuration file, unknown keys and
 duplicate settings fail the check. File selection follows the rules below.
 Very deep expression trees can exceed the visitor's 512-level recursion
 budget and produce an incomplete result. Configuration and rule names may
-change before alpha.
+change during alpha.
 
 ## Function health
 
-Choose any combination of these settings in `briarpatch.toml`. These values
-are examples. Briarpatch imposes no default thresholds.
+Choose any combination of these settings in `briarpatch.toml`. These starting
+points come from [testing three PHP projects](research/calibration/README.md).
+Briarpatch imposes no default thresholds.
 
 ```toml
 max_cognitive_complexity = 15
 max_function_lines = 80
-max_parameters = 5
+max_parameters = 7
 max_nesting = 4
-max_cyclomatic_complexity = 10
+max_cyclomatic_complexity = 15
 ```
 
 | Setting | What counts |

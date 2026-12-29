@@ -85,7 +85,13 @@ function canPublish(bool $verified, bool $blocked): bool
     assert!(text.contains("5:9 if +2 (1 decision, 1 nesting)"));
     assert_eq!(project.check(1).stdout, output.stdout);
 
+    assert_eq!(project.run(&["--report-only"], 0).stdout, output.stdout);
     let json = project.json(1);
+    let advisory = project.run(&["--format", "json", "--report-only"], 0);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&advisory.stdout).unwrap(),
+        json
+    );
     assert_eq!(json["status"], "violations");
     assert_eq!(
         json["findings"],
@@ -106,6 +112,11 @@ function canPublish(bool $verified, bool $blocked): bool
     assert!(mixed.stderr.starts_with(b"Broken.php:6:13:"));
     assert!(String::from_utf8_lossy(&mixed.stdout).contains("Violations: 1"));
     let incomplete = project.json(2);
+    let advisory = project.run(&["--report-only", "--format", "json"], 2);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&advisory.stdout).unwrap(),
+        incomplete
+    );
     assert_eq!(incomplete["status"], "incomplete");
     assert_eq!(incomplete["findings"], json["findings"]);
     assert_eq!(incomplete["errors"][0]["path"], "Broken.php");

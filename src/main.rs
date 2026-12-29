@@ -4,9 +4,10 @@ mod project;
 mod report;
 
 use engine::Config;
-use report::{Format, Report};
+use report::{Format, Mode, Report};
 use std::{
     env,
+    ffi::OsString,
     io::{self, Write},
     path::Path,
     process::ExitCode,
@@ -14,13 +15,14 @@ use std::{
 
 const HELP: &str = "Briarpatch — code health for PHP
 
-Usage: briarpatch check <directory> [--format text|json]
+Usage: briarpatch check <directory> [--format text|json] [--report-only]
        briarpatch parse <directory> [--list]
        briarpatch [OPTIONS]
 
   check          Apply the limits configured in briarpatch.toml
   parse          Check discovery and PHP parsing only
   --format       Write a text (default) or JSON check report
+  --report-only  Show violations without failing a complete check
   --list         Show parsed and ignored paths as well as errors
   -h, --help     Show this help
   -V, --version  Print the version
@@ -35,18 +37,8 @@ fn main() -> ExitCode {
         [flag] if flag == "-V" || flag == "--version" => {
             println!("briarpatch {}", env!("CARGO_PKG_VERSION"));
         }
-        [command, root] if command == "check" => return check(Path::new(root), Format::Text),
-        [command, root, flag, format]
-            if command == "check"
-                && flag == "--format"
-                && (format == "text" || format == "json") =>
-        {
-            let format = if format == "json" {
-                Format::Json
-            } else {
-                Format::Text
-            };
-            return check(Path::new(root), format);
+        [command, root, options @ ..] if command == "check" => {
+            return check(Path::new(root), options);
         }
         [command, root] if command == "parse" => return parse(Path::new(root), false),
         [command, root, flag] if command == "parse" && flag == "--list" => {
@@ -60,12 +52,35 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn check(root: &Path, format: Format) -> ExitCode {
+fn check(root: &Path, options: &[OsString]) -> ExitCode {
+    let mut format = None;
+    let mut mode = Mode::Enforce;
+    let mut args = options.iter();
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--report-only") if mode == Mode::Enforce => mode = Mode::ReportOnly,
+            Some("--format") if format.is_none() => {
+                format = match args.next().and_then(|value| value.to_str()) {
+                    Some("text") => Some(Format::Text),
+                    Some("json") => Some(Format::Json),
+                    _ => {
+                        eprintln!("Expected --format text or --format json.");
+                        return ExitCode::from(2);
+                    }
+                };
+            }
+            _ => {
+                eprintln!("Unknown or repeated check option. Run 'briarpatch --help'.");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
     let report = match Config::load(root) {
         Ok(config) => Report::from_entries(project::scan(root, Some(&config))),
         Err(message) => Report::config_error(message),
     };
-    write_report(report, format)
+    write_report(report, format.unwrap_or(Format::Text), mode)
 }
 
 fn parse(root: &Path, list: bool) -> ExitCode {
@@ -73,15 +88,15 @@ fn parse(root: &Path, list: bool) -> ExitCode {
     if list {
         report::list_files(&entries);
     }
-    write_report(Report::from_entries(entries), Format::Parse)
+    write_report(Report::from_entries(entries), Format::Parse, Mode::Enforce)
 }
 
-fn write_report(report: Report, format: Format) -> ExitCode {
+fn write_report(report: Report, format: Format, mode: Mode) -> ExitCode {
     let mut out = io::BufWriter::new(io::stdout().lock());
     let result = report.write(&mut out, format);
     if let Err(error) = result.and_then(|_| out.flush()) {
         eprintln!("Could not write report: {error}");
         return ExitCode::from(2);
     }
-    report.exit_code()
+    report.exit_code(mode)
 }

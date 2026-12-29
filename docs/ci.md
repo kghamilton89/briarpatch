@@ -48,11 +48,27 @@ To reproduce the job locally, build the same revision using the
 [build instructions](../README.md#build-locally) and pass the project directory
 to `check`. The scan itself works offline without installing PHP or Composer.
 
+## Report-only checks
+
+When adopting Briarpatch, add `--report-only` to the final command in the
+workflow. Pin a revision that includes this option. Review the
+[initial limits](../research/calibration/README.md) against your own code.
+
+```sh
+./briarpatch/target/release/briarpatch check app --report-only
+```
+
+A completed scan exits 0 even with findings. The text and JSON stay identical
+to the enforced run, including JSON status `violations`. Consumers should
+read the report to determine whether there were findings. Configuration
+errors, incomplete scans and output failures still exit 2. Remove the flag
+when the team is ready to enforce the configured limits.
+
 ## JSON report
 
 Append `--format json` to the check command for one JSON object on standard
 output. Redirect it to a file if another step needs to read it. Preserve
-the command's exit code so CI can distinguish all three outcomes.
+the command's exit code. The table shows the default enforced behaviour.
 
 ```sh
 ./target/release/briarpatch check examples/php --format json

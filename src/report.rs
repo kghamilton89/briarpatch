@@ -9,6 +9,12 @@ use std::{
     process::ExitCode,
 };
 
+#[derive(PartialEq)]
+pub enum Mode {
+    Enforce,
+    ReportOnly,
+}
+
 pub enum Format {
     Text,
     Json,
@@ -110,9 +116,10 @@ impl Report {
         }
     }
 
-    pub fn exit_code(&self) -> ExitCode {
+    pub fn exit_code(&self, mode: Mode) -> ExitCode {
         match self.status {
             Status::Passed => ExitCode::SUCCESS,
+            Status::Violations if mode == Mode::ReportOnly => ExitCode::SUCCESS,
             Status::Violations => ExitCode::from(1),
             Status::Incomplete => ExitCode::from(2),
         }
