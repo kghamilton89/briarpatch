@@ -344,6 +344,14 @@ A stored pair such as `[static::class, $method]` can also trigger this
 precaution. A matching string or a call on an unknown receiver can hide
 an individual use (`possible_name`).
 
+A computed method name can have a fixed beginning or ending. For example,
+`$this->{"get{$driver}Arguments"}()` can point to `getMysqlArguments` or
+`getArguments`. Both get a `dynamic_dispatch` hint. This call alone leaves
+`getConnection` available for review. The same applies to concatenation
+such as `'get' . $driver . 'Arguments'`. The call itself remains dynamic
+with no resolved target. A bare `$this->$method()` still puts all private
+methods in doubt.
+
 A direct call like `$next($request)` still appears as `dynamic` in
 `function_calls`. It can leave unrelated private methods available for
 review when the method takes a by-value `\Closure $next` and only ever

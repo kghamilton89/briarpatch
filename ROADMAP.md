@@ -8,10 +8,11 @@ alpha builds from source and supports baselines, reviewed exceptions,
 **M11 is in progress.** The [private method review](research/private-methods.md)
 traces chains and cycles and covers [indirect calls](research/private-methods.md#indirect-calls).
 [Controlled changes](research/private-methods.md#controlled-changes)
-surfaced 76.0% of isolated helpers after accounting for [direct closure calls](research/private-methods.md#direct-closure-calls).
-All 12,229 connected controls stayed off the review list.
-Next, examine computed method names with a fixed prefix or suffix. Keep
-fully variable method names uncertain.
+surfaced 76.5% of isolated helpers after accounting for [computed method names](research/private-methods.md#computed-method-names).
+All 15,723 connected controls stayed off the review list.
+Next, validate private method review on independently labelled examples
+outside the three calibration projects. Report missed uses and missed
+candidates separately before tuning further.
 Keep the review advisory. A missing reference alone cannot prove a declaration is unused.
 
 These are planning estimates in focused engineering days, including verification.

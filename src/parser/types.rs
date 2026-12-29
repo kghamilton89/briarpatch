@@ -9,9 +9,9 @@ use crate::symbols::methods::{
 };
 use crate::symbols::{Declaration, Kind, Link, Relation, Resolution, private::Hints};
 use php_ast::{
-    CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr,
-    ExprKind, Ident, MethodDecl, Name, Program, Span, Stmt, StmtKind, TraitAdaptationKind,
-    TraitUseDecl,
+    BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember,
+    EnumMemberKind, Expr, ExprKind, Ident, MethodDecl, Name, Program, Span, Stmt, StmtKind,
+    StringPart, TraitAdaptationKind, TraitUseDecl,
     resolve::{NameContext, NameResolver, ResolvedName, SpecialClass},
     visitor::{self, Visitor},
 };
@@ -70,6 +70,34 @@ fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'ar
         expr = inner;
     }
     expr
+}
+
+// Inspect only the first and last operands of concatenation or interpolation.
+// A conversion, variable or conditional at either end leaves that end open.
+fn method_edges<'a>(method: &'a Expr<'_, '_>) -> (&'a [u8], &'a [u8]) {
+    // A standalone literal that failed identifier validation stays unknown.
+    if matches!(unwrapped(method).kind, ExprKind::String(_)) {
+        return (&[], &[]);
+    }
+    let edge = |mut expr: &'a Expr<'_, '_>, first: bool| -> &'a [u8] {
+        loop {
+            match &unwrapped(expr).kind {
+                ExprKind::Binary(op) if op.op == BinaryOp::Concat => {
+                    expr = if first { op.left } else { op.right };
+                }
+                ExprKind::String(text) => return text.as_bytes(),
+                ExprKind::InterpolatedString(parts) if parts.len() > 1 => {
+                    let part = if first { parts.first() } else { parts.last() };
+                    return match part {
+                        Some(StringPart::Literal(text)) => text.as_bytes(),
+                        _ => &[],
+                    };
+                }
+                _ => return &[],
+            }
+        }
+    };
+    (edge(method, true), edge(method, false))
 }
 
 fn visibility(value: php_ast::Visibility) -> Visibility {
@@ -281,14 +309,18 @@ impl Collector<'_> {
             }
             _ => None,
         };
-        // Trait calls have no single consuming class at parse time.
-        if name.is_none()
-            || self.in_trait()
+        if name.is_none() {
+            if let Some(owner) = self.scope.owner {
+                let (prefix, suffix) = method_edges(method);
+                self.parsed.types[owner].hints.computed_use(prefix, suffix);
+            }
+        } else if self.in_trait()
             || matches!(
                 receiver,
                 Receiver::Dynamic | Receiver::LateStatic | Receiver::This { scope: None }
             )
         {
+            // Trait calls have no single consuming class at parse time.
             self.possible_use(name.as_deref());
         }
         Call {
