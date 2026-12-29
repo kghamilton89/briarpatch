@@ -1,10 +1,11 @@
 //! Inspect only arguments with a known callback contract. The same array or
 //! string elsewhere can be ordinary data.
 use super::{
-    Collector, Expr, ExprKind, FunctionName, Lookup, Receiver, Reference, Resolution, unwrapped,
+    Collector, Expr, ExprKind, FunctionName, Lookup, Operator, Receiver, Reference, Resolution,
+    unwrapped,
 };
 use crate::symbols::callables::{Callback, CallbackValue, Form};
-use php_ast::{Arg, ArgKind, ArrayElementKind, FunctionCallExpr, StaticMethodCallExpr};
+use php_ast::{Arg, ArgKind, ArrayElement, ArrayElementKind, FunctionCallExpr};
 
 impl Collector<'_> {
     pub(super) fn callback_argument(
@@ -25,22 +26,25 @@ impl Collector<'_> {
         self.callback_parameter(&call.args, builtin, namespace_candidate, position)
     }
 
-    pub(super) fn closure_callback(
-        &self,
-        receiver: &Receiver,
-        call: &StaticMethodCallExpr<'_, '_>,
-    ) -> Option<Callback> {
-        let (Receiver::Named { name }, ExprKind::Identifier(method)) =
-            (receiver, &call.method.kind)
-        else {
-            return None;
-        };
-        if !name.eq_ignore_ascii_case("Closure")
-            || !method.as_str().eq_ignore_ascii_case("fromCallable")
+    pub(super) fn scoped_call(
+        &mut self,
+        class: &Expr<'_, '_>,
+        method: &Expr<'_, '_>,
+        operator: Operator,
+        args: &[Arg<'_, '_>],
+    ) {
+        let call = self.method_use(self.receiver(class), method, operator);
+        if matches!(&call.receiver, Receiver::Named { name } if name.eq_ignore_ascii_case("Closure"))
+            && call
+                .name
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case("fromCallable"))
+            && let Some(callback) =
+                self.callback_parameter(args, "Closure::fromCallable".into(), None, 0)
         {
-            return None;
+            self.parsed.callbacks.push(callback);
         }
-        self.callback_parameter(&call.args, "Closure::fromCallable".into(), None, 0)
+        self.parsed.calls.push(call);
     }
 
     fn callback_parameter(
@@ -50,40 +54,91 @@ impl Collector<'_> {
         namespace_candidate: Option<&FunctionName>,
         position: usize,
     ) -> Option<Callback> {
-        for (i, arg) in args.iter().enumerate() {
-            // Unpacking may fill positional and named arguments.
-            let ArgKind::Value(expr) = &arg.kind else {
-                return None;
-            };
-            let selected = match &arg.name {
-                Some(name) => name.parts_slice() == ["callback"],
-                None => i == position,
-            };
-            if selected {
-                let (form, value) = self.callback_value(expr)?;
-                let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
-                return Some(Callback {
-                    caller: self.scope.method,
-                    builtin,
-                    namespace_candidate: namespace_candidate.map(|local| local.name.clone()),
-                    form,
-                    line,
-                    column,
-                    value,
-                });
-            }
-        }
-        None
+        let arg = callback_slot(args, position)?;
+        let (form, value) = match &arg.kind {
+            ArgKind::Value(expr) => self.callback_value(expr)?,
+            ArgKind::Spread(_) => (Form::Unpack, CallbackValue::Dynamic),
+            _ => return None,
+        };
+        let (line, column) = self
+            .map
+            .offset_to_line_col(arg.value()?.span.start)
+            .to_one_based();
+        Some(Callback {
+            caller: self.scope.method,
+            owner: self.scope.owner.map(|i| {
+                let ty = &self.parsed.types[i];
+                (ty.line, ty.column)
+            }),
+            builtin,
+            namespace_candidate: namespace_candidate.map(|local| local.name.clone()),
+            form,
+            line,
+            column,
+            value,
+        })
     }
 
     // A stored [$this, $method] can escape to code outside the known
     // callback contracts. It warrants caution, not a resolved reference.
-    pub(super) fn computed_local_callback(&self, expr: &Expr<'_, '_>) -> bool {
-        let Some((_, CallbackValue::Method { receiver, name, .. })) = self.callback_value(expr)
-        else {
-            return false;
+    pub(super) fn computed_local_callback(&self, items: &[ArrayElement<'_, '_>]) -> bool {
+        let local = |receiver: Receiver| match receiver {
+            Receiver::This { .. } | Receiver::Current { .. } | Receiver::LateStatic => true,
+            Receiver::Named { name } => self
+                .scope
+                .owner
+                .and_then(|i| self.parsed.types[i].name.as_deref())
+                .is_some_and(|owner| owner.eq_ignore_ascii_case(&name)),
+            _ => false,
         };
-        name.is_none() && matches!(receiver, Receiver::This { .. } | Receiver::Current { .. })
+        match self.array_callback(items) {
+            Some(CallbackValue::Method {
+                receiver,
+                name: None,
+                ..
+            }) => local(receiver),
+            Some(CallbackValue::Dynamic) => items.iter().any(|item| {
+                !matches!(item.kind, ArrayElementKind::Spread(_))
+                    && self
+                        .callback_receiver(unwrapped(item.value()))
+                        .is_some_and(local)
+            }),
+            _ => false,
+        }
+    }
+
+    fn array_callback(&self, items: &[ArrayElement<'_, '_>]) -> Option<CallbackValue> {
+        if items
+            .iter()
+            .any(|e| matches!(e.kind, ArrayElementKind::Spread(_)))
+        {
+            return Some(CallbackValue::Dynamic);
+        }
+        let [first, second] = items else {
+            return None;
+        };
+        let (owner, method) = match (slot(first, Slot::Owner), slot(second, Slot::Method)) {
+            (Slot::Owner, Slot::Method) => (first, second),
+            (Slot::Method, Slot::Owner) => (second, first),
+            (Slot::Other, _) | (_, Slot::Other) => return None,
+            (Slot::Unknown, _) | (_, Slot::Unknown) => {
+                return Some(CallbackValue::Dynamic);
+            }
+            _ => return None,
+        };
+        let (owner, method) = (owner.value(), method.value());
+        let receiver = self.callback_receiver(unwrapped(owner))?;
+        let value = match &unwrapped(method).kind {
+            ExprKind::String(method) => method_callback(receiver, method.to_str()?)?,
+            ExprKind::Array(_) => return None,
+            kind if skip_callback(kind) => return None,
+            _ => CallbackValue::Method {
+                receiver,
+                name: None,
+                lookup: Lookup::Incomplete,
+            },
+        };
+        Some(value)
     }
 
     fn callback_value(&self, expr: &Expr<'_, '_>) -> Option<(Form, CallbackValue)> {
@@ -99,31 +154,7 @@ impl Collector<'_> {
                 };
                 Some((Form::String, value))
             }
-            ExprKind::Array(items) => {
-                let [first, second] = &items[..] else {
-                    return None;
-                };
-                if first.key.is_some() || second.key.is_some() {
-                    return None;
-                }
-                let (ArrayElementKind::Value(owner), ArrayElementKind::Value(method)) =
-                    (&first.kind, &second.kind)
-                else {
-                    return None;
-                };
-                let receiver = self.callback_receiver(unwrapped(owner))?;
-                let value = match &unwrapped(method).kind {
-                    ExprKind::String(method) => method_callback(receiver, method.to_str()?)?,
-                    ExprKind::Array(_) => return None,
-                    kind if skip_callback(kind) => return None,
-                    _ => CallbackValue::Method {
-                        receiver,
-                        name: None,
-                        lookup: Lookup::Incomplete,
-                    },
-                };
-                Some((Form::Array, value))
-            }
+            ExprKind::Array(items) => Some((Form::Array, self.array_callback(items)?)),
             kind if skip_callback(kind) => None,
             _ => Some((Form::Expression, CallbackValue::Dynamic)),
         }
@@ -140,6 +171,52 @@ impl Collector<'_> {
             },
             _ => Some(self.instance_receiver(owner)),
         }
+    }
+}
+
+// An explicit named callback can follow an unpack. Otherwise the first
+// spread before or at the callback slot may supply it, even by name.
+fn callback_slot<'a, 'arena, 'src>(
+    args: &'a [Arg<'arena, 'src>],
+    position: usize,
+) -> Option<&'a Arg<'arena, 'src>> {
+    let mut spread = None;
+    for (i, arg) in args.iter().enumerate() {
+        if let Some(name) = &arg.name {
+            if name.parts_slice() == ["callback"] {
+                return Some(arg);
+            }
+        } else if matches!(arg.kind, ArgKind::Spread(_)) {
+            spread.get_or_insert(arg);
+        } else if i == position && spread.is_none() {
+            return Some(arg);
+        }
+    }
+    spread
+}
+
+// Only literal keys can establish both slots without evaluating PHP.
+enum Slot {
+    Owner,
+    Method,
+    Other,
+    Unknown,
+}
+
+fn slot(item: &ArrayElement<'_, '_>, implicit: Slot) -> Slot {
+    let Some(key) = &item.key else {
+        return implicit;
+    };
+    match &unwrapped(key).kind {
+        ExprKind::Int(0) => Slot::Owner,
+        ExprKind::Int(1) => Slot::Method,
+        ExprKind::String(s) => match s.to_str() {
+            Some("0") => Slot::Owner,
+            Some("1") => Slot::Method,
+            _ => Slot::Other,
+        },
+        ExprKind::Int(_) => Slot::Other,
+        _ => Slot::Unknown,
     }
 }
 
@@ -198,7 +275,7 @@ fn qualified_literal(text: &str) -> Option<String> {
     name.split('\\').all(identifier).then(|| name.to_owned())
 }
 
-fn identifier(name: &str) -> bool {
+pub(super) fn identifier(name: &str) -> bool {
     !name.is_empty()
         && name.bytes().enumerate().all(|(i, b)| {
             b == b'_' || b.is_ascii_alphabetic() || !b.is_ascii() || (i > 0 && b.is_ascii_digit())

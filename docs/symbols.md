@@ -85,6 +85,11 @@ ignores ASCII case and follows [PHP method precedence](https://www.php.net/manua
 through local declarations, nested traits and parent classes. A class
 using `as` or `insteadof` has `trait_adaptations: true`.
 
+A braced string literal such as `$this->{'save'}()` or `self::{'boot'}()`
+supplies an exact method name. The same lookup applies to first-class
+references such as `$this->{'save'}(...)`. A variable or concatenation
+inside the braces leaves the name unknown.
+
 | Call status | Meaning |
 | --- | --- |
 | `candidate` | `target` indexes `symbols` and `method` indexes that type's `methods`. |
@@ -242,22 +247,29 @@ so `'valid'` alone would look for a global function. The assignment to
 | Second | `array_filter`, `array_reduce`, `array_walk`, `array_walk_recursive`, `preg_replace_callback`, `uasort`, `uksort`, `usort` |
 
 - A named `callback:` argument works in any order. Each entry gives the
-  `builtin`, `form` (`string`, `array` or `expression`), `kind` (`function`,
+  `builtin`, `form` (`string`, `array`, `expression` or `unpack`), `kind` (`function`,
   `method` or `dynamic`), path and position of the argument value.
   Function and method targets use the same indices and statuses as
   first-class references.
 - `namespace_candidate` records a possible local function PHP checks before
   falling back to the builtin. A complete scan skips this interpretation
   when it finds a declaration of that local function.
-- Supported values include `'ClassName::method'` and unkeyed pairs such as
-  `[$this, 'method']`. An unknown receiver stays dynamic. For a computed
-  method such as `[$this, $name]`, the entry keeps the receiver, sets
-  `name` to null and reports `status` as `dynamic` on a complete scan.
+- Supported values include `'ClassName::method'` and `[$this, 'method']`.
+  In a two-item array the receiver goes at index 0 and the method at
+  index 1. Literal keys work in either order, including numeric strings
+  such as `[1 => 'save', '0' => $this]`. An unknown receiver stays dynamic.
+  For a computed method such as `[$this, $name]`, the entry keeps the
+  receiver, sets `name` to null and reports `status` as `dynamic` on a
+  complete scan.
 - Passing `$handler` to `call_user_func` gives an `expression` entry with
   kind `dynamic`. It records a possible use with no target. Briarpatch
   never evaluates the expression or traces it through assignments.
-- The scan skips unpacked arguments that could fill the callback slot,
-  keyed arrays, null and inline closures. First-class callable creation
+- If [argument unpacking](https://www.php.net/manual/en/functions.arguments.php)
+  could supply the callback, `form` is `unpack`. The location points to the
+  first such expression. An explicit `callback:` after it takes precedence.
+  An array with a spread or an unresolved pair of keys keeps `form` as
+  `array`. Both uncertain forms have kind `dynamic` and no target.
+- The scan skips null and inline closures. First-class callable creation
   remains in `callable_references`.
 
 ## Function calls
@@ -310,8 +322,9 @@ with bodies in named classes. It skips names beginning with `__`. In the
 Reasons include duplicate declarations (`ambiguous_declaration`), a method
 attribute (`attribute`) and traits used by the class (`trait_use`). A computed
 call or callback can put the whole class in doubt (`dynamic_dispatch`).
-A matching string or a call on an unknown receiver can hide an individual
-use (`possible_name`).
+A stored pair such as `[static::class, $method]` can also trigger this
+precaution. A matching string or a call on an unknown receiver can hide
+an individual use (`possible_name`).
 
 For a `referenced` method, inspect `reachability` to see where the chain
 of references starts. In the example above, `prepare` has an `entry_path`

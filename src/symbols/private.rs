@@ -5,7 +5,7 @@ use super::{
     methods::{Call, Lookup, Method, Visibility},
 };
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -115,7 +115,17 @@ pub(super) fn review(
             record(&site.path, call.caller, call.lookup);
         }
     }
+    // Only retained builtin callbacks count. A project function can shadow
+    // a builtin in another file, after the parser collected the argument.
+    let mut dynamic = HashSet::new();
     for site in &evidence.callback_arguments {
+        if matches!(
+            site.item.value,
+            CallbackValue::Dynamic | CallbackValue::Method { name: None, .. }
+        ) && let Some(owner) = site.item.owner
+        {
+            dynamic.insert((site.path.as_str(), owner));
+        }
         if let CallbackValue::Method { lookup, .. } = &site.item.value {
             record(&site.path, site.item.caller, *lookup);
         }
@@ -128,6 +138,9 @@ pub(super) fn review(
         };
         if ty.hints.names.is_empty() {
             continue;
+        }
+        if dynamic.contains(&(symbol.path.as_str(), (ty.line, ty.column))) {
+            ty.hints.dynamic = true;
         }
         let class_reason = if types[&name.to_ascii_lowercase()].len() > 1 {
             Some(Reason::AmbiguousDeclaration)

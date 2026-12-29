@@ -1,7 +1,7 @@
 mod callbacks;
 
 use super::{Diagnostic, Parsed, qualified};
-use crate::symbols::callables::{Callback, CallbackValue, Function, FunctionName, Reference};
+use crate::symbols::callables::{Function, FunctionName, Reference};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
@@ -48,6 +48,7 @@ struct Scope {
     owner: Option<usize>,
     method: Option<(u32, u32)>,
     has_this: bool,
+    method_literal: Option<u32>,
 }
 
 struct Collector<'a> {
@@ -81,6 +82,7 @@ impl Collector<'_> {
             owner: Some(self.parsed.types.len()),
             method: None,
             has_this: false,
+            method_literal: None,
         };
         self.parsed.types.push(Declaration {
             kind,
@@ -230,16 +232,6 @@ impl Collector<'_> {
         }
     }
 
-    fn record_callback(&mut self, callback: Callback) {
-        if matches!(
-            callback.value,
-            CallbackValue::Dynamic | CallbackValue::Method { name: None, .. }
-        ) {
-            self.possible_use(None);
-        }
-        self.parsed.callbacks.push(callback);
-    }
-
     fn call(&mut self, receiver: Receiver, method: &Expr<'_, '_>, operator: Operator) {
         let call = self.method_use(receiver, method, operator);
         self.parsed.calls.push(call);
@@ -255,9 +247,17 @@ impl Collector<'_> {
             .map
             .offset_to_line_col(method.span.start)
             .to_one_based();
-        let name = match &method.kind {
+        let name = match &unwrapped(method).kind {
             ExprKind::Identifier(id) if !matches!(operator, Operator::DynamicScoped) => {
                 Some(id.as_str().to_owned())
+            }
+            ExprKind::String(text) => {
+                // The visitor will see this literal again as a child. It
+                // already represents this call, not a second possible use.
+                self.scope.method_literal = Some(unwrapped(method).span.start);
+                text.to_str()
+                    .filter(|s| callbacks::identifier(s))
+                    .map(str::to_owned)
             }
             _ => None,
         };
@@ -395,7 +395,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             ExprKind::FunctionCall(call) => {
                 let callee = self.function_reference(call.name);
                 if let Some(callback) = self.callback_argument(call, &callee) {
-                    self.record_callback(callback);
+                    self.parsed.callbacks.push(callback);
                 } else if matches!(callee, Reference::Dynamic { .. }) {
                     self.possible_use(None);
                 }
@@ -412,28 +412,22 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             ExprKind::Closure(closure) if closure.is_static => self.scope.has_this = false,
             ExprKind::ArrowFunction(arrow) if arrow.is_static => self.scope.has_this = false,
             ExprKind::Array(items) if items.len() == 2 && self.scope.owner.is_some() => {
-                if self.computed_local_callback(expr) {
+                if self.computed_local_callback(items) {
                     self.possible_use(None);
                 }
             }
-            ExprKind::String(text) => {
+            ExprKind::String(text) if self.scope.method_literal != Some(expr.span.start) => {
                 if let Some(value) = text.to_str() {
                     let method = value.rsplit_once("::").map_or(value, |(_, method)| method);
                     self.possible_use(Some(method));
                 }
             }
             ExprKind::StaticMethodCall(call) => {
-                let receiver = self.receiver(call.class);
-                if let Some(callback) = self.closure_callback(&receiver, call) {
-                    self.record_callback(callback);
-                }
-                self.call(receiver, call.method, Operator::Scoped)
+                self.scoped_call(call.class, call.method, Operator::Scoped, &call.args)
             }
-            ExprKind::StaticMethodCallDynamic(call) => self.call(
-                self.receiver(call.class),
-                call.method,
-                Operator::DynamicScoped,
-            ),
+            ExprKind::StaticMethodCallDynamic(call) => {
+                self.scoped_call(call.class, call.method, Operator::DynamicScoped, &call.args)
+            }
             ExprKind::MethodCall(call) => self.call(
                 self.instance_receiver(call.object),
                 call.method,

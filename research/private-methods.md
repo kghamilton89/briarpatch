@@ -30,6 +30,14 @@ An attribute on a method in a second cycle makes that cycle and its
 downstream helpers uncertain. A protected caller gives one shared helper
 an entry path even though another caller remains uncertain.
 
+## Indirect calls
+
+The [dispatch tests](../tests/parse.rs) check five exact references including
+a reversed pair of numeric keys. A braced self-call still has no entry path.
+Seven unresolved examples keep a private method uncertain. Two controls
+keep an unrelated private method available for review when another class
+owns the stored pair or a project function shadows a builtin.
+
 ## Public source check
 
 On the [pinned projects](calibration/README.md#what-we-measured), the M10
@@ -41,6 +49,11 @@ Of those, 113 have at least one private caller in the same class,
 including self-calls. All 365 have a possible entry path. This sample
 has no independently labelled unused methods, so it cannot measure
 how many we missed.
+
+[Laravel's `Collection::zip`](https://github.com/laravel/framework/blob/bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97/src/Illuminate/Collections/Collection.php#L1799-L1805)
+supplies the callback to `array_map` through `...$params`. The scan records
+the unpack without following assignments. Reading the source shows a
+closure in the first position. No private method target is inferred.
 
 ## Reproduce
 
@@ -59,6 +72,9 @@ for path in ("bookstack/app", "laravel/src", "composer/src"):
     source = os.path.join(os.environ["corpus"], path)
     cmd = ["target/release/briarpatch", "parse", source, "--symbols"]
     report = json.loads(subprocess.check_output(cmd))
+    for site in report.get("callback_arguments", []):
+        if site["form"] == "unpack":
+            print(site["path"], site["line"], site["builtin"], site["kind"])
     reviews = [m["private_review"] for t in report["symbols"]
                for m in t.get("methods", []) if "private_review" in m]
     print(path, Counter(r.get("reachability", r["status"]) for r in reviews),

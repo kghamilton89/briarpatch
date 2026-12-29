@@ -6,10 +6,10 @@ alpha builds from source and supports baselines, reviewed exceptions,
 [PHP symbol report](docs/symbols.md).
 
 **M11 is in progress.** The [private method review](research/private-methods.md)
-traces paths through chains and cycles. Next, check missed uses in
-indirect callbacks and dynamic dispatch against labelled examples.
-Keep framework hooks and unresolved paths advisory. A missing reference
-alone cannot prove a declaration is unused.
+traces chains and cycles and covers [indirect calls](research/private-methods.md#indirect-calls).
+Next, calibrate the review against controlled changes in public source
+samples. Measure both missed methods and false alarms before considering
+enforcement. A missing reference alone cannot prove a declaration is unused.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

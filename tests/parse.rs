@@ -1014,20 +1014,24 @@ class Worker { static function send() {} }
     let report = symbols(&root, 0);
     fs::remove_dir_all(&root).unwrap();
     let sites = report["callback_arguments"].as_array().unwrap();
-    assert_eq!(sites.len(), 4, "{sites:?}");
-    assert_eq!(sites[0]["receiver"]["name"], r"App\Worker");
-    assert!(sites[0]["name"].is_null());
-    assert_eq!(sites[0]["status"], "dynamic");
-    assert!(sites[0].get("target").is_none());
-    assert_eq!(sites[1]["name"], "trim");
-    assert_eq!(sites[1]["line"], 17);
-    for (site, line) in sites[2..].iter().zip([19, 20]) {
-        assert_eq!(site["line"], line);
-        assert_eq!(site["form"], "expression");
-        assert_eq!(site["kind"], "dynamic");
-        assert!(site.get("target").is_none());
+    assert_eq!(sites.len(), 6, "{sites:?}");
+    assert_eq!(sites[1]["receiver"]["name"], r"App\Worker");
+    assert!(sites[1]["name"].is_null());
+    assert_eq!(sites[1]["status"], "dynamic");
+    assert!(sites[1].get("target").is_none());
+    assert_eq!(sites[3]["name"], "trim");
+    assert_eq!(sites[3]["line"], 17);
+    for (i, line, form) in [
+        (0, 11, "array"),
+        (2, 15, "unpack"),
+        (4, 19, "expression"),
+        (5, 20, "expression"),
+    ] {
+        assert_eq!(sites[i]["kind"], "dynamic");
+        assert_eq!(sites[i]["line"], line);
+        assert_eq!(sites[i]["form"], form);
+        assert!(sites[i].get("target").is_none());
     }
-    assert_eq!(report["callable_references"].as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -1211,4 +1215,120 @@ class Hooks {
     let callback = &methods[4]["private_review"];
     assert_eq!(callback["reachability"], "uncertain");
     assert_eq!(callback["private_callers"], serde_json::json!([2]));
+}
+
+#[test]
+fn literal_dispatch_and_indexed_callbacks_keep_their_private_targets() {
+    let root = std::env::temp_dir().join(format!("briarpatch-indexed-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+class Example {
+    public function run($args) {
+        $this->{'LOAD'}();
+        self::{'boot'}();
+        $cb = $this->{'format'}(...);
+        Closure::{'fromCallable'}([1 => 'save', 0 => $this]);
+        array_filter(...$args, callback: ['0' => $this, 'check']);
+    }
+    private function load() {}
+    private static function boot() {}
+    private function format() {}
+    private function save() {}
+    private function check($value) {}
+    private function isolated() { $this->{'isolated'}(); }
+    private function unused() {}
+}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php class {").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    for (field, index, target) in [
+        ("instance_calls", 0, 1),
+        ("static_calls", 0, 2),
+        ("callable_references", 0, 3),
+        ("callback_arguments", 0, 4),
+        ("callback_arguments", 1, 5),
+    ] {
+        let site = &report[field][index];
+        assert_eq!(site["method"], target, "{site:?}");
+        assert_eq!(site["target"], 0);
+        assert_eq!(
+            report["symbols"][0]["methods"][target]["private_review"]["reachability"],
+            "entry_path"
+        );
+        assert_eq!(partial[field][index]["status"], "incomplete");
+        assert!(partial[field][index].get("target").is_none());
+    }
+    let methods = &report["symbols"][0]["methods"];
+    assert_eq!(
+        methods[6]["private_review"]["reachability"],
+        "no_entry_path"
+    );
+    assert_eq!(methods[7]["private_review"]["status"], "no_reference_found");
+}
+
+#[test]
+fn indirect_callbacks_only_guard_local_private_methods() {
+    let root = std::env::temp_dir().join(format!("briarpatch-indirect-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut source = String::from(r"<?php namespace App; ");
+    let cases = [
+        (
+            "Pair",
+            "call_user_func([0 => $this, 1 => $name]);",
+            "uncertain",
+        ),
+        ("Args", "call_user_func(...$args);", "uncertain"),
+        (
+            "Spread",
+            "array_filter([], [$this, ...$args]);",
+            "uncertain",
+        ),
+        (
+            "Keyed",
+            "array_filter([], [$key => $this, 1 => $name]);",
+            "uncertain",
+        ),
+        ("Late", "return [static::class, $name];", "uncertain"),
+        ("Stored", "return [Stored::class, $name];", "uncertain"),
+        ("Packed", "return [$this, ...$args];", "uncertain"),
+        ("Shadow", "array_map(...$args);", "no_reference_found"),
+        (
+            "External",
+            "return [Other::class, $name];",
+            "no_reference_found",
+        ),
+    ];
+    for (name, body, _) in cases {
+        source.push_str(&format!(
+            "class {name} {{
+            function run($args, $key, $name) {{ {body} }}
+            private function hidden() {{}}
+        }}\n"
+        ));
+    }
+    fs::write(root.join("a.php"), source).unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php namespace App; function array_map(...$args) {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 4);
+    assert!(sites.iter().all(|s| s.get("target").is_none()));
+    for (i, (_, body, expected)) in cases.iter().enumerate() {
+        let review = &report["symbols"][i]["methods"][1]["private_review"];
+        assert_eq!(review["status"], *expected, "{body}");
+        if *expected == "uncertain" {
+            assert_eq!(review["reason"], "dynamic_dispatch", "{body}");
+        }
+    }
 }
