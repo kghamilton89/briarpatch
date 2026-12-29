@@ -1,3 +1,4 @@
+mod duplication;
 mod engine;
 mod parser;
 mod project;
@@ -90,11 +91,10 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
     };
     let mut counts = Declarations::default();
     let track = baseline || !config.exceptions.is_empty();
-    let mut report = Report::from_entries(project::scan(
-        root,
-        Some(&config),
-        track.then_some(&mut counts),
-    ));
+    let mut report = Report::from_scan(
+        project::scan(root, Some(&config), track.then_some(&mut counts)),
+        config.max_duplicate_tokens,
+    );
     if baseline {
         report.apply_baseline(root, &counts, &config.exceptions);
     }
@@ -103,13 +103,17 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
 }
 
 fn baseline(root: &Path) -> ExitCode {
-    let config = match Config::load(root) {
+    let mut config = match Config::load(root) {
         Ok(config) => config,
         Err(message) => {
             return write_report(Report::config_error(message), Format::Text, Mode::Enforce);
         }
     };
     let mut counts = Declarations::default();
+    // Project-wide repeats have no callable identity for a v1 baseline.
+    if config.max_duplicate_tokens.take().is_some() {
+        eprintln!("Skipping duplication. Baselines cover function rules only.");
+    }
     let report = Report::from_entries(project::scan(root, Some(&config), Some(&mut counts)));
     match report.save_baseline(root, &counts, &config.exceptions) {
         Ok(None) => write_report(report, Format::Text, Mode::Enforce),

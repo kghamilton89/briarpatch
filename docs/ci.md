@@ -67,6 +67,10 @@ when the team is ready to enforce the configured limits.
 
 ## Baselines
 
+Baselines apply to function rules. The baseline command skips
+[duplication](../README.md#duplication) and prints a reminder when it is
+enabled. Every duplication finding still counts in `check --baseline`.
+
 Choose limits and review a full scan first. Run the first command once from
 a trusted checkout of your project's base revision. Review and commit the
 generated `briarpatch.baseline.json` next to `briarpatch.toml`. Then use the
@@ -197,6 +201,12 @@ Each finding includes `path`, `line`, `column`, `rule`, `symbol`, `score`,
 | `function-lines` | `lines` gives the inclusive first and last lines. |
 | `nesting` | `deepest` gives the first location at maximum depth. |
 | `parameters` | The score is the count. The evidence array is empty. |
+| `duplication` | The score is the token count per copy. Each `copy` has a path, line, column, end_line and end_column. The end is exclusive. |
+
+Duplication groups follow function findings, ordered by the first copy.
+Their symbol is `<project>`. The top-level location repeats the first
+evidence location. Each group counts as one violation. Reports contain
+locations, so consumers can show the matches without storing source text.
 
 An error has a path, message and nullable line and column. Configuration
 errors identify `briarpatch.toml`. An empty selection identifies the root

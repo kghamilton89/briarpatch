@@ -7,6 +7,7 @@ name = "briarpatch"
 version = "0.1.0-dev"
 dependencies = [
  "php-ast",
+ "php-lexer",
  "php-rs-parser",
  "serde",
  "serde_json",

@@ -157,6 +157,9 @@ impl Report {
         };
         let mut summary = Summary::default();
         self.findings.retain_mut(|finding| {
+            if finding.rule == "duplication" {
+                return true;
+            }
             let key = (finding.symbol.to_ascii_lowercase(), finding.rule.into());
             let Some(saved) = index.get(&key) else {
                 return true;

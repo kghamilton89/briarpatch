@@ -9,7 +9,7 @@ pub struct Entry {
 }
 
 pub enum Outcome {
-    Parsed(Vec<Finding>),
+    Parsed(Vec<Finding>, Vec<crate::duplication::Token>),
     Ignored(&'static str),
     Diagnostic(Diagnostic),
     Failed(String),
@@ -89,7 +89,7 @@ fn parse_file(parser: &mut Parser, path: &Path, config: Option<&Config>) -> Outc
         Err(error) => return Outcome::Failed(error.to_string()),
     };
     match parser.parse(&source, config) {
-        Ok(findings) => Outcome::Parsed(findings),
+        Ok((findings, tokens)) => Outcome::Parsed(findings, tokens),
         Err(error) => Outcome::Diagnostic(error),
     }
 }

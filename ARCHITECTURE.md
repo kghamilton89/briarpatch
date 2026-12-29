@@ -56,8 +56,8 @@ that unexpectedly found no input files.
 and diagnostics. Only `check` reads configuration and visits successfully parsed
 trees. The [visitor](src/parser/branches.rs) records decision locations and
 nesting within each function. The [engine](src/engine.rs) scores those
-decisions and applies the configured limit. A finding belongs to one
-project-relative file. The CLI prints findings in file and declaration order.
+decisions and applies the configured limit. Function findings belong to one
+project-relative file. The CLI prints them in file and declaration order.
 
 Use TOML with Serde to validate types and reject unknown fields. Both
 libraries had releases in the last two months at the December 2026 review
@@ -184,6 +184,33 @@ record. Higher scores and ambiguous targets stay in the active findings.
 Configuration order determines the order of review notices. The report
 keeps the existing schema for projects without exceptions.
 
+## Duplicate detection
+
+When enabled, [the adapter](src/parser/tokens.rs) lexes the same source
+buffer after a successful parse. The parser drops its token stream. A
+second lexical pass lets us discard the tree after each file as before.
+`php-lexer` 0.30.1 already ships in the locked parser dependency graph.
+It shares the [parser's maintenance and BSD licence](docs/parser-decision.md)
+and adds no new package to the build. Stop at the parser's
+`__halt_compiler()` payload boundary.
+
+Intern exact pairs of token kind and spelling. The dictionary resolves
+hash collisions by equality. Give each PHP opening tag a unique ID.
+Concatenate files in path order and retain one-based source spans.
+
+[The detector](src/duplication.rs) sorts suffixes by doubling prefix
+lengths, then verifies adjacent common prefixes by comparing token IDs
+with Kasai's algorithm. A stack groups contiguous suffixes sharing a
+prefix. Cap its length by the distance between the outermost starts so a
+single overlapping occurrence cannot count twice.
+
+Consider longer candidates first, breaking ties by earliest source position
+then widest interval. Reserve disjoint copies in source order. Each interval
+can return at most one unused start for shorter matches. This greedy choice
+limits redundant reports and can omit shorter alternatives. The index uses
+linear storage and the comparison sorts cost O(n log² n) time for n tokens.
+See the [measurements](research/duplication.md) for repetitive inputs.
+
 ## Performance targets
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files
@@ -198,8 +225,6 @@ clean scan.
 - **Scoring.** Document branches, logical operator sequences, closures,
   recursion and PHP-specific constructs using hand-scored examples. Treat
   defaults as hypotheses until calibration.
-- **Duplication.** Index normalised token sequences, then verify matches against
-  the tokens before reporting ranges. Bound work on repetitive inputs.
 - **Reachability.** Track known references and unresolved dynamic uses. Cover
   routes, container bindings, jobs, listeners, model conventions and templates
   incrementally. Unsupported patterns must lower confidence.
