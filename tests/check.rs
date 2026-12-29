@@ -37,7 +37,7 @@ impl Drop for Project {
 #[test]
 fn equal_limit_passes_nesting_fails_and_incomplete_takes_precedence() {
     let project = Project::new("acceptance");
-    project.write("briarpatch.toml", "max_if_complexity = 2");
+    project.write("briarpatch.toml", "max_cognitive_complexity = 2");
     let path = "Permission.php";
     project.write(
         path,
@@ -62,7 +62,9 @@ function canPublish($verified, $blocked)
     project.write(path, nested);
     let output = project.check(1);
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("Permission.php:2:10: if-complexity in canPublish scored 3 (limit 2)"));
+    assert!(
+        text.contains("Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)")
+    );
     assert!(text.contains("4:5 if +1 (1 decision, 0 nesting)"));
     assert!(text.contains("5:9 if +2 (1 decision, 1 nesting)"));
     assert_eq!(project.check(1).stdout, output.stdout);
@@ -77,7 +79,7 @@ function canPublish($verified, $blocked)
 #[test]
 fn nested_scopes_have_independent_scores_in_source_order() {
     let project = Project::new("scopes");
-    project.write("briarpatch.toml", "max_if_complexity = 0");
+    project.write("briarpatch.toml", "max_cognitive_complexity = 0");
     project.write(
         "Z.php",
         "<?php enum Status { function ready() { if (true) {} } }",
@@ -98,7 +100,10 @@ class Example {
     let stdout = String::from_utf8(project.check(1).stdout).unwrap();
     let scores: Vec<_> = stdout
         .lines()
-        .filter_map(|line| line.split_once("if-complexity in ").map(|(_, score)| score))
+        .filter_map(|line| {
+            line.split_once("cognitive-complexity in ")
+                .map(|(_, score)| score)
+        })
         .collect();
     // Outer = 1 + 2 + 1 + 1. Neither nested declaration adds to it.
     assert_eq!(
@@ -117,12 +122,20 @@ fn invalid_policy_cannot_silently_disable_the_check() {
     let project = Project::new("config");
     project.write("valid.php", "<?php function f() {}");
     project.check(2);
+    project.write(
+        "briarpatch.toml",
+        "max_if_complexity = 2\nmax_parameters = 5",
+    );
+    let migration = String::from_utf8(project.check(2).stderr).unwrap();
+    assert!(
+        migration.contains("max_if_complexity") && migration.contains("max_cognitive_complexity")
+    );
     for invalid in [
         "",
-        "max_if_complexity = -1",
-        "max_if_complexity = 2.5",
-        "max_if_complexity = 2\ntypo = 10",
-        "max_if_complexity = 2\nmax_if_complexity = 5",
+        "max_cognitive_complexity = -1",
+        "max_cognitive_complexity = 2.5",
+        "max_cognitive_complexity = 2\ntypo = 10",
+        "max_cognitive_complexity = 2\nmax_cognitive_complexity = 5",
     ] {
         project.write("briarpatch.toml", invalid);
         assert!(project.check(2).stderr.starts_with(b"briarpatch.toml:"));
@@ -222,7 +235,7 @@ fn nested_callables_reset_depth_and_keep_their_own_paths() {
     let project = Project::new("callables");
     project.write(
         "briarpatch.toml",
-        "max_if_complexity = 1
+        "max_cognitive_complexity = 3
 max_nesting = 2
 max_parameters = 1
 max_cyclomatic_complexity = 3",
@@ -246,4 +259,101 @@ function outer($items) {
     );
     assert!(report.contains("cyclomatic-complexity in {arrow} scored 4"));
     assert!(report.contains("Violations: 2"), "{report}");
+}
+
+#[test]
+fn cognitive_points_distinguish_structural_depth_from_flat_costs() {
+    let project = Project::new("cognitive");
+    project.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    project.write(
+        "Decisions.php",
+        r"<?php
+function handle($rows) {
+    foreach ($rows as $row) {
+        try {
+            if ($row) { continue; }
+            elseif (!$rows) { return; }
+            else if ($rows) { break; }
+            else { while ($row) { break 2; } }
+        } catch (Exception | Error $e) {
+            if ($row) { return; }
+        } finally { cleanup(); }
+    }
+}
+function choose($value) {
+    switch ($value) {
+        case 0: case 1: return 1;
+        default: return match ($value) { 2, 3 => 2, default => $value ?: 3 };
+    }
+}
+function flat($user) { return $user?->name ?? 'guest'; }",
+    );
+    let report = String::from_utf8(project.check(1).stdout).unwrap();
+    // foreach 1, if 2, three alternatives 1 each, while 3, break 1,
+    // catch 2 and its nested if 3. try and finally add no depth.
+    assert!(report.contains("handle scored 15"), "{report}");
+    assert!(report.contains("while +3 (1 decision, 2 nesting)"));
+    assert!(report.contains("catch +2 (1 decision, 1 nesting)"));
+    assert!(report.contains("choose scored 6")); // switch 1, match 2, ternary 3
+    assert!(report.contains("Violations: 2"));
+
+    project.write("briarpatch.toml", "max_cognitive_complexity = 15");
+    project.check(0);
+    project.write("briarpatch.toml", "max_cognitive_complexity = 14");
+    project.check(1);
+}
+
+#[test]
+fn logical_sequences_follow_source_order_and_stop_at_expression_boundaries() {
+    let project = Project::new("logical");
+    project.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    project.write(
+        "Logic.php",
+        "<?php
+function mixed($a, $b, $c, $d, $e) {
+    return $a && ($b && $c) || $d && $e;
+}
+function separate($a, $b, $c) {
+    return pair($a || $b, $b || $c) && !($a && $b);
+}
+function keywords($a, $b, $c) {
+    return ($a and $b and $c) xor ($a or $b);
+}",
+    );
+    let report = String::from_utf8(project.check(1).stdout).unwrap();
+    assert!(report.contains("mixed scored 3"), "{report}");
+    assert!(report.contains("separate scored 4"));
+    assert!(report.contains("keywords scored 3"));
+}
+
+#[test]
+fn direct_recursion_counts_once_and_respects_scope_and_receiver() {
+    let project = Project::new("recursion");
+    project.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    project.write(
+        "Calls.php",
+        r"<?php
+namespace App;
+use App\Tree as Alias;
+function repeat() { REPEAT(); \App\repeat(); }
+function unrelated() { \unrelated(); unrelated(...); }
+class Tree extends Base {
+    function walk() { $this->walk(); $this->WALK(); }
+    static function descend() { self::descend(); }
+    static function visit() { Alias::visit(); }
+    function other($obj) {
+        $obj->other(); parent::other(); Other::other(); other();
+        $callback = fn() => $this->other();
+    }
+}",
+    );
+    let report = String::from_utf8(project.check(1).stdout).unwrap();
+    for symbol in ["repeat", "walk", "descend", "visit"] {
+        assert!(
+            report.contains(&format!("in {symbol} scored 1")),
+            "{report}"
+        );
+    }
+    assert_eq!(report.matches("direct recursion +1").count(), 4, "{report}");
+    assert!(report.contains("Violations: 4"));
 }

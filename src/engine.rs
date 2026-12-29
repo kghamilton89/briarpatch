@@ -4,7 +4,9 @@ use std::{fs, path::Path};
 #[derive(Default, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    pub max_if_complexity: Option<u32>,
+    pub max_cognitive_complexity: Option<u32>,
+    #[serde(rename = "max_if_complexity")]
+    retired_limit: Option<u32>,
     pub max_function_lines: Option<u32>,
     pub max_parameters: Option<u32>,
     pub max_nesting: Option<u32>,
@@ -20,6 +22,9 @@ impl Config {
         }
         let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
         let config: Self = toml::from_str(&text).map_err(|e| e.message().to_owned())?;
+        if config.retired_limit.is_some() {
+            return Err("max_if_complexity was retired. Use max_cognitive_complexity and review the limit because more constructs now count.".into());
+        }
         if config == Self::default() {
             return Err("configure at least one limit".into());
         }
@@ -40,7 +45,7 @@ pub struct Finding {
 }
 
 pub enum Evidence {
-    Conditions(Vec<Decision>),
+    Cognitive(Vec<Decision>),
     Lines { last: u32 },
     Parameters,
     Nesting { deepest: Location },
@@ -68,7 +73,7 @@ impl Decision {
 pub struct Metrics {
     pub last_line: u32,
     pub parameters: usize,
-    pub conditions: Vec<Decision>,
+    pub cognitive: Vec<Decision>,
     pub paths: Vec<Branch>,
     pub deepest: Option<(u32, Location)>,
 }
@@ -95,10 +100,10 @@ pub fn check_function(
         }
     };
     check(
-        "if-complexity",
-        config.max_if_complexity,
-        metrics.conditions.iter().map(Decision::points).sum(),
-        Evidence::Conditions(metrics.conditions),
+        "cognitive-complexity",
+        config.max_cognitive_complexity,
+        metrics.cognitive.iter().map(Decision::points).sum(),
+        Evidence::Cognitive(metrics.cognitive),
     );
     check(
         "function-lines",

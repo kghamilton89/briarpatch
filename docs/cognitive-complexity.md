@@ -1,0 +1,65 @@
+# Cognitive complexity in PHP
+
+The rule follows [SonarSource’s Cognitive Complexity guide, version 1.7](https://www.sonarsource.com/docs/CognitiveComplexity.pdf)
+with the PHP choices below. Scores can differ from SonarQube, especially
+for nested callables and recursion.
+
+Enable the rule in [briarpatch.toml](../README.md#function-health). Try
+`max_cognitive_complexity = 15` as a starting point. At this limit 15 passes
+and 16 fails. Omit the setting to disable the rule.
+
+## Reading a score
+
+Each function, concrete method, closure and arrow function starts at zero.
+Scoring a nested callable separately prevents its decisions from also
+counting against its parent.
+
+```php
+<?php
+function firstEligible($rows) {
+    foreach ($rows as $row) {                   // +1
+        if ($row->active && $row->verified) {   // +2 for if, +1 for &&
+            return $row;
+        }
+    }
+    return null;
+}
+```
+
+The total is **4**. The loop costs one. The conditional costs two because
+the reader is already inside the loop. The logical sequence adds one at
+any depth. Neither return costs a point.
+
+## What adds points
+
+- **One plus the current depth** for each `if`, loop, ternary (including
+  `?:`), `switch`, `match` and `catch`. Each adds one level inside it.
+  Count a whole switch or match once across all arms. Count a multi-catch
+  once even if it handles several exception types.
+- **One each** for `elseif`, unbraced `else if` and `else`. All branches
+  share the same depth. In `else { if (...) ... }` the inner conditional
+  incurs nesting.
+- **One per run** of the same logical operator (`&&`, `||`, `and`, `or`,
+  `xor`) in source order. For example, `$a && ($b && $c) || $d && $e`
+  scores three. Parentheses keep a run together. Negated groups and
+  separate call arguments have their own runs. The report points to the
+  right operand of the first operator in each run.
+- **One each** for `goto` and jumps across multiple levels such as
+  `break 2` or `continue 3`.
+- **One per directly recursive callable** at the first recognised self-call.
+
+`try` and `finally` add neither points nor cognitive depth. Ordinary
+`break`, `continue`, null-safe access, `??` and `??=` also cost zero.
+See the [hand-scored tests](../tests/check.rs) for mixed examples.
+
+## Limits of recursion detection
+
+Briarpatch uses names, namespaces and imports to recognise a function
+calling itself. For methods it recognises a matching name on `$this`
+(including `?->`), `self`, `static`, the declaring class or an alias of
+that class. Overrides can change which method PHP calls at runtime.
+
+Calls through variables, other receivers, `parent` and cycles that involve
+several functions receive no recursion point. Taking a first-class callable
+reference such as `walk(...)` does not invoke it. Resolving indirect cycles
+requires [broader symbol resolution](../ROADMAP.md).

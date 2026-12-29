@@ -1,8 +1,12 @@
-use super::Diagnostic;
+use super::{
+    Diagnostic,
+    cognitive::{self, Target},
+};
 use crate::engine::{Branch, Config, Decision, Finding, Location, Metrics, check_function};
 use php_ast::{
-    AssignOp, BinaryOp, CatchClause, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind,
-    Expr, ExprKind, IfStmt, MatchArm, MethodDecl, Program, Span, Stmt, StmtKind,
+    AssignOp, CatchClause, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr,
+    ExprKind, IfStmt, MatchArm, MethodDecl, Program, Span, Stmt, StmtKind,
+    resolve::NameResolver,
     visitor::{self, Visitor},
 };
 use php_rs_parser::source_map::SourceMap;
@@ -21,6 +25,8 @@ pub(super) fn check(
         findings: Vec::new(),
         current: None,
         expression_depth: 0,
+        names: NameResolver::new(),
+        class: None,
     };
     if let ControlFlow::Break(error) = visitor.visit_program(program) {
         return Err(error);
@@ -32,8 +38,9 @@ pub(super) fn check(
 
 #[derive(Default)]
 struct Function {
-    // Loops affect overall depth but never the existing if-only score.
-    if_depth: u32,
+    // A try group affects physical nesting. Only its catches add cognitive depth.
+    cognitive_depth: u32,
+    recursion_target: Option<Target>,
     depth: u32,
     metrics: Metrics,
 }
@@ -44,11 +51,21 @@ struct Branches<'a> {
     findings: Vec<Finding>,
     current: Option<Function>,
     expression_depth: usize,
+    names: NameResolver,
+    class: Option<String>,
 }
 
 impl Branches<'_> {
     fn location(&self, span: Span) -> Location {
         self.map.offset_to_line_col(span.start).to_one_based()
+    }
+
+    fn class_scope(&mut self, name: Option<&str>, walk: impl FnOnce(&mut Self) -> Walk) -> Walk {
+        let class = name.map(|n| cognitive::qualified(n, &self.names));
+        let outer = std::mem::replace(&mut self.class, class);
+        let result = walk(self);
+        self.class = outer;
+        result
     }
 
     fn function(
@@ -57,6 +74,7 @@ impl Branches<'_> {
         start: Span,
         end: u32,
         parameters: usize,
+        target: Option<Target>,
         walk_body: impl FnOnce(&mut Self) -> Walk,
     ) -> Walk {
         if end <= start.start {
@@ -65,10 +83,17 @@ impl Branches<'_> {
                 message: "missing function source range".into(),
             });
         }
-        let outer = self.current.replace(Function::default());
+        let outer = self.current.replace(Function {
+            recursion_target: target,
+            ..Function::default()
+        });
         walk_body(self)?;
         let mut function = std::mem::replace(&mut self.current, outer).unwrap();
         // Chained operators and switch labels can be visited out of source order.
+        function
+            .metrics
+            .cognitive
+            .sort_by_key(|decision| decision.location);
         function.metrics.paths.sort_by_key(|branch| branch.location);
         // Spans are half-open. The final byte belongs to the last physical line.
         function.metrics.last_line = self.map.offset_to_line_col(end - 1).line + 1;
@@ -92,6 +117,9 @@ impl Branches<'_> {
             method.name.span,
             body.span.end,
             method.params.len(),
+            self.config
+                .max_cognitive_complexity
+                .map(|_| Target::Method(method.name.or_error().to_owned())),
             |v| v.visit_block(body),
         )
     }
@@ -124,88 +152,146 @@ impl Branches<'_> {
         ControlFlow::Continue(())
     }
 
-    fn condition(
+    fn point(&mut self, kind: &'static str, span: Span, nesting: u32) {
+        if self.config.max_cognitive_complexity.is_some()
+            && let Some(function) = &mut self.current
+        {
+            function.metrics.cognitive.push(Decision {
+                location: self.map.offset_to_line_col(span.start).to_one_based(),
+                kind,
+                nesting,
+            });
+        }
+    }
+
+    // Most control structures increase both depths. A try group only
+    // increases physical nesting, while each catch only adds cognitive depth.
+    fn control(
         &mut self,
         kind: &'static str,
         span: Span,
-        test: &Expr<'_, '_>,
-        body: &Stmt<'_, '_>,
+        walk: impl FnOnce(&mut Self) -> Walk,
     ) -> Walk {
-        self.path(kind, span);
-        if self.config.max_if_complexity.is_some()
-            && let Some(function) = &mut self.current
-        {
-            function.metrics.conditions.push(Decision {
-                location: self.map.offset_to_line_col(span.start).to_one_based(),
-                kind,
-                nesting: function.if_depth,
-            });
-        }
-        self.visit_expr(test)?;
-        self.conditional_body(body)
+        self.nested(span, |v| v.structure(kind, span, walk))
     }
 
-    fn conditional_body(&mut self, body: &Stmt<'_, '_>) -> Walk {
+    fn structure(
+        &mut self,
+        kind: &'static str,
+        span: Span,
+        walk: impl FnOnce(&mut Self) -> Walk,
+    ) -> Walk {
+        let depth = self.current.as_ref().map_or(0, |f| f.cognitive_depth);
+        self.point(kind, span, depth);
         if let Some(function) = &mut self.current {
-            function.if_depth += 1;
+            function.cognitive_depth += 1;
         }
-        self.visit_stmt(body)?;
+        walk(self)?;
         if let Some(function) = &mut self.current {
-            function.if_depth -= 1;
+            function.cognitive_depth -= 1;
         }
         ControlFlow::Continue(())
     }
 
     fn conditional(&mut self, span: Span, branch: &IfStmt<'_, '_>) -> Walk {
-        self.condition("if", span, &branch.condition, branch.then_branch)?;
+        self.path("if", span);
+        self.visit_expr(&branch.condition)?;
+        self.visit_stmt(branch.then_branch)?;
         for alternate in branch.elseif_branches.iter() {
-            self.condition(
-                "elseif",
-                alternate.span,
-                &alternate.condition,
-                &alternate.body,
-            )?;
+            self.path("elseif", alternate.span);
+            self.point("elseif", alternate.span, 0);
+            self.visit_expr(&alternate.condition)?;
+            self.visit_stmt(&alternate.body)?;
         }
         if let Some(otherwise) = branch.else_branch {
-            // An unbraced "else if" continues the chain at the same depth.
+            // Unbraced "else if" continues the chain without another nesting level.
+            let keyword = branch.else_kw_span.unwrap_or(otherwise.span);
             if let StmtKind::If(next) = &otherwise.kind {
+                self.point("else if", keyword, 0);
                 return self.conditional(otherwise.span, next);
             }
-            self.conditional_body(otherwise)?;
+            self.point("else", keyword, 0);
+            self.visit_stmt(otherwise)?;
         }
         ControlFlow::Continue(())
     }
 
-    fn expression(&mut self, expr: &Expr<'_, '_>) -> Walk {
+    fn recursion(&mut self, expr: &Expr<'_, '_>) {
+        if let Some(function) = &mut self.current
+            && let Some(target) = &function.recursion_target
+            && target.matches(&expr.kind, &self.names, self.class.as_deref())
+        {
+            // A second self-call in this body must not add another point.
+            function.recursion_target = None;
+            self.point("direct recursion", expr.span, 0);
+        }
+    }
+
+    // Visit logical trees in source order. Parentheses keep a sequence
+    // together, while a call argument or negated expression starts its own.
+    fn sequence(&mut self, expr: &Expr<'_, '_>, previous: &mut Option<&'static str>) -> Walk {
+        if self.expression_depth >= 512 {
+            return ControlFlow::Break(Diagnostic {
+                location: Some(self.location(expr.span)),
+                message: "expression too deep to analyse".into(),
+            });
+        }
+        self.expression_depth += 1;
         match &expr.kind {
+            ExprKind::Parenthesized(inner) => self.sequence(inner, previous)?,
+            ExprKind::Binary(op) if let Some(kind) = cognitive::logical(op.op) => {
+                self.sequence(op.left, previous)?;
+                if kind != "xor" {
+                    self.path(kind, op.right.span);
+                }
+                if previous.replace(kind) != Some(kind) {
+                    self.point(kind, op.right.span, 0);
+                }
+                self.sequence(op.right, previous)?;
+            }
+            _ => self.expression(expr)?,
+        }
+        self.expression_depth -= 1;
+        ControlFlow::Continue(())
+    }
+
+    fn expression(&mut self, expr: &Expr<'_, '_>) -> Walk {
+        self.recursion(expr);
+        match &expr.kind {
+            ExprKind::AnonymousClass(_) => {
+                return self.class_scope(None, |v| visitor::walk_expr(v, expr));
+            }
             ExprKind::Closure(f) => {
                 return self.function(
                     "{closure}",
                     expr.span,
                     f.body.span.end,
                     f.params.len(),
+                    None,
                     |v| v.visit_block(f.body),
                 );
             }
             ExprKind::ArrowFunction(f) => {
-                return self.function("{arrow}", expr.span, f.body.span.end, f.params.len(), |v| {
-                    v.visit_expr(f.body)
-                });
+                return self.function(
+                    "{arrow}",
+                    expr.span,
+                    f.body.span.end,
+                    f.params.len(),
+                    None,
+                    |v| v.visit_expr(f.body),
+                );
             }
-            ExprKind::Match(_) => return self.nested(expr.span, |v| visitor::walk_expr(v, expr)),
-            ExprKind::Ternary(_) => {
-                self.path("ternary", expr.span);
-                return self.nested(expr.span, |v| visitor::walk_expr(v, expr));
+            ExprKind::Match(_) | ExprKind::Ternary(_) => {
+                let kind = if matches!(expr.kind, ExprKind::Match(_)) {
+                    "match"
+                } else {
+                    self.path("ternary", expr.span);
+                    "ternary"
+                };
+                return self.control(kind, expr.span, |v| visitor::walk_expr(v, expr));
             }
             ExprKind::NullCoalesce(op) => self.path("??", op.right.span),
             ExprKind::Assign(op) if op.op == AssignOp::Coalesce => self.path("??=", op.value.span),
-            ExprKind::Binary(op) => match op.op {
-                BinaryOp::BooleanAnd => self.path("&&", op.right.span),
-                BinaryOp::BooleanOr => self.path("||", op.right.span),
-                BinaryOp::LogicalAnd => self.path("and", op.right.span),
-                BinaryOp::LogicalOr => self.path("or", op.right.span),
-                _ => {}
-            },
             _ => {}
         }
         visitor::walk_expr(self, expr)
@@ -216,37 +302,64 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
     type Break = Diagnostic;
 
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
-        match &stmt.kind {
+        self.names.observe_stmt(stmt);
+        let kind = match &stmt.kind {
+            StmtKind::Class(class) => {
+                return self.class_scope(class.name.and_then(|n| n.as_str()), |v| {
+                    visitor::walk_stmt(v, stmt)
+                });
+            }
+            StmtKind::Enum(decl) => {
+                return self.class_scope(decl.name.as_str(), |v| visitor::walk_stmt(v, stmt));
+            }
+            StmtKind::Trait(decl) => {
+                return self.class_scope(decl.name.as_str(), |v| visitor::walk_stmt(v, stmt));
+            }
             StmtKind::Function(f) => {
+                let name = f.name.or_error();
                 return self.function(
-                    f.name.or_error(),
+                    name,
                     f.name.span,
                     f.body.span.end,
                     f.params.len(),
+                    self.config
+                        .max_cognitive_complexity
+                        .map(|_| Target::Function(cognitive::qualified(name, &self.names))),
                     |v| v.visit_block(f.body),
                 );
             }
             StmtKind::If(branch) => {
-                return self.nested(stmt.span, |v| v.conditional(stmt.span, branch));
+                return self.control("if", stmt.span, |v| v.conditional(stmt.span, branch));
             }
-            StmtKind::While(_) => self.path("while", stmt.span),
-            StmtKind::DoWhile(_) => self.path("do-while", stmt.span),
-            StmtKind::For(_) => self.path("for", stmt.span),
-            StmtKind::Foreach(_) => self.path("foreach", stmt.span),
+            StmtKind::While(_) => "while",
+            StmtKind::DoWhile(_) => "do-while",
+            StmtKind::For(_) => "for",
+            StmtKind::Foreach(_) => "foreach",
             StmtKind::Switch(switch) => {
                 for case in switch.body.cases.iter().filter(|case| case.value.is_some()) {
                     self.path("case", case.span);
                 }
+                return self.control("switch", stmt.span, |v| visitor::walk_stmt(v, stmt));
             }
-            StmtKind::TryCatch(_) => {}
-            _ => return visitor::walk_stmt(self, stmt),
-        }
-        self.nested(stmt.span, |v| visitor::walk_stmt(v, stmt))
+            StmtKind::TryCatch(_) => {
+                return self.nested(stmt.span, |v| visitor::walk_stmt(v, stmt));
+            }
+            _ => {
+                if let Some(jump) = cognitive::jump(&stmt.kind) {
+                    self.point(jump, stmt.span, 0);
+                }
+                return visitor::walk_stmt(self, stmt);
+            }
+        };
+        self.path(kind, stmt.span);
+        self.control(kind, stmt.span, |v| visitor::walk_stmt(v, stmt))
     }
 
     fn visit_catch_clause(&mut self, catch: &CatchClause<'arena, 'src>) -> Walk {
         self.path("catch", catch.span);
-        visitor::walk_catch_clause(self, catch)
+        self.structure("catch", catch.span, |v| {
+            visitor::walk_catch_clause(v, catch)
+        })
     }
 
     fn visit_match_arm(&mut self, arm: &MatchArm<'arena, 'src>) -> Walk {
@@ -259,17 +372,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
     }
 
     fn visit_expr(&mut self, expr: &Expr<'arena, 'src>) -> Walk {
-        // Long chains can parse iteratively but the AST visitor is recursive.
-        if self.expression_depth >= 512 {
-            return ControlFlow::Break(Diagnostic {
-                location: Some(self.location(expr.span)),
-                message: "expression too deep to analyse".into(),
-            });
-        }
-        self.expression_depth += 1;
-        let result = self.expression(expr);
-        self.expression_depth -= 1;
-        result
+        self.sequence(expr, &mut None)
     }
 
     fn visit_class_member(&mut self, member: &ClassMember<'arena, 'src>) -> Walk {

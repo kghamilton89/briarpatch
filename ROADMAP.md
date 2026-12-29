@@ -1,9 +1,8 @@
 # Roadmap
 
-**M0 through [M4](README.md#function-health) are complete.** M5, cognitive
-complexity, is next. The experimental conditional rule covers the
-[worked example](ARCHITECTURE.md#first-acceptance-case). Broader cognitive
-scoring and downstream CI reporting remain in M5 and M6.
+**M0 through [M5](docs/cognitive-complexity.md) are complete.** M6 is next.
+Run the [worked example](ARCHITECTURE.md#first-acceptance-case) locally and
+in GitHub Actions and verify text and JSON reports for all three exit codes.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

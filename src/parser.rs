@@ -1,4 +1,5 @@
 mod branches;
+mod cognitive;
 
 use crate::engine::{Config, Finding};
 use php_rs_parser::{ParseOptions, ParserContext, PhpVersion};
