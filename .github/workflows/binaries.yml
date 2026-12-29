@@ -1,0 +1,40 @@
+name: Release binaries
+
+on:
+  pull_request:
+    paths-ignore: ['**/*.md', 'assets/**', 'docs/**', 'research/**']
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'assets/**', 'docs/**', 'research/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binaries-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Release binary (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: Identify the native target
+        run: rustc -vV
+      - name: Build and run the release binary
+        run: cargo run --locked --release -- --version
+      - name: Check the sample PHP project
+        run: cargo run --locked --release -- check examples/php
+      - name: Verify findings, diagnostics and exit codes
+        run: cargo test --locked --release --test check --test parse
