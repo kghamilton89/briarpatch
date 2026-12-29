@@ -3,6 +3,7 @@
 Commit a [briarpatch.toml](../README.md#function-health) at the root of
 the PHP repository. Checks apply to the whole selected project, including
 existing violations. Use a [baseline](#baselines) to enforce new work separately.
+Use [reviewed exceptions](#reviewed-exceptions) for specific design decisions.
 
 While Briarpatch is in development, build from a reviewed commit. Create
 a GitHub Actions repository variable named `BRIARPATCH_REV` with that
@@ -102,6 +103,56 @@ The check never rewrites ceilings automatically.
 - Combine `--baseline` with `--report-only` to preview enforcement. The report
   still identifies new findings even though a complete scan exits 0.
 
+## Reviewed exceptions
+
+Use an exception when a specific design is worth keeping. For example, a
+reader may need to implement an existing interface. Put all project limits
+first and append one `[[exceptions]]` table per decision in `briarpatch.toml`.
+Review the change in the pull request. Briarpatch checks the configuration.
+Your team decides who can approve it.
+
+```toml
+max_parameters = 1
+
+[[exceptions]]
+symbol = 'App\Reader::read'
+rule = "parameters"
+max_score = 2
+reason = "The interface requires the stream and its encoding."
+```
+
+With this example, `App\Reader::read` may take two parameters. Adding a third
+fails an enforced check. Other methods still have a limit of one. No extra
+flag is needed. A plain check and a baseline check both respect exceptions.
+
+- Use the exact PHP name, including the namespace and declaring class,
+  trait or enum where applicable. Use `App\read` for a namespaced function.
+  Single quotes preserve backslashes in TOML. Omit the leading backslash.
+  Matching ignores ASCII case. Wildcards and anonymous targets are invalid.
+- Use the rule identifier printed in findings, such as `cognitive-complexity`
+  or `function-lines`. Choose a positive integer ceiling and a nonblank
+  reason. Unknown rules and duplicate symbol and rule pairs fail with exit 2.
+- Remove any baseline entry for the same symbol and rule in the same PR.
+  A baseline check rejects overlapping allowances. Generating a new baseline
+  skips every reviewed pair, including a finding above its approved ceiling.
+- Keep the reason suitable for CI logs. Text and JSON reports show it.
+  Remove stale exceptions promptly. A new declaration with the same name
+  can inherit an old exception.
+
+Complete checks list exceptions in configuration order. JSON adds an
+`exceptions` array when the configuration contains reviews. Each entry
+contains the configured fields and its status.
+
+| Status | Effect |
+| --- | --- |
+| `applied` | One declaration exceeded the project limit within the approved ceiling. JSON preserves its location, score and evidence in `finding`. |
+| `exceeded` | The score exceeds the ceiling. The violation remains in `findings`. |
+| `ambiguous` | Multiple declarations share the name. All violations remain active, even if only one declaration exceeded the limit. |
+| `stale` | No matching violation exists. Check for a removed or renamed symbol, an improved score or a disabled rule. |
+
+Stale and ambiguous notices alone do not fail a check. An incomplete scan
+skips both baselines and exceptions and exits 2, even with `--report-only`.
+
 ## JSON report
 
 Append `--format json` to the check command for one JSON object on standard
@@ -118,8 +169,8 @@ the command's exit code. The table shows the default enforced behaviour.
 
 | Exit | Status | Meaning |
 | --- | --- | --- |
-| 0 | `passed` | All selected files were checked and within limits. |
-| 1 | `violations` | Analysis completed and at least one limit was exceeded. |
+| 0 | `passed` | Analysis completed with no remaining violations. |
+| 1 | `violations` | Analysis completed with at least one remaining violation. |
 | 2 | `incomplete` | Check the errors. Findings from successfully checked files remain available. |
 
 With `--baseline`, a complete report adds a `baseline` object with a `matched`

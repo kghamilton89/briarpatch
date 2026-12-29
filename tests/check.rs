@@ -519,3 +519,106 @@ fn incomplete_analysis_and_invalid_snapshots_cannot_hide_violations() {
     assert_eq!(result["findings"].as_array().unwrap().len(), 2);
     project.run(&["--report-only", "--baseline"], 2);
 }
+
+const REVIEWED: &str = r#"
+max_parameters = 1
+
+[[exceptions]]
+symbol = 'App\Reader::read'
+rule = "parameters"
+max_score = 2
+reason = "The interface requires the stream and its encoding."
+"#;
+
+#[test]
+fn exception_covers_one_rule_on_one_declaration_up_to_its_ceiling() {
+    let project = Project::new("reviewed");
+    project.write("briarpatch.toml", REVIEWED);
+    let source = r"<?php namespace App; class Reader { function read($s, $encoding) {} }";
+    project.write("Reader.php", source);
+    let applied = project.json(0);
+    assert_eq!(applied["status"], "passed");
+    assert_eq!(applied["exceptions"][0]["status"], "applied");
+    assert_eq!(applied["exceptions"][0]["finding"]["score"], 2);
+    assert_eq!(applied["exceptions"][0]["finding"]["path"], "Reader.php");
+    assert!(String::from_utf8_lossy(&project.check(0).stdout).contains("The interface requires"));
+
+    project.write(
+        "briarpatch.toml",
+        &format!("max_function_lines = 0\n{REVIEWED}"),
+    );
+    project.write("Other.php", &source.replace("Reader", "Other"));
+    let scoped = project.json(1);
+    // Both length findings and the other class's parameter finding remain active.
+    let findings = scoped["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 3);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|v| v["rule"] == "function-lines")
+            .count(),
+        2
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|v| v["symbol"] == r"App\Other::read" && v["rule"] == "parameters")
+    );
+
+    project.write(
+        "Reader.php",
+        &source.replace("$encoding", "$encoding, $flags"),
+    );
+    project.baseline(0);
+    let exceeded = project.against_baseline(1);
+    assert_eq!(exceeded["baseline"]["matched"], 3);
+    assert_eq!(exceeded["exceptions"][0]["status"], "exceeded");
+    assert_eq!(exceeded["findings"][0]["score"], 3);
+}
+
+#[test]
+fn incomplete_or_ambiguous_scans_never_apply_exceptions() {
+    let project = Project::new("review-safety");
+    project.write("briarpatch.toml", REVIEWED);
+    let clean = r"<?php namespace App; class Reader { function read($s) {} }";
+    project.write("Reader.php", clean);
+    assert_eq!(project.json(0)["exceptions"][0]["status"], "stale");
+    project.write(
+        "Other.php",
+        &clean.replace("read($s)", "READ($s, $encoding)"),
+    );
+    let ambiguous = project.json(1);
+    assert_eq!(ambiguous["exceptions"][0]["status"], "ambiguous");
+    assert_eq!(ambiguous["findings"][0]["score"], 2);
+
+    project.write("Reader.php", "<?php function (");
+    let partial = project.json(2);
+    assert!(partial.get("exceptions").is_none());
+    assert_eq!(partial["findings"][0]["score"], 2);
+
+    project.write("Reader.php", "<?php");
+    project.write("briarpatch.toml", "max_parameters = 1");
+    project.baseline(0);
+    project.write("briarpatch.toml", REVIEWED);
+    let overlap = project.against_baseline(2);
+    assert_eq!(overlap["errors"][0]["path"], "briarpatch.baseline.json");
+    assert_eq!(overlap["findings"][0]["score"], 2);
+}
+
+#[test]
+fn exceptions_require_an_exact_unique_target_and_an_explanation() {
+    let project = Project::new("review-config");
+    project.write("Reader.php", "<?php");
+    for invalid in [
+        REVIEWED.replace("The interface requires the stream and its encoding.", "  "),
+        REVIEWED.replace("::read", "::*"),
+        REVIEWED.replace("\"parameters\"", "\"parameter\""),
+        REVIEWED.replace("max_score = 2", "max_score = 0"),
+        format!(
+            "{REVIEWED}\n[[exceptions]]\nsymbol = 'app\\reader::READ'\nrule = 'parameters'\nmax_score = 4\nreason = 'second'"
+        ),
+    ] {
+        project.write("briarpatch.toml", &invalid);
+        assert_eq!(project.json(2)["errors"][0]["path"], "briarpatch.toml");
+    }
+}

@@ -1,7 +1,7 @@
-use serde::Deserialize;
-use std::{fs, path::Path};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, fs, path::Path};
 
-#[derive(Default, Deserialize, PartialEq)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub max_cognitive_complexity: Option<u32>,
@@ -11,6 +11,38 @@ pub struct Config {
     pub max_parameters: Option<u32>,
     pub max_nesting: Option<u32>,
     pub max_cyclomatic_complexity: Option<u32>,
+    #[serde(default)]
+    pub exceptions: Vec<Exception>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exception {
+    pub symbol: String,
+    pub rule: String,
+    pub max_score: u32,
+    pub reason: String,
+}
+
+impl Exception {
+    pub fn key(&self) -> (String, String) {
+        (self.symbol.to_ascii_lowercase(), self.rule.clone())
+    }
+}
+
+fn named_symbol(symbol: &str) -> bool {
+    fn identifier(name: &str) -> bool {
+        !name.is_empty()
+            && !name.as_bytes()[0].is_ascii_digit()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || !b.is_ascii())
+    }
+    let (owner, method) = match symbol.split_once("::") {
+        Some((class, method)) => (class, Some(method)),
+        None => (symbol, None),
+    };
+    owner.split('\\').all(identifier) && method.is_none_or(identifier)
 }
 
 impl Config {
@@ -25,10 +57,40 @@ impl Config {
         if config.retired_limit.is_some() {
             return Err("max_if_complexity was retired. Use max_cognitive_complexity and review the limit because more constructs now count.".into());
         }
-        if config == Self::default() {
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let limits = [
+            ("cognitive-complexity", self.max_cognitive_complexity),
+            ("cyclomatic-complexity", self.max_cyclomatic_complexity),
+            ("function-lines", self.max_function_lines),
+            ("nesting", self.max_nesting),
+            ("parameters", self.max_parameters),
+        ];
+        if limits.iter().all(|(_, limit)| limit.is_none()) {
             return Err("configure at least one limit".into());
         }
-        Ok(config)
+        let mut keys = HashSet::new();
+        for (index, exception) in self.exceptions.iter().enumerate() {
+            let error = |message: &str| format!("exception {}: {message}", index + 1);
+            if !limits.iter().any(|(rule, _)| *rule == exception.rule) {
+                return Err(error("unknown rule"));
+            }
+            if !named_symbol(&exception.symbol) {
+                return Err(error(
+                    "expected a named function or Class::method with its namespace",
+                ));
+            }
+            if exception.reason.trim().is_empty() || exception.max_score == 0 {
+                return Err(error("provide a reason and a positive max_score"));
+            }
+            if !keys.insert(exception.key()) {
+                return Err(error("duplicate symbol and rule"));
+            }
+        }
+        Ok(())
     }
 }
 

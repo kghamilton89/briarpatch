@@ -168,7 +168,21 @@ or measured span require a baseline format review.
 The locked build adds one Rust package, `xxhash-rust` 0.8.21, with the
 `xxh3` feature and no additional dependencies. The December 2026 review
 found a November 2026 release under the Boost Software License 1.0.
-Only baseline scans collect identities and fingerprint anonymous code.
+Scans collect identities when baselines or exceptions are in use.
+
+## Reviewed exceptions
+
+[Exceptions](docs/ci.md#reviewed-exceptions) are project configuration.
+Only named functions and methods qualify. They share the baseline declaration
+counts and ASCII case matching. Validate any requested baseline first and
+reject overlaps before applying either policy. Snapshot creation excludes
+reviewed keys even when the score exceeds the exception ceiling.
+
+Keep the measured score and project limit intact. On a complete scan, move
+a uniquely matched finding within its reviewed ceiling into the exception
+record. Higher scores and ambiguous targets stay in the active findings.
+Configuration order determines the order of review notices. The report
+keeps the existing schema for projects without exceptions.
 
 ## Performance targets
 

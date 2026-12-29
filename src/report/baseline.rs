@@ -1,10 +1,10 @@
 //! An explicit, versioned record of existing violations. Scores are ceilings,
 //! not part of identity, so a regression stays attached to its prior score.
 use super::{Problem, Report, Status, Violation, single_line};
-use crate::parser::Declarations;
+use crate::{engine::Exception, parser::Declarations};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs::{self, File},
     io::{self, Write},
     path::Path,
@@ -42,7 +42,7 @@ impl From<&Violation> for Allowance {
 
 type Index = BTreeMap<(String, String), Allowance>;
 
-fn load(root: &Path) -> Result<Index, String> {
+fn load(root: &Path, exceptions: &[Exception]) -> Result<Index, String> {
     let path = root.join(FILE);
     if !fs::symlink_metadata(&path)
         .map_err(|e| e.to_string())?
@@ -65,6 +65,12 @@ fn load(root: &Path) -> Result<Index, String> {
         if index.insert(key, entry).is_some() {
             return Err("duplicate symbol and rule in baseline".into());
         }
+    }
+    if let Some(overlap) = exceptions.iter().find(|e| index.contains_key(&e.key())) {
+        return Err(format!(
+            "remove the baseline entry for {} in {} before adding its exception",
+            overlap.rule, overlap.symbol
+        ));
     }
     Ok(index)
 }
@@ -98,12 +104,18 @@ impl Report {
         &self,
         root: &Path,
         declarations: &Declarations,
+        exceptions: &[Exception],
     ) -> io::Result<Option<usize>> {
         if !self.errors.is_empty() {
             return Ok(None);
         }
+        // An exceeded exception must never turn into a larger baseline allowance.
+        let reviewed: HashSet<_> = exceptions.iter().map(Exception::key).collect();
         let mut entries = Vec::new();
         for finding in &self.findings {
+            if reviewed.contains(&(finding.symbol.to_ascii_lowercase(), finding.rule.into())) {
+                continue;
+            }
             if declarations.count(&finding.symbol) == 1 {
                 entries.push(Allowance::from(finding));
             } else {
@@ -125,12 +137,17 @@ impl Report {
         Ok(Some(snapshot.entries.len()))
     }
 
-    pub fn apply_baseline(&mut self, root: &Path, declarations: &Declarations) {
+    pub fn apply_baseline(
+        &mut self,
+        root: &Path,
+        declarations: &Declarations,
+        exceptions: &[Exception],
+    ) {
         // Partial results cannot establish uniqueness or detect stale entries.
         if !self.errors.is_empty() {
             return;
         }
-        let mut index = match load(root) {
+        let mut index = match load(root, exceptions) {
             Ok(index) => index,
             Err(message) => {
                 self.errors.push(Problem::new(FILE.into(), None, message));

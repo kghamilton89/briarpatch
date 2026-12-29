@@ -60,13 +60,11 @@ fn main() -> ExitCode {
 fn check(root: &Path, options: &[OsString]) -> ExitCode {
     let mut format = None;
     let mut mode = Mode::Enforce;
-    let mut declarations = None;
+    let mut baseline = false;
     let mut args = options.iter();
     while let Some(flag) = args.next() {
         match flag.to_str() {
-            Some("--baseline") if declarations.is_none() => {
-                declarations = Some(Declarations::default())
-            }
+            Some("--baseline") if !baseline => baseline = true,
             Some("--report-only") if mode == Mode::Enforce => mode = Mode::ReportOnly,
             Some("--format") if format.is_none() => {
                 format = match args.next().and_then(|value| value.to_str()) {
@@ -85,24 +83,35 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
         }
     }
 
-    let mut report = scan(root, declarations.as_mut());
-    if let Some(counts) = declarations {
-        report.apply_baseline(root, &counts);
+    let format = format.unwrap_or(Format::Text);
+    let config = match Config::load(root) {
+        Ok(config) => config,
+        Err(message) => return write_report(Report::config_error(message), format, mode),
+    };
+    let mut counts = Declarations::default();
+    let track = baseline || !config.exceptions.is_empty();
+    let mut report = Report::from_entries(project::scan(
+        root,
+        Some(&config),
+        track.then_some(&mut counts),
+    ));
+    if baseline {
+        report.apply_baseline(root, &counts, &config.exceptions);
     }
-    write_report(report, format.unwrap_or(Format::Text), mode)
-}
-
-fn scan(root: &Path, declarations: Option<&mut Declarations>) -> Report {
-    match Config::load(root) {
-        Ok(config) => Report::from_entries(project::scan(root, Some(&config), declarations)),
-        Err(message) => Report::config_error(message),
-    }
+    report.apply_exceptions(config.exceptions, &counts);
+    write_report(report, format, mode)
 }
 
 fn baseline(root: &Path) -> ExitCode {
+    let config = match Config::load(root) {
+        Ok(config) => config,
+        Err(message) => {
+            return write_report(Report::config_error(message), Format::Text, Mode::Enforce);
+        }
+    };
     let mut counts = Declarations::default();
-    let report = scan(root, Some(&mut counts));
-    match report.save_baseline(root, &counts) {
+    let report = Report::from_entries(project::scan(root, Some(&config), Some(&mut counts)));
+    match report.save_baseline(root, &counts, &config.exceptions) {
         Ok(None) => write_report(report, Format::Text, Mode::Enforce),
         Ok(Some(count)) => {
             println!("Recorded {count} findings in briarpatch.baseline.json");

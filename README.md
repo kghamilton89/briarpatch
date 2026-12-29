@@ -10,7 +10,8 @@ the same analysis engine, project configuration and baseline that CI uses.
 run locally and in [GitHub Actions](docs/ci.md). Text and JSON reports include
 the evidence behind each finding. Try [report-only checks](docs/ci.md#report-only-checks)
 on an existing application, then [record a baseline](docs/ci.md#baselines)
-to enforce new findings. Individual exceptions are planned.
+to enforce new findings. Use [reviewed exceptions](docs/ci.md#reviewed-exceptions)
+when keeping a particular function together makes it easier to follow.
 
 ## Try the CI example
 
@@ -65,8 +66,8 @@ src/Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | All selected files were checked and every score was within the limit. |
-| 1 | At least one score exceeded the limit and the scan completed. |
+| 0 | Analysis completed with no remaining violations. |
+| 1 | Analysis completed with at least one remaining violation. |
 | 2 | Configuration was invalid, the scan was incomplete or no PHP files were selected. Findings from successfully checked files are still shown. |
 
 Use `--format json` after the directory to get a [machine-readable report](docs/ci.md#json-report).
@@ -78,6 +79,10 @@ once and review the generated `briarpatch.baseline.json`. Commit it with
 the configuration. Use `briarpatch check <directory> --baseline` locally and
 in CI. Only new findings and scores above the recorded ceilings fail a
 complete check. Ambiguous matches remain visible.
+
+A [reviewed exception](docs/ci.md#reviewed-exceptions) in `briarpatch.toml`
+can allow one named function or method to exceed one project limit. It needs
+a reason and an explicit score ceiling. A higher score still fails the check.
 
 Configure at least one limit. Each must be an integer from 0 to 4,294,967,295.
 Omitting a rule disables it. A score equal to the limit passes.
