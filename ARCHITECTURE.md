@@ -298,6 +298,19 @@ Record both facts. A bare variable supplies only a location and the
 surrounding builtin. Neither can establish that a declaration is unused.
 See the [symbol resolution review](research/symbols.md) for examples.
 
+### Private method review
+
+Collect the class's private method names before visiting its body so that
+source order cannot hide an indirect reference. Match literal names within
+that class and retain only the reason for uncertainty. Computed dispatch
+can affect every private method in the class.
+
+After a complete scan, join calls, first-class references and callback
+arguments to methods by declaration indices. A resolved reference takes
+precedence over a hint. This keeps unrelated classes with same-name methods
+independent. A method can call itself without any entry point reaching it,
+so keep [these results](research/private-methods.md) out of enforced checks.
+
 ### Composer mapping evidence
 
 The [PSR-4 lookup](src/composer.rs) uses the regular `composer.json` at

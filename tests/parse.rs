@@ -1077,3 +1077,64 @@ $send();
     );
     assert_eq!(report["callable_references"][0]["names"], calls[1]["names"]);
 }
+
+#[test]
+fn private_review_separates_missing_references_from_uncertain_uses() {
+    let root = std::env::temp_dir().join(format!("briarpatch-private-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        include_str!("fixtures/private-methods.php"),
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php class Incomplete {").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let mut actual = Vec::new();
+    for ty in report["symbols"].as_array().unwrap() {
+        for method in ty["methods"].as_array().unwrap() {
+            if let Some(review) = method.get("private_review") {
+                actual.push((
+                    format!(
+                        "{}::{}",
+                        ty["name"].as_str().unwrap(),
+                        method["name"].as_str().unwrap()
+                    ),
+                    match review["status"].as_str().unwrap() {
+                        "uncertain" => review["reason"].as_str().unwrap(),
+                        status => status,
+                    },
+                ));
+            }
+        }
+    }
+    let expected = [
+        ("Formatter::prepare", "referenced"),
+        ("Formatter::boot", "referenced"),
+        ("Formatter::clean", "referenced"),
+        ("Formatter::printRow", "referenced"),
+        ("Formatter::label", "referenced"),
+        ("Formatter::discarded", "no_reference_found"),
+        ("Formatter::legacy", "no_reference_found"),
+        ("Other::discarded", "referenced"),
+        ("Unresolved::candidate", "dynamic_dispatch"),
+        ("Stored::handler", "dynamic_dispatch"),
+        ("UnknownReceiver::save", "possible_name"),
+        ("Hooks::event", "possible_name"),
+        ("Hooks::listener", "attribute"),
+        ("Consumer::delegate", "trait_use"),
+        ("Coincidence::archive", "possible_name"),
+    ];
+    assert_eq!(
+        actual,
+        expected.map(|(name, result)| (format!("Example\\{name}"), result))
+    );
+    assert_eq!(report["findings"], serde_json::json!([]));
+    for ty in partial["symbols"].as_array().unwrap() {
+        for method in ty["methods"].as_array().unwrap() {
+            assert!(method.get("private_review").is_none());
+        }
+    }
+}

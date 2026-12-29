@@ -4,7 +4,7 @@ use super::{
     Collector, Expr, ExprKind, FunctionName, Lookup, Receiver, Reference, Resolution, unwrapped,
 };
 use crate::symbols::callables::{Callback, CallbackValue, Form};
-use php_ast::{ArgKind, ArrayElementKind, FunctionCallExpr};
+use php_ast::{Arg, ArgKind, ArrayElementKind, FunctionCallExpr, StaticMethodCallExpr};
 
 impl Collector<'_> {
     pub(super) fn callback_argument(
@@ -22,7 +22,35 @@ impl Collector<'_> {
         };
         let builtin = builtin.name.to_ascii_lowercase();
         let position = callback_position(&builtin)?;
-        for (i, arg) in call.args.iter().enumerate() {
+        self.callback_parameter(&call.args, builtin, namespace_candidate, position)
+    }
+
+    pub(super) fn closure_callback(
+        &self,
+        receiver: &Receiver,
+        call: &StaticMethodCallExpr<'_, '_>,
+    ) -> Option<Callback> {
+        let (Receiver::Named { name }, ExprKind::Identifier(method)) =
+            (receiver, &call.method.kind)
+        else {
+            return None;
+        };
+        if !name.eq_ignore_ascii_case("Closure")
+            || !method.as_str().eq_ignore_ascii_case("fromCallable")
+        {
+            return None;
+        }
+        self.callback_parameter(&call.args, "Closure::fromCallable".into(), None, 0)
+    }
+
+    fn callback_parameter(
+        &self,
+        args: &[Arg<'_, '_>],
+        builtin: String,
+        namespace_candidate: Option<&FunctionName>,
+        position: usize,
+    ) -> Option<Callback> {
+        for (i, arg) in args.iter().enumerate() {
             // Unpacking may fill positional and named arguments.
             let ArgKind::Value(expr) = &arg.kind else {
                 return None;
@@ -45,6 +73,16 @@ impl Collector<'_> {
             }
         }
         None
+    }
+
+    // A stored [$this, $method] can escape to code outside the known
+    // callback contracts. It warrants caution, not a resolved reference.
+    pub(super) fn computed_local_callback(&self, expr: &Expr<'_, '_>) -> bool {
+        let Some((_, CallbackValue::Method { receiver, name, .. })) = self.callback_value(expr)
+        else {
+            return false;
+        };
+        name.is_none() && matches!(receiver, Receiver::This { .. } | Receiver::Current { .. })
     }
 
     fn callback_value(&self, expr: &Expr<'_, '_>) -> Option<(Form, CallbackValue)> {

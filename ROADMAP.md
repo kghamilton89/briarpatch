@@ -5,10 +5,11 @@ alpha builds from source and supports baselines, reviewed exceptions,
 [opt-in duplicate detection](research/duplication.md) and a diagnostic
 [PHP symbol report](docs/symbols.md).
 
-**M11 is next.** Start with labelled examples of used, unused and uncertain
-code. Keep indirect receivers, callbacks passed through variables and
-framework hooks in the uncertain set wherever their targets are unknown.
-A missing reference alone cannot prove a declaration is unused.
+**M11 is in progress.** The [first private method review](research/private-methods.md)
+compares reference evidence against labelled examples. Next, test reachability
+from known entry points, including recursive methods and unreachable callers.
+Keep indirect calls and framework hooks uncertain wherever their targets
+are unknown. A missing reference alone cannot prove a declaration is unused.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
