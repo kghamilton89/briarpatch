@@ -64,15 +64,17 @@ pub struct Callback {
 pub enum Form {
     String,
     Array,
+    Expression,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CallbackValue {
+    Dynamic,
     Function(FunctionName),
     Method {
         receiver: Receiver,
-        name: String,
+        name: Option<String>,
         #[serde(flatten)]
         lookup: Lookup,
     },
@@ -148,13 +150,14 @@ impl Evidence {
         });
         for site in &mut self.callback_arguments {
             match &mut site.item.value {
+                CallbackValue::Dynamic => {}
                 CallbackValue::Function(name) => name.resolve(&index),
                 CallbackValue::Method {
                     receiver,
                     name,
                     lookup,
                 } => {
-                    *lookup = receiver.lookup(name, symbols, types);
+                    *lookup = receiver.lookup(name.as_deref(), symbols, types);
                 }
             }
         }

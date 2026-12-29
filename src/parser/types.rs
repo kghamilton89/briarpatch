@@ -57,6 +57,13 @@ struct Collector<'a> {
     depth: usize,
 }
 
+fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'arena, 'src> {
+    while let ExprKind::Parenthesized(inner) = &expr.kind {
+        expr = inner;
+    }
+    expr
+}
+
 fn visibility(value: php_ast::Visibility) -> Visibility {
     match value {
         php_ast::Visibility::Private => Visibility::Private,
@@ -175,11 +182,8 @@ impl Collector<'_> {
         });
     }
 
-    fn instance_receiver(&self, mut object: &Expr<'_, '_>) -> Receiver {
-        while let ExprKind::Parenthesized(inner) = &object.kind {
-            object = inner;
-        }
-        match &object.kind {
+    fn instance_receiver(&self, object: &Expr<'_, '_>) -> Receiver {
+        match &unwrapped(object).kind {
             ExprKind::Variable(var) if var.as_str() == "this" => {
                 let scope = self
                     .scope

@@ -204,7 +204,7 @@ unpacked arguments and appears in `static_calls`.
   both point to `symbols[0].methods[0]`.
 - A computed callable such as `$callback(...)` has kind `dynamic` and
   no target. See [string and array callbacks](#string-and-array-callbacks)
-  for literal arguments to PHP builtins.
+  for arguments to selected PHP builtins.
 
 Both new arrays are omitted when empty. Named functions include the
 path and position of the declared name. An incomplete scan retains
@@ -242,16 +242,23 @@ so `'valid'` alone would look for a global function. The assignment to
 | Second | `array_filter`, `array_reduce`, `array_walk`, `array_walk_recursive`, `preg_replace_callback`, `uasort`, `uksort`, `usort` |
 
 - A named `callback:` argument works in any order. Each entry gives the
-  `builtin`, `form` (`string` or `array`), `kind` (`function` or `method`),
-  path and position of the argument value. Function and method targets use
-  the same indices and statuses as first-class references.
+  `builtin`, `form` (`string`, `array` or `expression`), `kind` (`function`,
+  `method` or `dynamic`), path and position of the argument value.
+  Function and method targets use the same indices and statuses as
+  first-class references.
 - `namespace_candidate` records a possible local function PHP checks before
   falling back to the builtin. A complete scan skips this interpretation
   when it finds a declaration of that local function.
 - Supported values include `'ClassName::method'` and unkeyed pairs such as
-  `[$this, 'method']`. An unknown receiver stays dynamic. The scan skips
-  unpacked arguments that could fill the callback position, computed method
-  names and callbacks stored in variables. It never executes a callback.
+  `[$this, 'method']`. An unknown receiver stays dynamic. For a computed
+  method such as `[$this, $name]`, the entry keeps the receiver, sets
+  `name` to null and reports `status` as `dynamic` on a complete scan.
+- Passing `$handler` to `call_user_func` gives an `expression` entry with
+  kind `dynamic`. It records a possible use with no target. Briarpatch
+  never evaluates the expression or traces it through assignments.
+- The scan skips unpacked arguments that could fill the callback slot,
+  keyed arrays, null and inline closures. First-class callable creation
+  remains in `callable_references`.
 
 ## Function calls
 

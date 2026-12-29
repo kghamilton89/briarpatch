@@ -1,21 +1,14 @@
 # Roadmap
 
-**M0 through [M9](research/duplication.md) are complete.** The working
-alpha builds from source and supports baselines, reviewed exceptions and
-opt-in duplicate detection. **M10 is in progress.**
-[PHP type declarations and direct relationships](docs/symbols.md) can be
-inspected across files alongside root Composer [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
-[classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files).
-[Method lookup](docs/symbols.md#method-lookup) traces named `::` calls through
-parent classes and [trait adaptations](docs/symbols.md#trait-conflicts-and-aliases).
-[Instance calls](docs/symbols.md#instance-calls) can now be traced on
-`$this` and directly constructed objects.
-[Function calls](docs/symbols.md#function-calls) and
-[first-class callable references](docs/symbols.md#first-class-callable-references)
-share PHP's function lookup order. Computed calls retain their locations.
-[String and array callbacks](docs/symbols.md#string-and-array-callbacks)
-are visible for selected PHP builtins. Indirect receivers, callbacks
-passed through variables and framework-specific hooks still need work.
+**M0 through [M10](research/symbols.md) are complete.** The working
+alpha builds from source and supports baselines, reviewed exceptions,
+[opt-in duplicate detection](research/duplication.md) and a diagnostic
+[PHP symbol report](docs/symbols.md).
+
+**M11 is next.** Start with labelled examples of used, unused and uncertain
+code. Keep indirect receivers, callbacks passed through variables and
+framework hooks in the uncertain set wherever their targets are unknown.
+A missing reference alone cannot prove a declaration is unused.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

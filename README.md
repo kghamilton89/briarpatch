@@ -210,7 +210,7 @@ in classes, traits and parents.
 For [function calls](docs/symbols.md#function-calls), inspect which names
 PHP can look up across files and namespaces. The report lists
 [first-class callable references](docs/symbols.md#first-class-callable-references)
-and [string and array callbacks](docs/symbols.md#string-and-array-callbacks)
+and [callback arguments](docs/symbols.md#string-and-array-callbacks)
 separately. This diagnostic makes no dead code claims and leaves the
 existing CI checks unchanged.
 

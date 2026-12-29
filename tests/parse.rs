@@ -975,7 +975,7 @@ class Worker {
 }
 
 #[test]
-fn callback_contracts_exclude_data_shadowed_builtins_and_indirect_values() {
+fn callbacks_retain_indirect_uses_but_exclude_data_and_shadowed_builtins() {
     let root = std::env::temp_dir().join(format!("briarpatch-callback-data-{}", process::id()));
     fs::create_dir(&root).unwrap();
     fs::write(
@@ -993,10 +993,16 @@ array_filter(['Example', 'send']);
 \array_map([...$args, 'send'], $rows);
 \array_map('not a name', $rows);
 \array_map('Bad::call::name', $rows);
-\array_map([$obj, $method], $rows);
+\array_map([Worker::class, $method], $rows);
 array_filter(...$args);
-\array_map(trim(...), $rows);
+\array_map((trim(...)), $rows);
 \array_map('trim', $rows);
+array_map($handler, $rows);
+array_filter(callback: ($handler), array: $rows);
+call_user_func($obj->handler);
+\array_map(fn ($value) => $value, $rows);
+array_filter($rows, (function ($value) { return $value; }));
+class Worker { static function send() {} }
 ",
     )
     .unwrap();
@@ -1008,9 +1014,19 @@ array_filter(...$args);
     let report = symbols(&root, 0);
     fs::remove_dir_all(&root).unwrap();
     let sites = report["callback_arguments"].as_array().unwrap();
-    assert_eq!(sites.len(), 1, "{sites:?}");
-    assert_eq!(sites[0]["name"], "trim");
-    assert_eq!(sites[0]["line"], 17);
+    assert_eq!(sites.len(), 4, "{sites:?}");
+    assert_eq!(sites[0]["receiver"]["name"], r"App\Worker");
+    assert!(sites[0]["name"].is_null());
+    assert_eq!(sites[0]["status"], "dynamic");
+    assert!(sites[0].get("target").is_none());
+    assert_eq!(sites[1]["name"], "trim");
+    assert_eq!(sites[1]["line"], 17);
+    for (site, line) in sites[2..].iter().zip([19, 20]) {
+        assert_eq!(site["line"], line);
+        assert_eq!(site["form"], "expression");
+        assert_eq!(site["kind"], "dynamic");
+        assert!(site.get("target").is_none());
+    }
     assert_eq!(report["callable_references"].as_array().unwrap().len(), 1);
 }
 
