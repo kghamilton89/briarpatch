@@ -187,6 +187,64 @@ All 3,494 remained uncertain. Across the nine connected scenarios,
 in the same classes test specific behaviours. The [historical review](private-history.md)
 tests the same rules against independently labelled upstream changes.
 
+### Listing methods through reflection
+
+A script can [list methods](https://www.php.net/manual/en/reflectionclass.getmethods.php)
+and invoke one without spelling out its name. In PHP 8.1 and later,
+[private methods can be invoked through reflection](https://www.php.net/manual/en/reflectionmethod.setaccessible.php)
+without a separate step to change access.
+
+The `getMethods` scenario lists private methods on the current class,
+compares each name with the probe name built from two strings and invokes
+the match. The paired `publicMethods` scenario lists only public methods
+and leaves the private helper unused.
+
+| Scenario | Candidates before | Candidates after | Total helpers |
+| --- | ---: | ---: | ---: |
+| Private method selected from the list | 1,336 | 0 | 1,747 |
+| Public methods only | 1,336 | 1,336 | 1,747 |
+
+All private probes in the first scenario are now uncertain. A list can
+also be used for inspection alone. In that case this precaution can hide
+a genuinely unused method. Across the ten connected scenarios, **0 of
+17,470** probes surfaced. These are repeated edits to the same classes.
+
+## Enforcement decision
+
+Keep every current dead-code category advisory. Even a private method on
+a final class can have a caller the scan misses. Try the following in a
+directory containing only `report.php` and run `briarpatch review` on it.
+
+```php
+<?php
+final class Report {
+    private function entry() { $this->detail(); }
+    private function detail() {}
+}
+$reader = new ReflectionClass(Report::class);
+$reader->getMethod('entry')->invoke(new Report());
+```
+
+The stored reflector hides the call. The review lists `entry` with no
+recognised reference and `detail` with no entry path. Replace the last
+two lines with `(new ReflectionClass(Report::class))->getMethod('entry')->invoke(new Report());`.
+Both methods leave the list. Both versions call the same methods.
+A [closure bound to another object](https://www.php.net/manual/en/closure.call.php)
+can also hide the caller. Replacing the same two lines with
+`(function () { $this->entry(); })->call(new Report());` brings both
+methods back onto the list.
+
+Named functions have a similar limit. A caller can assemble a name using
+[`__NAMESPACE__`](https://www.php.net/manual/en/language.namespaces.nsconstants.php)
+and a suffix. A package can also have callers outside its source tree.
+Even a [missing file path](file-paths.md#called-and-dormant-helpers) can
+mean the loader is unknown.
+
+Before promoting a category to a failing check, define which callers
+the scan can rule out, withhold findings whenever that evidence is
+incomplete and test the rule against both live and unused examples.
+Candidate counts alone cannot meet this standard.
+
 ## Reproduce
 
 Follow the [calibration setup](calibration/README.md#reproduce) through
@@ -220,5 +278,6 @@ To compare release builds, run the same script with
 seven scenarios before the reflection guard and `af61bb0` for the build
 after that guard and before the trait change. Use `506e371` for the
 comparison immediately before the closure change and `e5236b8` for the
-build before computed method names. The experiment needs Python 3.9 or
-later and runs outside CI.
+build before computed method names. Use `a279c2d` for the build before
+method enumeration. The experiment needs Python 3.9 or later and runs
+outside CI.

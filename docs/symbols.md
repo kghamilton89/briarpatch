@@ -353,6 +353,13 @@ can inspect a method or invoke it. A lookup alone leaves a matching private
 method uncertain with reason `reflection`. If the name is unknown, the
 hint covers the inspected class. A separate entry path still takes priority.
 
+An inline call such as `(new ReflectionClass(Service::class))->getMethods()`
+also records a null name. It can expose any private method in the class.
+Briarpatch skips this hint for `ReflectionMethod::IS_PUBLIC`,
+`ReflectionMethod::IS_PROTECTED` or a bitwise OR of those two flags.
+Other filters stay conservative. For example, a static method can also
+be private. See the [paired examples](../research/private-methods.md#listing-methods-through-reflection).
+
 The report needs a class it can identify, even for a lookup in another file.
 It resolves class imports and recognises literal runtime class names.
 It does not trace stored reflectors, infer unknown object types or follow

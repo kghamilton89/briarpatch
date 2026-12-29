@@ -164,8 +164,9 @@ This lists [named functions](symbols.md#named-function-review) with no
 recognised reference in the scan. Where possible, it shows which other
 files include their declarations. The private method review follows.
 Check for callers outside the project, in templates and in dynamic code.
-The report is advisory. It exits `0` on a complete scan or `2` with diagnostics
-and no candidates on an incomplete one. No configuration is required.
+The [review is advisory in CI](ci.md#dead-code-review). It exits `0` on a
+complete scan or `2` with diagnostics and no candidates on an incomplete
+one. No configuration is required.
 
 ### Review private methods
 
