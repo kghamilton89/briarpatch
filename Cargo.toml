@@ -2,6 +2,8 @@
 name = "briarpatch"
 version = "0.1.0-dev"
 edition = "2024"
+authors = ["Kenneth Gerald Hamilton"]
 description = "A code health CLI for PHP"
+license = "MIT"
 repository = "https://github.com/kghamilton89/briarpatch"
 publish = false
