@@ -449,6 +449,14 @@ Keep the named-function review's narrower include walk separate. A type
 hint or a possible web entry point cannot establish that Composer loads a
 helper at startup. Missing paths do not change review or enforcement.
 
+[Laravel route discovery](docs/symbols.md#laravel-route-discovery) adds
+possible references to this graph. The [parser](src/parser/types/laravel.rs)
+records registration sites while names and imports are in scope. The
+[resolver](src/symbols/laravel.rs) checks them after a complete scan so
+a helper declared in a later file can rule out a match. Keep these links
+separate from ordinary PHP includes. A framework convention cannot prove
+that a helper runs at Composer startup.
+
 ## Performance targets
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files

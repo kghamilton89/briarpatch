@@ -3,6 +3,7 @@
 pub mod callables;
 pub mod files;
 pub mod includes;
+pub mod laravel;
 pub mod methods;
 pub mod private;
 

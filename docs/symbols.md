@@ -463,6 +463,45 @@ or a parsed path that cannot be represented in UTF-8 omits the object.
 External callers, framework registration, custom entry points and dynamic
 names can all hide uses. **A missing path is no reason to delete a file.**
 
+### Laravel route discovery
+
+Run `briarpatch parse . --symbols` at the application root. The root
+`composer.json` must list `laravel/framework` under `require`. The scan
+must be complete and the target must match a parsed PHP file under
+`routes/`. The filename alone never starts a trace.
+
+For example, use `{"require":{"laravel/framework":"^12.0"}}` in
+`composer.json`, `<?php require __DIR__.'/../bootstrap/app.php';` in
+`public/index.php` and `<?php` in `routes/web.php`. Save this in
+`bootstrap/app.php`.
+
+```php
+<?php
+use Illuminate\Foundation\Application;
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(web: __DIR__.'/../routes/web.php')
+    ->create();
+```
+
+The `laravel_routes` array contains the following registration. Each site
+gives the source path, one-based line and byte column, kind and target.
+The array is omitted when there are no matches.
+
+```json
+{"path":"bootstrap/app.php","line":4,"column":24,"kind":"web","target":"routes/web.php"}
+```
+
+| Registration | Supported form | Limits |
+| --- | --- | --- |
+| `base_path` | A PHP include or require, including `_once` forms, directly loading `base_path('routes/web.php')`. The location points to the include keyword. | Assumes the application base is the scan root. Skips computed paths and competing global or applicable namespaced helpers. The ordinary `file_includes` record stays dynamic. |
+| `web`, `api`, `commands`, `channels` | A named argument of `Application::configure(...)->withRouting(...)` in `bootstrap/app.php`. The location points to the argument value. | Requires `__DIR__` followed by literal path fragments. Skips array values and calls with positional arguments, unpacking or a custom `using` argument. |
+
+Only a reachable source can extend `file_reachability` through
+`"via":"laravel_route"`. Here `public/index.php` loads `bootstrap/app.php`,
+which leads to `routes/web.php`. Removing that include leaves the
+registration visible but breaks this path. Briarpatch does not boot the
+application or determine which routes run.
+
 ### Configured entry points
 
 If a framework loads a file indirectly, name it at the top level of

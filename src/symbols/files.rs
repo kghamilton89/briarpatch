@@ -3,7 +3,7 @@
 use super::{
     ClassUse, Relation, Resolution, Site, Symbol,
     callables::{CallbackValue, Evidence, Reference},
-    includes,
+    includes, laravel,
     methods::{Call, Lookup},
 };
 use crate::{
@@ -106,6 +106,7 @@ pub enum Step {
 pub fn trace(
     roots: Roots,
     includes: &[Site<includes::Link>],
+    routes: &[Site<laravel::Route>],
     symbols: &[Symbol],
     classes: &[Site<Relation<ClassUse>>],
     calls: &[Site<Call>],
@@ -120,6 +121,16 @@ pub fn trace(
         if let Some(to) = link.target() {
             graph.add(&site.path, to, "include", link.line, link.column);
         }
+    }
+    for site in routes {
+        let route = &site.item;
+        graph.add(
+            &site.path,
+            &route.target,
+            "laravel_route",
+            route.line,
+            route.column,
+        );
     }
     for site in classes {
         let reference = &site.item;

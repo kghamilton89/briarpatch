@@ -13,6 +13,8 @@ use std::{
 
 #[derive(Default, Serialize)]
 pub struct Evidence {
+    #[serde(skip)]
+    pub requires_laravel: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     psr4: Option<Lookups>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -181,10 +183,16 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     let dev = mappings(&manifest, "autoload-dev")?;
     let rules = autoload::Rules::parse(&manifest, "autoload")?;
     let dev_rules = autoload::Rules::parse(&manifest, "autoload-dev")?;
+    let requires_laravel = manifest["require"]["laravel/framework"]
+        .as_str()
+        .is_some_and(|version| !version.trim().is_empty());
     let has_psr4 = !production.is_empty() || !dev.is_empty();
     let bins = binaries(&manifest)?;
     if !has_psr4 && rules.is_empty() && dev_rules.is_empty() && bins.is_empty() {
-        return Ok(Evidence::default());
+        return Ok(Evidence {
+            requires_laravel,
+            ..Evidence::default()
+        });
     }
     let mut files = Files::default();
     let mut names = BTreeSet::new();
@@ -213,6 +221,7 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
         }
     }
     Ok(Evidence {
+        requires_laravel,
         psr4: has_psr4.then(|| lookups(&files, names, production, dev)),
         autoload: rules.report(dev_rules, &files, entries),
         composer_bin: bins

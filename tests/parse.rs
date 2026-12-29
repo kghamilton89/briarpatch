@@ -2183,3 +2183,141 @@ fn entry_points_reject_unsafe_paths_and_cannot_expand_discovery() {
     }
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn laravel_provider_routes_require_a_reachable_caller_and_an_unshadowed_helper() {
+    let root = std::env::temp_dir().join(format!("briarpatch-route-provider-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("routes")).unwrap();
+    let manifest = root.join("composer.json");
+    fs::write(
+        &manifest,
+        r#"{"require-dev":{"laravel/framework":"^13.0"}}"#,
+    )
+    .unwrap();
+    fs::write(root.join("index.php"), r"<?php new App\Provider();").unwrap();
+    fs::write(
+        root.join("provider.php"),
+        r"<?php
+namespace App;
+class Provider {
+    function boot() {
+        require base_path('routes/web.php');
+        include_once \base_path(path: 'routes/api.php');
+        require base_path($route);
+        require base_path('routes/../index.php');
+        require base_path('routes/missing.php');
+    }
+}
+namespace Other;
+use function Custom\base_path;
+require base_path('routes/other.php');
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("detached.php"),
+        "<?php require base_path('routes/other.php');",
+    )
+    .unwrap();
+    fs::write(
+        root.join("routes/web.php"),
+        "<?php register([Home::class, 'show']);",
+    )
+    .unwrap();
+    fs::write(root.join("Home.php"), "<?php class Home {}").unwrap();
+    fs::write(root.join("routes/api.php"), "<?php").unwrap();
+    fs::write(root.join("routes/other.php"), "<?php").unwrap();
+
+    let dev = symbols(&root, 0);
+    fs::write(&manifest, r#"{"require":{"laravel/framework":"^13.0"}}"#).unwrap();
+    let live = symbols(&root, 0);
+    let shadow = root.join("z.php");
+    fs::write(&shadow, "<?php namespace App; function BASE_PATH($path) {}").unwrap();
+    let local = symbols(&root, 0);
+    fs::write(&shadow, "<?php function base_path($path) {}").unwrap();
+    let global = symbols(&root, 0);
+    fs::write(&shadow, "<?php function (").unwrap();
+    let incomplete = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    for report in [&dev, &global, &incomplete] {
+        assert!(report.get("laravel_routes").is_none());
+        assert!(report["file_reachability"].get("routes/web.php").is_none());
+    }
+    let routes = live["laravel_routes"].as_array().unwrap();
+    assert_eq!(routes.len(), 3);
+    assert_eq!(
+        routes[1],
+        serde_json::json!({
+            "kind":"base_path", "path":"provider.php", "line":5, "column":9, "target":"routes/web.php"
+        })
+    );
+    let paths = &live["file_reachability"];
+    assert_eq!(paths["routes/web.php"]["via"], "laravel_route");
+    assert_eq!(paths["Home.php"]["from"], "routes/web.php");
+    assert!(paths.get("routes/other.php").is_none());
+    assert_eq!(dev["file_includes"], live["file_includes"]);
+    assert!(local["file_reachability"].get("routes/web.php").is_none());
+    assert_eq!(
+        local["file_reachability"]["routes/api.php"]["from"],
+        "provider.php"
+    );
+}
+
+#[test]
+fn laravel_bootstrap_traces_named_route_files_only_on_the_application_builder() {
+    let root = std::env::temp_dir().join(format!("briarpatch-route-builder-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    for dir in ["bootstrap", "public", "routes"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("public/index.php"),
+        "<?php require __DIR__.'/../bootstrap/app.php';",
+    )
+    .unwrap();
+    for file in ["web", "api", "commands", "channels", "unused"] {
+        fs::write(root.join(format!("routes/{file}.php")), "<?php").unwrap();
+    }
+    fs::write(
+        root.join("bootstrap/app.php"),
+        r"<?php
+use Illuminate\Foundation\Application as App;
+Other::configure()->withRouting(web: __DIR__.'/../routes/unused.php');
+App::configure()->withRouting(using: fn() => null, web: __DIR__.'/../routes/unused.php');
+return App::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/' . 'api.php',
+        commands: __DIR__.'/../routes/commands.php',
+        channels: __DIR__.'/../routes/channels.php',
+        health: __DIR__.'/../routes/unused.php',
+    )->create();
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let routes = report["laravel_routes"].as_array().unwrap();
+    assert_eq!(routes.len(), 4);
+    for (site, kind) in routes.iter().zip(["web", "api", "commands", "channels"]) {
+        assert_eq!(site["kind"], kind);
+        let target = format!("routes/{kind}.php");
+        assert_eq!(site["target"], target);
+        assert_eq!(
+            report["file_reachability"][target]["from"],
+            "bootstrap/app.php"
+        );
+    }
+    assert!(
+        report["file_reachability"]
+            .get("routes/unused.php")
+            .is_none()
+    );
+}
