@@ -6,7 +6,7 @@ checks. Supported PHP versions and the public report schema remain open.
 
 ## First acceptance case
 
-Use a limit of **2** for this example only. Both functions return the same
+Set `max_cognitive_complexity = 2` for this example only. Both functions return the same
 answer for all four pairs of Boolean arguments. The second requires a reader
 to keep an additional condition in mind.
 
@@ -71,8 +71,11 @@ the same binary on a developer machine and in the Rust checks job.
 
 The [function rules](README.md#function-health) share the same tree walk.
 On entering a callable, the visitor saves the outer counters and begins a
-fresh set. Conditional depth stays separate from control-flow depth so that
-adding a loop around an `if` leaves the original conditional score unchanged.
+fresh set. A `try` group adds one level to maximum nesting, while only its
+`catch` clauses add [cognitive depth](docs/cognitive-complexity.md). The
+visitor tracks both depths and walks logical expressions in source order so
+a run of three `&&` operators counts once for cognitive complexity and
+three times for cyclomatic complexity.
 The engine compares each enabled limit independently. A score equal to its
 limit passes. The CLI shows the measured line range, the first location at
 maximum depth or the individual decisions contributing to complexity.

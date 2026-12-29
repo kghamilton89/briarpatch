@@ -6,9 +6,9 @@ Briarpatch aims to catch overly complex, duplicated and unused PHP code in pull
 requests. Developers should be able to reproduce every finding locally with
 the same analysis engine, project configuration and baseline that CI uses.
 
-**Status** — Early development. [Function health checks](#function-health)
-and the experimental conditional rule run locally and in CI. Full cognitive
-complexity and JSON reports are planned.
+**Status** — Early development. Five [function health checks](#function-health)
+run locally and in CI, including [cognitive complexity](docs/cognitive-complexity.md).
+JSON reports and a sample GitHub Actions integration are next.
 
 ## First milestone
 
@@ -37,10 +37,10 @@ cargo build --locked --release
 ## Try the first check
 
 Create a regular file named `briarpatch.toml` in the directory being checked.
-Use this limit for the [worked example](ARCHITECTURE.md#first-acceptance-case).
+Use this low limit only for the [worked example](ARCHITECTURE.md#first-acceptance-case).
 
 ```toml
-max_if_complexity = 2
+max_cognitive_complexity = 2
 ```
 
 Run the same command locally and in CI after building the executable.
@@ -49,17 +49,12 @@ Run the same command locally and in CI after building the executable.
 ./target/release/briarpatch check /path/to/project
 ```
 
-The experimental `if-complexity` rule scores each function, method and closure
-independently. Each `if` or `elseif` adds one point plus one per enclosing
-conditional. An unbraced `else if` continues the chain. A plain `else` adds
-no point, but an `if` inside its braces is nested. File-level statements,
-property hooks, loops and logical operators contribute no points.
-
-Two consecutive conditions score 2 and pass. Nesting the second inside the
-first scores 3 and produces this finding.
+[Cognitive complexity](docs/cognitive-complexity.md) measures how hard it is
+to follow a function's control flow. Two consecutive `if` statements score 2
+and pass. Nesting the second inside the first scores 3 and produces this finding.
 
 ```text
-src/Permission.php:2:10: if-complexity in canPublish scored 3 (limit 2)
+src/Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)
   4:5 if +1 (1 decision, 0 nesting)
   5:9 if +2 (1 decision, 1 nesting)
 ```
@@ -84,6 +79,7 @@ Choose any combination of these settings in `briarpatch.toml`. These values
 are examples. Briarpatch imposes no default thresholds.
 
 ```toml
+max_cognitive_complexity = 15
 max_function_lines = 80
 max_parameters = 5
 max_nesting = 4
@@ -92,6 +88,7 @@ max_cyclomatic_complexity = 10
 
 | Setting | What counts |
 | --- | --- |
+| `max_cognitive_complexity` | [Control flow, nesting, logical sequences and direct recursion](docs/cognitive-complexity.md). Each function starts at zero. |
 | `max_function_lines` | Physical lines from the name through the closing brace, inclusive. For anonymous functions the range starts at the expression and for arrows ends at the last byte of the body expression. Blank lines, comments and nested declarations within the range count. |
 | `max_parameters` | Each declared parameter counts once, including optional, promoted and variadic parameters. Closure captures are excluded. |
 | `max_nesting` | Maximum depth of control structures. A flat body starts at zero. Each conditional chain, loop, switch, match, ternary or try/catch/finally group adds one level. Sibling branches share a depth. |
@@ -102,7 +99,11 @@ Nested functions start at depth zero. Decisions in a callback do not affect
 the enclosing function. Top-level code, property hooks, abstract declarations
 and parameter defaults are outside the body checks.
 
-### Counting decisions
+If you used the experimental `max_if_complexity` setting, replace it with
+`max_cognitive_complexity` and review the limit. The new rule counts more
+constructs. Using the old key returns exit 2 with migration instructions.
+
+### Counting cyclomatic decisions
 
 Count each `if`, `elseif`, loop, `catch` clause, non-default switch case,
 individual match condition and ternary (including `?:`). A multi-catch
@@ -120,8 +121,8 @@ function selectRows($rows, ...$filters) {
 
 This function has five lines and two parameters. The loop gives depth one
 and the conditional reaches depth two. Cyclomatic complexity is three
-(one entry, one loop and one conditional). The separate `if-complexity`
-score is one because the loop adds no conditional nesting.
+(one entry, one loop and one conditional). Cognitive complexity is also three
+(one for the loop and two for the nested conditional).
 
 ## Check project discovery and parsing
 

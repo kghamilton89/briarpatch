@@ -120,7 +120,7 @@ fn print_finding(path: &str, finding: &Finding) {
         finding.limit
     );
     match &finding.evidence {
-        Evidence::Conditions(decisions) => {
+        Evidence::Cognitive(decisions) => {
             for decision in decisions {
                 let (line, column) = decision.location;
                 println!(
