@@ -80,9 +80,7 @@ type TypeIndex = HashMap<String, Vec<(usize, Kind)>>;
 pub fn resolve(
     symbols: &mut [Symbol],
     calls: &mut [Site<methods::Call>],
-    functions: &[Site<callables::Function>],
-    references: &mut [Site<callables::Reference>],
-    callbacks: &mut Vec<Site<callables::Callback>>,
+    callables: &mut callables::Evidence,
 ) {
     let mut index = TypeIndex::new();
     for (position, symbol) in symbols.iter().enumerate() {
@@ -121,5 +119,5 @@ pub fn resolve(
     for site in calls {
         site.item.lookup = site.item.resolve(symbols, &index);
     }
-    callables::resolve(references, callbacks, functions, symbols, &index);
+    callables.resolve(symbols, &index);
 }

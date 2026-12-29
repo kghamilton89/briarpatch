@@ -9,8 +9,10 @@ inspected across files alongside root Composer [PSR-4 lookups](docs/symbols.md#c
 [Method lookup](docs/symbols.md#method-lookup) traces named `::` calls through
 parent classes and [trait adaptations](docs/symbols.md#trait-conflicts-and-aliases).
 [Instance calls](docs/symbols.md#instance-calls) can now be traced on
-`$this` and directly constructed objects. [First-class callable references](docs/symbols.md#first-class-callable-references)
-preserve method candidates and PHP's function lookup order.
+`$this` and directly constructed objects.
+[Function calls](docs/symbols.md#function-calls) and
+[first-class callable references](docs/symbols.md#first-class-callable-references)
+share PHP's function lookup order. Computed calls retain their locations.
 [String and array callbacks](docs/symbols.md#string-and-array-callbacks)
 are visible for selected PHP builtins. Indirect receivers, callbacks
 passed through variables and framework-specific hooks still need work.

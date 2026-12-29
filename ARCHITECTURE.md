@@ -260,7 +260,13 @@ outer method's instance. Restore both values after nested expressions and
 declarations. Only use the immediate receiver for each lookup. A method
 returning an object can change the type halfway through a call chain.
 
-### First-class callable references
+### Function calls and first-class callable references
+
+Expand each function name once at the call site. Use the same ordered names
+for the function report and the builtin callback check so imports and
+fallbacks agree. Record the location of computed calls and keep walking the
+arguments. In `$handler(clean($value))`, the target of `$handler` is unknown
+but the inner call still provides a name to look up.
 
 [Callable creation](src/symbols/callables.rs) can refer to a declaration
 without executing its body. Keep those sites separate from invocations.

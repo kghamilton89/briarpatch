@@ -253,6 +253,40 @@ so `'valid'` alone would look for a global function. The assignment to
   unpacked arguments that could fill the callback position, computed method
   names and callbacks stored in variables. It never executes a callback.
 
+## Function calls
+
+Run `briarpatch parse <directory> --symbols` with this example in its own directory.
+
+```php
+<?php
+namespace Library;
+function clean($value) { return trim($value); }
+
+namespace App;
+use function Library\clean as tidy;
+function label($value) { return tidy($value); }
+
+$format = label(...);
+$format(label(' Invoice '));
+```
+
+The optional `function_calls` array lists each call with its path and the
+line and column where the callee starts. Here it contains four entries.
+
+| Expression | What the report shows |
+| --- | --- |
+| `trim($value)` | Neither `Library\trim` nor `trim` is indexed. PHP builtins live outside this source scan. |
+| `tidy($value)` | The import expands to `Library\clean`, with `target` 0 in `functions`. |
+| `$format(label(' Invoice '))` | A `dynamic` call. The report does not trace variable assignments. |
+| `label(' Invoice ')` | `App\label` points to `functions[1]`. The global fallback `label` is `not_indexed`. |
+
+For a call with kind `function`, read `names` in
+[PHP lookup order](https://www.php.net/manual/en/language.namespaces.rules.php).
+Each name has its own status. A unique match identifies one declaration
+in the scan. Duplicate names are `ambiguous` and an incomplete scan
+withholds all targets. The assignment `$format = label(...)` appears
+only in [first-class callable references](#first-class-callable-references).
+
 ## Composer PSR-4 lookups
 
 Run `briarpatch parse <directory> --symbols` at the package root. If
