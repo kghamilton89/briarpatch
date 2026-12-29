@@ -58,6 +58,7 @@ pub struct Parsed {
     pub types: Vec<crate::symbols::Declaration>,
     pub calls: Vec<crate::symbols::methods::Call>,
     pub functions: Vec<crate::symbols::callables::Function>,
+    pub function_calls: Vec<crate::symbols::callables::Reference>,
     pub references: Vec<crate::symbols::callables::Reference>,
     pub callbacks: Vec<crate::symbols::callables::Callback>,
 }

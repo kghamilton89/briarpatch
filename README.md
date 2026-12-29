@@ -205,11 +205,14 @@ inspect [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 in production and development. The report also traces
 [scoped calls](docs/symbols.md#method-lookup) and
 [instance calls](docs/symbols.md#instance-calls) to candidate declarations
-in classes, traits and parents. It lists [first-class callable references](docs/symbols.md#first-class-callable-references)
-separately so you can see which functions and methods are passed around
-for later use. It also recognises [string and array callbacks](docs/symbols.md#string-and-array-callbacks)
-passed to selected PHP builtins. This diagnostic makes no dead code claims
-and leaves the existing CI checks unchanged.
+in classes, traits and parents.
+
+For [function calls](docs/symbols.md#function-calls), inspect which names
+PHP can look up across files and namespaces. The report lists
+[first-class callable references](docs/symbols.md#first-class-callable-references)
+and [string and array callbacks](docs/symbols.md#string-and-array-callbacks)
+separately. This diagnostic makes no dead code claims and leaves the
+existing CI checks unchanged.
 
 ```sh
 ./target/release/briarpatch parse /path/to/project --symbols

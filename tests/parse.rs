@@ -823,7 +823,7 @@ class Runner extends Base {
 }
 
 #[test]
-fn function_references_keep_fallback_order_and_withhold_targets_on_failure() {
+fn function_calls_and_references_keep_fallback_order_and_withhold_targets_on_failure() {
     let root = std::env::temp_dir().join(format!("briarpatch-function-refs-{}", process::id()));
     fs::create_dir(&root).unwrap();
     fs::write(
@@ -836,6 +836,10 @@ $b = \Lib\HELP(...);
 $c = work(...);
 $d = missing(...);
 $e = Worker::send(...);
+assist(...$args);
+\Lib\HELP();
+work();
+missing();
 ",
     )
     .unwrap();
@@ -874,9 +878,20 @@ namespace { function work() {} }
     );
     assert_eq!(refs[3]["names"][0]["status"], "not_indexed");
     assert_eq!(refs[4]["status"], "candidate");
+    let calls = report["function_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[0]["line"], 9);
+    for (call, reference) in calls.iter().zip(refs) {
+        assert_eq!(call["names"], reference["names"]);
+    }
     assert_eq!(partial["functions"], report["functions"]);
     let pending = &partial["callable_references"];
-    for site in &pending.as_array().unwrap()[..4] {
+    let pending_calls = partial["function_calls"].as_array().unwrap();
+    assert_eq!(pending_calls.len(), calls.len());
+    for site in pending_calls
+        .iter()
+        .chain(&pending.as_array().unwrap()[..4])
+    {
         for name in site["names"].as_array().unwrap() {
             assert_eq!(name["status"], "incomplete");
             assert!(name.get("target").is_none());
@@ -997,4 +1012,52 @@ array_filter(...$args);
     assert_eq!(sites[0]["name"], "trim");
     assert_eq!(sites[0]["line"], 17);
     assert_eq!(report["callable_references"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn function_calls_preserve_nested_names_without_guessing_dynamic_targets() {
+    let root = std::env::temp_dir().join(format!("briarpatch-function-calls-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+namespace Lib;
+function send() {}
+namespace App;
+use Lib as Mail;
+function run() {}
+$handler(Mail\send());
+namespace\run();
+$object->run();
+Runner::run();
+$send = Mail\send(...);
+$send();
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = report["function_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 4);
+    for site in [&calls[0], &calls[3]] {
+        assert_eq!(site["kind"], "dynamic");
+        assert!(site.get("names").is_none());
+        assert!(site.get("target").is_none());
+    }
+    assert_eq!(calls[1]["path"], "example.php");
+    assert_eq!(calls[1]["line"], 7);
+    assert_eq!(calls[1]["column"], 10);
+    assert_eq!(
+        calls[1]["names"],
+        serde_json::json!([
+            {"name": r"Lib\send", "status": "unique", "target": 0}
+        ])
+    );
+    assert_eq!(
+        calls[2]["names"],
+        serde_json::json!([
+            {"name": r"App\run", "status": "unique", "target": 1}
+        ])
+    );
+    assert_eq!(report["callable_references"][0]["names"], calls[1]["names"]);
 }

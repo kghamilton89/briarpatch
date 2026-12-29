@@ -1,24 +1,24 @@
 //! Inspect only arguments with a known callback contract. The same array or
 //! string elsewhere can be ordinary data.
-use super::{
-    Collector, Expr, ExprKind, FunctionName, Lookup, NameContext, Receiver, Resolution,
-    ResolvedName,
-};
+use super::{Collector, Expr, ExprKind, FunctionName, Lookup, Receiver, Reference, Resolution};
 use crate::symbols::callables::{Callback, CallbackValue, Form};
 use php_ast::{ArgKind, ArrayElementKind, FunctionCallExpr};
 
 impl Collector<'_> {
-    pub(super) fn callback_argument(&self, call: &FunctionCallExpr<'_, '_>) -> Option<Callback> {
-        let ExprKind::Name(name) = &call.name.kind else {
+    pub(super) fn callback_argument(
+        &self,
+        call: &FunctionCallExpr<'_, '_>,
+        callee: &Reference,
+    ) -> Option<Callback> {
+        let Reference::Function { names, .. } = callee else {
             return None;
         };
-        let (mut builtin, namespace_candidate) =
-            match self.names.resolve_name(name, NameContext::Function) {
-                ResolvedName::Fqn(name) => (name, None),
-                ResolvedName::Fallback { namespaced, global } => (global, Some(namespaced)),
-                _ => return None,
-            };
-        builtin.make_ascii_lowercase();
+        let (builtin, namespace_candidate) = match names.as_slice() {
+            [exact] => (exact, None),
+            [local, global] => (global, Some(local)),
+            _ => return None,
+        };
+        let builtin = builtin.name.to_ascii_lowercase();
         let position = callback_position(&builtin)?;
         for (i, arg) in call.args.iter().enumerate() {
             // Unpacking may fill positional and named arguments.
@@ -34,7 +34,7 @@ impl Collector<'_> {
                 let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
                 return Some(Callback {
                     builtin,
-                    namespace_candidate,
+                    namespace_candidate: namespace_candidate.map(|local| local.name.clone()),
                     form,
                     line,
                     column,

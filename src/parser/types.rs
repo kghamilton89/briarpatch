@@ -35,6 +35,7 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
     parsed
         .functions
         .sort_by_key(|function| (function.line, function.column));
+    parsed.function_calls.sort_by_key(Reference::location);
     parsed.references.sort_by_key(Reference::location);
     parsed
         .callbacks
@@ -338,9 +339,11 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         let outer = self.scope;
         match &expr.kind {
             ExprKind::FunctionCall(call) => {
-                if let Some(callback) = self.callback_argument(call) {
+                let callee = self.function_reference(call.name);
+                if let Some(callback) = self.callback_argument(call, &callee) {
                     self.parsed.callbacks.push(callback);
                 }
+                self.parsed.function_calls.push(callee);
             }
             ExprKind::CallableCreate(callable) => {
                 let reference = self.callable(&callable.kind, expr.span);

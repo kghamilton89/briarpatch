@@ -95,52 +95,67 @@ impl FunctionName {
     }
 }
 
-pub(super) fn resolve(
-    references: &mut [Site<Reference>],
-    callbacks: &mut Vec<Site<Callback>>,
-    functions: &[Site<Function>],
-    symbols: &[Symbol],
-    types: &TypeIndex,
-) {
-    if references.is_empty() && callbacks.is_empty() {
-        return;
-    }
-    let mut index = FunctionIndex::new();
-    for (position, function) in functions.iter().enumerate() {
-        index
-            .entry(function.item.name.to_ascii_lowercase())
-            .or_default()
-            .push(position);
-    }
-    for site in references {
-        match &mut site.item {
-            Reference::ScopedMethod(call) | Reference::InstanceMethod(call) => {
-                call.lookup = call.resolve(symbols, types);
-            }
-            Reference::Function { names, .. } => {
-                for name in names {
-                    name.resolve(&index);
-                }
-            }
-            Reference::Dynamic { .. } => {}
+#[derive(Default, Serialize)]
+pub struct Evidence {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub functions: Vec<Site<Function>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub function_calls: Vec<Site<Reference>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub callable_references: Vec<Site<Reference>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub callback_arguments: Vec<Site<Callback>>,
+}
+
+impl Evidence {
+    pub(super) fn resolve(&mut self, symbols: &[Symbol], types: &TypeIndex) {
+        if self.function_calls.is_empty()
+            && self.callable_references.is_empty()
+            && self.callback_arguments.is_empty()
+        {
+            return;
         }
-    }
-    // A namespaced function can replace PHP's builtin with an unrelated API.
-    callbacks.retain(|site| {
-        site.item
-            .namespace_candidate
-            .as_ref()
-            .is_none_or(|name| !index.contains_key(&name.to_ascii_lowercase()))
-    });
-    for site in callbacks {
-        match &mut site.item.value {
-            CallbackValue::Function(name) => name.resolve(&index),
-            CallbackValue::Method {
-                receiver,
-                name,
-                lookup,
-            } => {
-                *lookup = receiver.lookup(name, symbols, types);
+        let mut index = FunctionIndex::new();
+        for (position, function) in self.functions.iter().enumerate() {
+            index
+                .entry(function.item.name.to_ascii_lowercase())
+                .or_default()
+                .push(position);
+        }
+        for site in self
+            .function_calls
+            .iter_mut()
+            .chain(&mut self.callable_references)
+        {
+            match &mut site.item {
+                Reference::ScopedMethod(call) | Reference::InstanceMethod(call) => {
+                    call.lookup = call.resolve(symbols, types);
+                }
+                Reference::Function { names, .. } => {
+                    for name in names {
+                        name.resolve(&index);
+                    }
+                }
+                Reference::Dynamic { .. } => {}
+            }
+        }
+        // A namespaced function can replace PHP's builtin with an unrelated API.
+        self.callback_arguments.retain(|site| {
+            site.item
+                .namespace_candidate
+                .as_ref()
+                .is_none_or(|name| !index.contains_key(&name.to_ascii_lowercase()))
+        });
+        for site in &mut self.callback_arguments {
+            match &mut site.item.value {
+                CallbackValue::Function(name) => name.resolve(&index),
+                CallbackValue::Method {
+                    receiver,
+                    name,
+                    lookup,
+                } => {
+                    *lookup = receiver.lookup(name, symbols, types);
+                }
             }
         }
     }
