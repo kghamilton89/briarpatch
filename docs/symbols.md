@@ -525,7 +525,12 @@ The array is omitted when there are no matches.
 | Registration | Supported form | Limits |
 | --- | --- | --- |
 | `base_path` | A PHP include or require, including `_once` forms, directly loading `base_path('routes/web.php')`. The location points to the include keyword. | Assumes the application base is the scan root. Skips computed paths and competing global or applicable namespaced helpers. The ordinary `file_includes` record stays dynamic. |
+| `group` | `Route::group([], base_path('routes/web.php'))` or `Route::prefix('v1')->middleware('api')->group(base_path('routes/api.php'))`. The location points to `group`. | Requires `Illuminate\Support\Facades\Route`, including an imported alias. Takes positional arguments and the same literal path and helper checks as `base_path`. The direct form needs an array literal. A chain may contain only `prefix` or `middleware`, each with one argument. |
 | `web`, `api`, `commands`, `channels` | A named argument of `Application::configure(...)->withRouting(...)` in `bootstrap/app.php`. The location points to the argument value. | Requires `__DIR__` followed by literal path fragments. Skips array values and calls with positional arguments, unpacking or a custom `using` argument. |
+
+A `group` call inside a custom routing closure is checked independently
+of the outer `withRouting` call. The [route group study](../research/file-paths.md#laravel-route-groups)
+shows the difference between a literal file path and one built at runtime.
 
 Only a reachable source can extend `file_reachability` through
 `"via":"laravel_route"`. Here `public/index.php` loads `bootstrap/app.php`,

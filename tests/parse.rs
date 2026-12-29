@@ -2469,3 +2469,63 @@ class Project extends Application {
         assert!(trace.get("routes/web.php").is_none());
     }
 }
+
+#[test]
+fn laravel_groups_trace_literal_route_files_only_on_the_route_facade() {
+    let root = std::env::temp_dir().join(format!("briarpatch-route-groups-{}", process::id()));
+    fs::create_dir_all(root.join("routes")).unwrap();
+    let entry = root.join("index.php");
+    let source = r"<?php
+namespace App;
+use Illuminate\Support\Facades\Route as R;
+R::middleware('web')->group(base_path('routes/web.php'));
+R::prefix('v1')->middleware('api')->group(\base_path('routes/api.php'));
+R::group([], base_path('routes/admin.php'));
+Other::middleware('web')->group(base_path('routes/unused.php'));
+R::get('/')->group(base_path('routes/unused.php'));
+R::prefix('api')->other()->group(base_path('routes/unused.php'));
+R::group(base_path('routes/unused.php'));
+R::prefix('v1')->group(...base_path('routes/unused.php'));
+R::middleware('api')->group(base_path(sprintf('routes/%s.php', $type)));
+";
+    fs::write(&entry, source).unwrap();
+    for file in ["web", "api", "admin", "unused"] {
+        fs::write(root.join(format!("routes/{file}.php")), "<?php").unwrap();
+    }
+    let plain = symbols(&root, 0);
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^13.0"}}"#,
+    )
+    .unwrap();
+    let live = symbols(&root, 0);
+    fs::write(&entry, source.replace("Route as R", "SomethingElse as R")).unwrap();
+    let removed = symbols(&root, 0);
+    fs::write(&entry, source).unwrap();
+    fs::write(
+        root.join("helpers.php"),
+        "<?php namespace App; function base_path($path) {}",
+    )
+    .unwrap();
+    let shadowed = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    for report in [plain, removed] {
+        assert!(report.get("laravel_routes").is_none());
+        assert_eq!(report["file_reachability"].as_object().unwrap().len(), 1);
+    }
+    let routes = live["laravel_routes"].as_array().unwrap();
+    assert_eq!(routes.len(), 3);
+    for (site, file) in routes.iter().zip(["web", "api", "admin"]) {
+        let path = format!("routes/{file}.php");
+        assert_eq!(site["kind"], "group");
+        assert_eq!(site["target"], path);
+        assert_eq!(live["file_reachability"][path]["via"], "laravel_route");
+    }
+    assert_eq!(routes[0]["line"], 4);
+    assert_eq!(routes[0]["column"], 23);
+    assert!(live["file_reachability"].get("routes/unused.php").is_none());
+    let remaining = shadowed["laravel_routes"].as_array().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["target"], "routes/api.php");
+}

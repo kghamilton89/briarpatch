@@ -5,10 +5,18 @@ use super::{
     ResolvedName, include_operand, unwrapped,
 };
 use crate::symbols::laravel::{ConfigPath, ProviderList, Registration, Source};
-use php_ast::{ArgKind, BinaryOp, MethodCallExpr, MethodDecl, Program, StmtKind};
+use php_ast::{
+    Arg, ArgKind, BinaryOp, MethodCallExpr, MethodDecl, Program, StaticMethodCallExpr, StmtKind,
+};
 
 impl Collector<'_> {
-    pub(super) fn laravel_include(&mut self, operand: &Expr<'_, '_>, line: u32, column: u32) {
+    pub(super) fn laravel_base_path(
+        &mut self,
+        operand: &Expr<'_, '_>,
+        kind: &'static str,
+        line: u32,
+        column: u32,
+    ) {
         let ExprKind::FunctionCall(call) = &unwrapped(operand).kind else {
             return;
         };
@@ -42,6 +50,7 @@ impl Collector<'_> {
         self.parsed.routes.push(Registration {
             line,
             column,
+            kind,
             source: Source::BasePath {
                 local,
                 path: path.into(),
@@ -49,7 +58,61 @@ impl Collector<'_> {
         });
     }
 
+    pub(super) fn laravel_static_group(&mut self, call: &StaticMethodCallExpr<'_, '_>) {
+        if identifier(call.method, "group")
+            && let [attributes, file] = &call.args[..]
+            && attributes.name.is_none()
+            && let ArgKind::Value(value) = &attributes.kind
+            && matches!(unwrapped(value).kind, ExprKind::Array(_))
+            && self.route_facade(call.class)
+        {
+            self.group_file(call.method, file);
+        }
+    }
+
+    fn group_file(&mut self, method: &Expr<'_, '_>, arg: &Arg<'_, '_>) {
+        if arg.name.is_none()
+            && let ArgKind::Value(value) = &arg.kind
+        {
+            let (line, column) = self
+                .map
+                .offset_to_line_col(method.span.start)
+                .to_one_based();
+            self.laravel_base_path(value, "group", line, column);
+        }
+    }
+
+    fn route_facade(&self, class: &Expr<'_, '_>) -> bool {
+        matches!(self.receiver(class), Receiver::Named { name }
+            if name.eq_ignore_ascii_case(r"Illuminate\Support\Facades\Route"))
+    }
+
+    // Only follow known registrar methods all the way back to the facade.
+    // Other Route methods can return a route, a URL, or a user-defined value.
+    fn route_builder(&self, object: &Expr<'_, '_>) -> bool {
+        let mut current = unwrapped(object);
+        loop {
+            match &current.kind {
+                ExprKind::MethodCall(call) if registrar(call.method, &call.args) => {
+                    current = unwrapped(call.object);
+                }
+                ExprKind::StaticMethodCall(call) => {
+                    return registrar(call.method, &call.args) && self.route_facade(call.class);
+                }
+                _ => return false,
+            }
+        }
+    }
+
     pub(super) fn laravel_routing(&mut self, call: &MethodCallExpr<'_, '_>) {
+        if identifier(call.method, "group") {
+            if let [file] = &call.args[..]
+                && self.route_builder(call.object)
+            {
+                self.group_file(call.method, file);
+            }
+            return;
+        }
         if !identifier(call.method, "withRouting") {
             return;
         }
@@ -89,10 +152,21 @@ impl Collector<'_> {
             self.parsed.routes.push(Registration {
                 line,
                 column,
-                source: Source::WithRouting { kind, suffix },
+                kind,
+                source: Source::WithRouting { suffix },
             });
         }
     }
+}
+
+fn registrar(method: &Expr<'_, '_>, args: &[Arg<'_, '_>]) -> bool {
+    let [arg] = args else { return false };
+    let ExprKind::Identifier(id) = &method.kind else {
+        return false;
+    };
+    matches!(id.as_str(), "prefix" | "middleware")
+        && arg.name.is_none()
+        && matches!(arg.kind, ArgKind::Value(_))
 }
 
 fn identifier(expr: &Expr<'_, '_>, expected: &str) -> bool {
