@@ -7,8 +7,8 @@ use crate::{
     duplication::{self, Token},
     engine::{Evidence, Finding, Location},
     parser::Analysis,
-    project::{self, Entry, Outcome},
-    symbols::{self, Site, Symbol, callables, methods::Call},
+    project::{self, Entry, Outcome, relative_path},
+    symbols::{self, Site, Symbol, callables, includes, methods::Call},
 };
 use serde::Serialize;
 use std::{
@@ -42,6 +42,8 @@ pub struct Report {
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     symbols: Option<Vec<Symbol>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    file_includes: Vec<Site<includes::Link>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     static_calls: Vec<Site<Call>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -109,17 +111,23 @@ impl Report {
                 composer::Evidence::default()
             }
         };
+        let file_includes = includes::collect(&entries);
         let eager_files = composer.eager_files();
+        let included = includes::from_autoload(&file_includes, &eager_files);
         let mut symbols = Vec::new();
         let mut calls = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
                 let path = relative_path(&entry.path);
-                if !file.functions.is_empty() && eager_files.contains(path.as_str()) {
-                    for function in &mut file.functions {
+                for function in &mut file.functions {
+                    if eager_files.contains(path.as_str()) {
                         function
                             .hint
                             .get_or_insert(callables::FunctionReason::AutoloadFile);
+                    } else if included.contains(path.as_str()) {
+                        function
+                            .hint
+                            .get_or_insert(callables::FunctionReason::AutoloadInclude);
                     }
                 }
                 calls.extend(sites(&path, &mut file.calls));
@@ -149,6 +157,7 @@ impl Report {
             symbols::resolve(&mut symbols, &mut calls, &mut callables);
             report.composer = composer;
         }
+        report.file_includes = file_includes;
         report.symbols = Some(symbols);
         report.callables = callables;
         (report.static_calls, report.instance_calls) = calls
@@ -214,6 +223,7 @@ impl Report {
             findings,
             errors,
             symbols: None,
+            file_includes: Vec::new(),
             static_calls: Vec::new(),
             instance_calls: Vec::new(),
             callables: callables::Evidence::default(),
@@ -492,14 +502,6 @@ fn sites<'a, T>(path: &'a str, items: &'a mut Vec<T>) -> impl Iterator<Item = Si
         path: path.to_owned(),
         item,
     })
-}
-
-fn relative_path(path: &Path) -> String {
-    if path.as_os_str().is_empty() {
-        return ".".into();
-    }
-    path.to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 // A filename or parser message may contain newlines or terminal controls.

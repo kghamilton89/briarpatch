@@ -19,8 +19,10 @@ references from isolated chains, cycles and self-references. A missing
 reference alone cannot prove a declaration is unused.
 
 The [project review](docs/symbols.md#named-function-review) also checks
-named functions across files. The next step is to trace class and file
-references from recognised application entry points.
+named functions across files. [File includes](docs/symbols.md#file-includes)
+now trace possible paths from Composer startup files to indirectly loaded
+helpers. Next, connect class references to candidate files and account for
+application entry points before reporting unused files.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

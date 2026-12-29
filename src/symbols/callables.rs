@@ -30,6 +30,7 @@ pub enum FunctionReview {
 #[serde(rename_all = "snake_case")]
 pub enum FunctionReason {
     AutoloadFile,
+    AutoloadInclude,
     AmbiguousDeclaration,
     Attribute,
     PossibleName,

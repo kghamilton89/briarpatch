@@ -149,3 +149,11 @@ fn parse_source(parser: &mut Parser, source: &str) -> Outcome {
         Err(error) => Outcome::Diagnostic(error),
     }
 }
+
+pub fn relative_path(path: &Path) -> String {
+    if path.as_os_str().is_empty() {
+        return ".".into();
+    }
+    path.to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/")
+}

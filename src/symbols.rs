@@ -1,6 +1,7 @@
 //! Project-local type names. A unique declaration in the scan says nothing
 //! about whether PHP will load its file or execute its declaration.
 pub mod callables;
+pub mod includes;
 pub mod methods;
 pub mod private;
 
