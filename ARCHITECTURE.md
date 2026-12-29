@@ -235,10 +235,17 @@ decisions separate until their evidence is available.
 
 [Resolve scoped calls](src/symbols/methods.rs) after linking the type graph.
 Search for the requested name on demand. A local declaration wins, followed
-by ordinary trait imports, then an inherited declaration. Only a definite
+by trait imports, then an inherited declaration. Only a definite
 miss permits falling back to the next level. Preserve the original owner
-when a method comes from a nested trait. Two different trait implementations
-remain ambiguous even if the parent also provides a matching method.
+when a method comes from a nested trait.
+
+[Apply trait rules](src/symbols/methods/traits.rs) at the importing type.
+The qualifier identifies a direct import even when the method body lives
+in a nested trait. Resolve aliases against the original exports so a method
+excluded by `insteadof` can still be aliased. Remove only the named losers.
+Two remaining implementations stay ambiguous. Carry visibility changes on
+the candidate so inheritance uses the local visibility and other consumers
+still see the original declaration.
 
 A single call can visit up to 128 declarations across the entire search.
 This bounds recursion and repeated visits through diamonds without copying

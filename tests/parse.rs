@@ -532,7 +532,7 @@ Base::missing();
         "unknown_scope",
         "candidate",
         "ambiguous",
-        "trait_adaptation",
+        "candidate",
         "unresolved_relation",
         "limit_reached",
         "no_body",
@@ -545,6 +545,8 @@ Base::missing();
         assert_eq!(call.get("target").is_some(), status == "candidate");
     }
     assert_eq!(calls[4]["target"], 0);
+    assert_eq!(calls[6]["target"], 2);
+    assert_eq!(calls[6]["method"], 0);
     assert_eq!(incomplete["symbols"][0]["methods"][0]["name"], "run");
     let withheld = incomplete["static_calls"].as_array().unwrap();
     assert_eq!(withheld.len(), calls.len());
@@ -553,4 +555,99 @@ Base::missing();
             .iter()
             .all(|c| c["status"] == "incomplete" && c.get("target").is_none())
     );
+}
+
+#[test]
+fn trait_rules_preserve_nested_origins_and_keep_visibility_local() {
+    let root = std::env::temp_dir().join(format!("briarpatch-adaptations-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+namespace Lib;
+trait Inner { public static function run() {} }
+trait Wrapper { use Inner; }
+trait Other { private static function run() {} }
+namespace App;
+use Lib\{Wrapper as First, Other};
+class Base { public static function fallback() {} }
+class Worker extends Base {
+    use First, Other {
+        Other::run as public alternate;
+        First::RUN insteadof Other;
+        First::run as private;
+    }
+    public static function invoke() { self::run(); }
+}
+class Child extends Worker {}
+class Independent { use First { run as copy; } }
+Child::alternate();
+Child::run();
+Child::fallback();
+Independent::copy();
+Independent::run();
+",
+    )
+    .unwrap();
+    let result = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let worker = &result["symbols"][4];
+    assert_eq!(worker["trait_adaptations"], true);
+    assert_eq!(
+        worker["adaptations"][1],
+        serde_json::json!({
+            "kind":"precedence", "line":12, "column":9,
+            "method":"RUN","preferred":r"Lib\Wrapper","excluded":[r"Lib\Other"]
+        })
+    );
+    let calls = result["static_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 6);
+    for (i, owner) in [(0, 0), (1, 2), (3, 3), (4, 0), (5, 0)] {
+        assert_eq!(calls[i]["status"], "candidate", "{}", calls[i]);
+        assert_eq!(calls[i]["target"], owner);
+        assert_eq!(calls[i]["method"], 0);
+    }
+    assert_eq!(calls[0]["visibility_override"], "private");
+    assert_eq!(calls[1]["visibility_override"], "public");
+    assert_eq!(calls[2]["status"], "private_parent");
+    assert!(calls[5].get("visibility_override").is_none());
+    assert_eq!(result["symbols"][2]["methods"][0]["visibility"], "private");
+}
+
+#[test]
+fn partial_or_inconsistent_trait_rules_cannot_select_a_parent_or_drop_a_conflict() {
+    let root = std::env::temp_dir().join(format!("briarpatch-trait-conflict-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+trait A { public static function run() {} }
+trait B { public static function run() {} }
+trait C { public static function run() {} }
+class Base {
+    public static function run() {}
+    public static function alternate() {}
+}
+class Partial extends Base { use A, B, C { A::run insteadof B; } }
+class Missing extends Base { use A { B::run as alternate; } }
+class Conflict extends Base { use A, B { run as alternate; } }
+class Fixed extends Base { use A, B, C { A::run insteadof B, C; } }
+Partial::run();
+Missing::alternate();
+Conflict::alternate();
+Fixed::run();
+",
+    )
+    .unwrap();
+    let result = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = &result["static_calls"];
+    for (i, status) in ["ambiguous", "trait_adaptation", "ambiguous"]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(calls[i]["status"], *status);
+        assert!(calls[i].get("target").is_none());
+    }
+    assert_eq!(calls[3]["target"], 0);
 }
