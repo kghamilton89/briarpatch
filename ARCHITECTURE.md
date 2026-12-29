@@ -246,6 +246,13 @@ when its spelling would miss the expected file on a case-sensitive disk.
 The report stores one lookup per exact name so repeated references share
 the same evidence. It leaves the original ambiguity visible in both cases.
 
+[Classmap candidates and eager includes](src/composer/autoload.rs) use a
+separate view for each applicable mode. Keep every distinct candidate path
+for a name. Composer can pick a winner when generating a loader, but the
+scan cannot establish that order or inspect generated replacements. Apply
+exclusions only to classmap candidates. A file excluded from a classmap
+can still run through an explicit include, even if it declares no types.
+
 ## Performance targets
 
 Initial targets for full analysis are under 2 seconds for 1,000 PHP files

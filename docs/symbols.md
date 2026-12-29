@@ -94,16 +94,65 @@ alone gives `not_found` in production and `matched` in development.
 
 The scanner treats both slash styles as separators. It uses only paths
 already discovered under the root. A missing manifest or absent mappings
-leave the report unchanged. Malformed JSON, invalid PSR-4 entries and a
+leave the report unchanged. Malformed JSON, invalid mapping entries and a
 symlinked or unreadable manifest cause an incomplete symbol report and
-exit 2. Incomplete scans omit the entire lookup table. Plain parsing and
+exit 2. Incomplete scans omit both Composer tables. Plain parsing and
 function checks do not read this file.
+
+## Classmaps and explicit files
+
+A root [classmap](https://getcomposer.org/doc/04-schema.md#classmap) or
+[files](https://getcomposer.org/doc/04-schema.md#files) list adds an
+`autoload` object to the report. Try this manifest beside the `Example.php`
+above and a `helpers.php` containing only `<?php function helper() {}`.
+
+```json
+{
+  "autoload": {
+    "classmap": ["Example.php"],
+    "files": ["helpers.php"]
+  },
+  "autoload-dev": {
+    "exclude-from-classmap": ["/Example.php"]
+  }
+}
+```
+
+In `autoload.production.classmap`, all three type names point to
+`["Example.php"]`. In `autoload.development`, the classmap is empty.
+Both views list `helpers.php` as `matched` under `files`. The development
+view appears when `autoload-dev` adds sources, files or applicable exclusions.
+
+- `sources` records each classmap input in manifest order. Directories
+  include descendants. A source `*` expands within one directory component.
+  Hidden descendants are skipped unless named explicitly.
+- `classmap` groups matching declarations by exact name. Each list contains
+  distinct paths in sorted order. Multiple paths signal ambiguity. Root
+  [exclusions](https://getcomposer.org/doc/04-schema.md#exclude-files-from-classmaps)
+  apply to files and subtrees. In these patterns `*` stays within a component
+  and `**` can span directories.
+- `files` preserves root include order, counting repeated identical entries
+  once. Excluding a path from the classmap leaves this list intact.
+
+| Source or file status | Meaning |
+| --- | --- |
+| `matched` | At least one eligible scanned file matched, even if it declared no types. |
+| `partial` | Files matched and an ignored entry could hide more candidates. |
+| `ignored` | Only ignored entries or their descendants matched. |
+| `not_found` | No eligible file matched in the snapshot after exclusions. |
+| `unsupported_path` | The path falls outside supported syntax or file types. Unsafe paths are omitted. |
+| `unsupported_exclusion` | An unsupported exclusion prevents building this mode's classmap. |
 
 ## Scope
 
-Conditional declarations count as candidates even if their branch might
-never run. The PSR-4 view excludes dependency manifests, generated and
-explicit classmaps, PSR-0 and file includes. It does not evaluate runtime
-aliases, method dispatch, trait adaptations, dynamic calls or transitive
-inheritance. A unique match alone cannot establish that the code runs.
-No declaration is classified as unused.
+All views cover only the selected project's scan. The classmap considers
+lowercase `.php` files. Composer can also scan other extensions such as
+`.inc`. No dependency manifests, generated loaders, PSR-0 mappings or
+optimised classmaps are inspected. Keep the three kinds of evidence
+separate when interpreting a name. A generated loader can override the
+source candidate, as Composer does for its own `Composer\InstalledVersions`.
+
+Conditional declarations count as candidates even if their branch never
+runs. The report does not evaluate runtime aliases, method dispatch, trait
+adaptations, dynamic calls or transitive inheritance. A unique match alone
+cannot establish that the code runs. No declaration is classified as unused.
