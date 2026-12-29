@@ -6,34 +6,67 @@
 </p>
 
 <p align="center">
-  <strong>Catch complexity and duplication in PHP pull requests.</strong><br>
-  See which lines add complexity. Enforce your team’s limits locally and in CI.
+  <strong>Keep your PHP code easy to change.</strong><br>
+  Catch hard-to-follow logic, find duplicate code and spot functions that may be unused.
 </p>
 
 <p align="center">
   <a href="https://github.com/kghamilton89/briarpatch/actions/workflows/ci.yml"><img src="https://github.com/kghamilton89/briarpatch/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/status-alpha-005335" alt="Alpha"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-005335" alt="MIT licence"></a>
 </p>
 
 <p align="center">
-  <a href="#build-locally">Quickstart</a> ·
+  <a href="#try-the-first-check">Quickstart</a> ·
+  <a href="#in-pull-requests">Pull requests</a> ·
   <a href="docs/ci.md">GitHub Actions</a> ·
   <a href="docs/reference.md">Reference</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 ---
 
-Briarpatch is a standalone PHP analyser written in Rust. It runs offline
-without PHP, Composer or an account. It reads your source without executing it.
+**Start with the code you have.** Briarpatch records where your PHP project
+already exceeds your team's limits. You can then check every pull request
+for new problems without fixing years of old code first.
+
+Suppose your team limits functions to 80 lines. In your checkout code,
+`calculateTotal` already takes 112. Save that starting point as a **baseline**
+and the length check works like this.
+
+| What changes in the pull request? | Result | Why |
+| --- | --- | --- |
+| Fix a rounding bug in the same 112 lines | **Pass** | The function stayed the same size. |
+| Add a discount rule and reach 118 lines | **Fail** | The function grew by six lines. |
+| Add a new 90-line function | **Fail** | The 80-line limit applies to new code. |
+
+The same checks run locally and in [GitHub Actions](docs/ci.md).
+Briarpatch reads your code offline without executing it or uploading it.
+You don't need an account or a PHP installation.
+
+## What else can you check?
+
+- **Find duplicate code.** Spot [repeated blocks](#duplication)
+  across files and check whether each copy needs the same fix.
+- **Review code for removal.** Find functions and private methods with no
+  apparent callers, including groups of private methods that only call each other.
+- **Follow a request through a project.** Trace a [Laravel route](docs/symbols.md#laravel-route-discovery)
+  to its controller or see how [Composer loads a helper](docs/symbols.md#file-includes).
 
 ## Why did this check fail?
 
-Two consecutive permission checks score 2 for cognitive complexity. Nest the
-second inside the first and the score rises to 3. With the limit set to 2,
-Briarpatch shows exactly where the extra point came from.
+Only verified users who aren't blocked can publish. Here's one way to write that rule.
+
+```php
+if ($verified) {
+    if (!$blocked) {
+        return true;
+    }
+}
+return false;
+```
+
+For [this example](ARCHITECTURE.md#first-acceptance-case), we set the
+complexity limit to 2. Briarpatch explains why the function scores 3.
 
 ```text
 src/Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)
@@ -41,94 +74,98 @@ src/Permission.php:2:10: cognitive-complexity in canPublish scored 3 (limit 2)
   5:9 if +2 (1 decision, 1 nesting)
 ```
 
-[See both PHP versions](ARCHITECTURE.md#first-acceptance-case) or
-[follow the scoring rules](docs/cognitive-complexity.md).
+The inner check costs two points because the reader has to keep the outer
+condition in mind. Here the same rule fits on one line and [scores 1](docs/cognitive-complexity.md).
 
-## Build locally
-
-**Alpha · Build from source.** Install [rustup](https://rustup.rs/), then run
-the bundled [PHP example](examples/php) with the pinned Rust toolchain.
-
-```sh
-git clone https://github.com/kghamilton89/briarpatch.git
-cd briarpatch
-cargo build --locked --release
-./target/release/briarpatch check examples/php
+```php
+return $verified && !$blocked;
 ```
-
-The example uses two early returns and passes. The commands below assume
-your PHP project is in `../app`.
 
 ## Try the first check
 
+[Build Briarpatch](#build-locally), then open your PHP project's root
+directory. Start with a read-only review that needs no configuration.
+
+```sh
+briarpatch review .
+```
+
+**Review each suggestion before deleting code.** Templates, framework hooks
+and calls built at runtime can hide real uses. These suggestions never block
+a pull request.
+
 ### Function health
 
-Create `../app/briarpatch.toml` with the limits your team wants to use.
-These [suggested starting points](research/calibration/README.md) are optional.
-Omit any rule to disable it.
+Create `briarpatch.toml` in your PHP project. Pick the limits that matter
+to your team and omit the others. These are [suggested starting points](research/calibration/README.md).
 
 ```toml
+max_function_lines = 80
 max_cognitive_complexity = 15
 max_cyclomatic_complexity = 15
-max_function_lines = 80
 max_nesting = 4
 max_parameters = 7
 ```
 
 ```sh
-./target/release/briarpatch check ../app --report-only
+briarpatch check . --report-only
 ```
 
-Each finding includes a location, score and limit. Add `--format json` for
-[machine-readable results](docs/ci.md#json-report). In report-only mode,
-findings leave the check green. An incomplete scan still fails.
-
-### Duplication
-
-Add `max_duplicate_tokens = 99` to flag repeated blocks of 100 or more
-PHP tokens. Briarpatch shows where each copy starts and ends.
-[Duplication](docs/reference.md#duplication) checks the whole project,
-including existing copies, even with a baseline.
+This shows every finding without failing the check. If Briarpatch can't
+finish the scan, it still reports an error. See [what each rule counts](docs/reference.md#function-health).
 
 ## In pull requests
 
-1. **Record existing function findings once.** Run the first command on the
-   base branch. Review and commit `briarpatch.baseline.json` with `briarpatch.toml`.
-2. **Check each change.** Run the second command locally and in
-   [GitHub Actions](docs/ci.md#baselines) with the same Briarpatch revision.
+Record existing function findings **once** on your main branch.
 
 ```sh
-./target/release/briarpatch baseline ../app
-./target/release/briarpatch check ../app --baseline
+briarpatch baseline .
 ```
 
-A function that already scores 18 against a limit of 15 can stay at 18.
-If it climbs to 19, the check fails. For a deliberate design decision, a
-[reviewed exception](docs/ci.md#reviewed-exceptions) records a reason and
-a ceiling for one rule on one function.
+Review and commit `briarpatch.baseline.json` alongside `briarpatch.toml`.
+Then run this command locally and in your [pull request workflow](docs/ci.md#baselines).
 
-## Explore an unfamiliar project
+```sh
+briarpatch check . --baseline
+```
 
-These commands work without a configuration file. Run them from the
-Briarpatch checkout against your PHP project's root.
+When you shorten a function, lower its [recorded limit](docs/ci.md#baselines)
+to keep the improvement. When splitting a function would make it harder to
+read, [record an exception](docs/ci.md#reviewed-exceptions) with a reason
+and a limit for that function.
 
-| Question | Command |
-| --- | --- |
-| Which functions and private methods might be unused? | `./target/release/briarpatch review ../app` |
-| How does a PHP entry point lead to a controller? | `./target/release/briarpatch parse ../app --symbols` |
-| Which files did the scanner include or skip? | `./target/release/briarpatch parse ../app --list` |
+### Duplication
 
-The [symbol report](docs/symbols.md) follows Composer mappings, PHP includes,
-class references and supported Laravel registrations. **Dead code review is
-advisory.** Dynamic calls, framework hooks and callers outside the scan can
-hide real uses. Check each candidate before removing it.
+Add `max_duplicate_tokens = 99` to your settings to flag copies of 100 or
+more PHP tokens. Names, operators and punctuation count. Spaces and comments
+don't. [Duplicate checks](docs/reference.md#duplication) cover the whole
+project, including existing copies, even with a baseline.
+
+## Build locally
+
+Install [rustup](https://rustup.rs/), then run these commands outside your
+PHP project. The last two commands put Briarpatch on your path for the
+current shell and check the [sample project](examples/php).
+
+```sh
+git clone https://github.com/kghamilton89/briarpatch.git
+cd briarpatch
+cargo build --locked --release
+export PATH="$PWD/target/release:$PATH"
+briarpatch check examples/php
+```
+
+## Learn more
+
+- [Command and rule reference](docs/reference.md) · [JSON reports](docs/ci.md#json-report)
+- [Follow calls and trace files](docs/symbols.md) · [Laravel providers](docs/symbols.md#laravel-provider-files) · [Laravel routes](docs/symbols.md#laravel-route-discovery)
+- [Roadmap](ROADMAP.md) · [Project goals](PROJECT.md) · [Architecture](ARCHITECTURE.md)
 
 ## Contributing
 
-Small PHP examples make great [bug reports](https://github.com/kghamilton89/briarpatch/issues).
-Remove private details and include what you expected Briarpatch to report.
-The [contributor guide](CONTRIBUTING.md), [project goals](PROJECT.md) and
-[architecture](ARCHITECTURE.md) explain how to get involved.
+Found a case Briarpatch gets wrong? [Open an issue](https://github.com/kghamilton89/briarpatch/issues)
+with a small, anonymised PHP example and the result you expected.
+The [contributor guide](CONTRIBUTING.md) explains how to propose a change.
 
 ### Development checks
 

@@ -1,6 +1,6 @@
 # Briarpatch reference
 
-[Build the alpha](../README.md#build-locally) and run these commands from
+[Build Briarpatch](../README.md#build-locally) and run these commands from
 the checkout. Replace `/path/to/project` with your PHP project directory.
 
 - [Check results](#check-results)
@@ -26,8 +26,9 @@ Use `--format json` after the directory to get a [machine-readable report](ci.md
 The exit codes are the same in both formats. Add `--report-only` to return
 0 for a completed scan with findings. Incomplete scans still return 2.
 
-To adopt function checks on an existing project, run `./target/release/briarpatch
-baseline /path/to/project` once and review the generated `briarpatch.baseline.json`.
+To record existing function findings, run
+`./target/release/briarpatch baseline /path/to/project` once.
+Review the generated `briarpatch.baseline.json`.
 Commit it with the configuration. Use `check` with `--baseline` locally and
 in CI. New function findings and scores above the recorded ceilings fail the
 check. Ambiguous matches remain visible. Duplication is always checked in full
