@@ -1,4 +1,5 @@
 mod callbacks;
+mod classes;
 mod closures;
 mod reflection;
 
@@ -8,7 +9,7 @@ use crate::symbols::includes::{Include, Operand};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
-use crate::symbols::{Declaration, Kind, Link, Relation, Resolution, private::Hints};
+use crate::symbols::{ClassUse, Declaration, Kind, Link, Relation, Resolution, private::Hints};
 use php_ast::{
     BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember,
     EnumMemberKind, Expr, ExprKind, Ident, IncludeKind, MagicConstKind, MethodDecl, Name, Program,
@@ -39,6 +40,7 @@ pub(super) fn collect(
         return Err(error);
     }
     let mut parsed = collector.parsed;
+    parsed.class_references.sort_by_key(|r| (r.line, r.column));
     parsed.includes.sort_by_key(|i| (i.line, i.column));
     parsed.reflections.sort_by_key(|r| (r.line, r.column));
     parsed.types.sort_by_key(|ty| (ty.line, ty.column));
@@ -480,6 +482,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         super::check_depth(self.depth, self.map, expr.span)?;
         self.depth += 1;
         let outer = self.scope;
+        self.expression_class(expr);
         if let Some(reflection) = self.reflected_method(expr) {
             self.parsed.reflections.push(reflection);
         }
@@ -558,6 +561,25 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.scope = outer;
         self.depth -= 1;
         ControlFlow::Continue(())
+    }
+
+    fn visit_type_hint(&mut self, hint: &php_ast::TypeHint<'arena, 'src>) -> Walk {
+        if let php_ast::TypeHintKind::Named(name) = &hint.kind {
+            self.named_class(ClassUse::TypeHint, name);
+        }
+        visitor::walk_type_hint(self, hint)
+    }
+
+    fn visit_attribute(&mut self, attribute: &php_ast::Attribute<'arena, 'src>) -> Walk {
+        self.named_class(ClassUse::Attribute, &attribute.name);
+        visitor::walk_attribute(self, attribute)
+    }
+
+    fn visit_catch_clause(&mut self, catch: &php_ast::CatchClause<'arena, 'src>) -> Walk {
+        for name in catch.types.iter() {
+            self.named_class(ClassUse::Catch, name);
+        }
+        visitor::walk_catch_clause(self, catch)
     }
 
     fn visit_class_member(&mut self, member: &ClassMember<'arena, 'src>) -> Walk {

@@ -190,6 +190,11 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
         match &entry.outcome {
             Outcome::Parsed(file) => {
                 files.parsed.insert(path);
+                names.extend(
+                    file.class_references
+                        .iter()
+                        .filter_map(|r| r.name.as_deref()),
+                );
                 for ty in &file.types {
                     if let Some(name) = ty.name.as_deref() {
                         files.declarations.insert((path, name));

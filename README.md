@@ -231,7 +231,9 @@ code. Uncertain methods are counted separately. A complete review exits
 
 Run `parse` with `--symbols` to see which declarations match each direct
 `extends`, `implements` or trait `use`. This optional [JSON report](docs/symbols.md)
-works without a `briarpatch.toml`. For projects with a root `composer.json`,
+works without a `briarpatch.toml`. Follow [class references](docs/symbols.md#class-references)
+such as `new Invoice()` and type hints to the files that declare those types.
+For projects with a root `composer.json`,
 inspect [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 [classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files)
 in production and development. Follow [PHP includes](docs/symbols.md#file-includes)
