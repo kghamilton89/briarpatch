@@ -24,8 +24,10 @@ now trace possible paths from Composer startup files to indirectly loaded
 helpers. [Class references](docs/symbols.md#class-references) link named
 uses to candidate files. [File reachability](docs/symbols.md#file-reachability)
 now traces possible paths from web and command entry points and Composer
-startup files. Next, measure missed paths and false positives against
-labelled files before adding any unused-file recommendations.
+startup files. A [registration study](research/file-paths.md) found
+missing paths to 164 registered controllers. Supplying three route files
+as starting points recovered all 164 paths in temporary copies. Next,
+test explicit entry points. Keep untraced files off the review list.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

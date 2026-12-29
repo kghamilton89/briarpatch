@@ -1,0 +1,99 @@
+# M11 · Checking file reachability
+
+**Keep untraced files off the unused-code list.** At [the first file
+trace revision](https://github.com/kghamilton89/briarpatch/commit/0b4be3a3c0c25ede5215224e8db2dce00a0c2345),
+a rule that called every untraced file unused would have flagged 164
+registered controllers. The [symbol report](../docs/symbols.md#file-reachability)
+does not issue those findings.
+
+## Registered files
+
+We identified registrations from the source before reading the trace.
+The [scorer](calibration/file_paths.py) expands imports in four fixed
+registration files, follows each package's PSR-4 mapping and checks the
+namespace, class and any named handler method in the target source.
+It counts each target file once per project.
+
+| Registration source | PHP files parsed | Sites | Distinct files to keep | Missing paths | Missing after adding registration files as roots |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Composer default commands | 280 | 30 | 30 | 0 | 0 |
+| BookStack web and API routes | 1,537 | 348 | 75 | 75 | 0 |
+| phpMyAdmin routes | 722 | 134 | 89 | 89 | 0 |
+| **Total** | **2,539** | **512** | **194** | **164** | **0** |
+
+These labels establish a reason to keep a file. They cannot establish
+that a particular installation invokes a handler. The sample deliberately
+targets registration patterns. It provides no population-wide error rate
+or evidence about unlabelled files.
+
+- **Commands.** The [launcher](https://github.com/composer/composer/blob/3e38919bc9a2c3c026f2151b5e56d04084ce8f0b/bin/composer#L98)
+  constructs the application. We counted the 30 direct constructions in its
+  [default command array](https://github.com/composer/composer/blob/3e38919bc9a2c3c026f2151b5e56d04084ce8f0b/src/Composer/Console/Application.php#L609-L640).
+  The conditional self-update command is outside the sample.
+- **Web and API routes.** The trace reached the [route provider](https://github.com/BookStackApp/BookStack/blob/e3198608d9f6c797ab31fec8b3fa38821ed45f33/app/App/Providers/RouteServiceProvider.php#L49-L72).
+  Both `require base_path(...)` expressions stayed dynamic. The web file
+  registered 55 distinct controllers and the API file registered 21.
+  One appeared in both.
+- **Root constant.** The [front controller](https://github.com/phpmyadmin/phpmyadmin/blob/ca3c5e17b041690d585794d4595f2e7250cdd589/index.php#L10-L21)
+  conditionally defines `ROOT_PATH`. The trace reached the [dispatcher](https://github.com/phpmyadmin/phpmyadmin/blob/ca3c5e17b041690d585794d4595f2e7250cdd589/libraries/classes/Routing.php#L22),
+  where `require ROOT_PATH . 'libraries/routes.php'` stayed dynamic.
+
+For a second scan, the scorer adds only the registration files to
+`autoload-dev.files` in temporary manifest copies. Supplying the two
+BookStack route files and the one phpMyAdmin route file recovers paths to
+all 164 controllers. No controller was added as a root. This isolates a
+missing link into each registry. The experiment is **not** a recommendation
+to edit an application's autoloader.
+
+## Called and dormant helpers
+
+Each two-file example has one entry point and one helper containing a
+`require`. Its target prints a value. Removing the helper's only call makes
+the target unused in that closed example. We scored both states without
+executing PHP.
+
+| Include form | Called | Dormant |
+| --- | --- | --- |
+| `__DIR__` plus a literal | Traced | Traced |
+| `__DIR__` plus split literals | Traced | Traced |
+| `__DIR__` plus a parent path | Traced | Traced |
+| `dirname(__FILE__)` plus a literal | Missing | Missing |
+| Local variable with an anchored path | Missing | Missing |
+| Defined root constant plus a literal | Missing | Missing |
+| Local `base_path` helper returning an anchored path | Missing | Missing |
+
+Treating every missing path as an unused file would give four false alarms
+among seven called targets and miss three of seven dormant targets. All
+seven pairs kept the same result after the call disappeared. File-level
+references survive inside uncalled functions.
+
+## Decision
+
+Next, test explicit project-relative entry points against the registered
+files above. Keep the original and supplied-root measurements separate.
+A helper name or constant spelling alone cannot establish its value.
+Even perfect coverage of these registrations would leave external callers
+and dormant function bodies unresolved.
+
+## Reproduce
+
+Use Python 3.9 or later on macOS or Linux. Run from the repository root.
+The scorer works offline after the downloads and checks the paths and
+contents of PHP files, extensionless files and each root manifest. It
+rejects changed inputs, unexpected counts and incomplete scans. Run this
+experiment outside CI. No application source is committed.
+
+```sh
+set -eu
+cargo build --locked --release
+corpus=$(mktemp -d target/file-paths.XXXXXX)
+fetch() {
+  mkdir "$corpus/$1"
+  curl -fsSL "https://codeload.github.com/$2/tar.gz/$3" -o "$corpus/$1.tar.gz"
+  tar -xzf "$corpus/$1.tar.gz" -C "$corpus/$1" --strip-components=1
+}
+fetch composer composer/composer 3e38919bc9a2c3c026f2151b5e56d04084ce8f0b
+fetch bookstack BookStackApp/BookStack e3198608d9f6c797ab31fec8b3fa38821ed45f33
+fetch admin phpmyadmin/phpmyadmin ca3c5e17b041690d585794d4595f2e7250cdd589
+python3 research/calibration/file_paths.py "$corpus"
+```
