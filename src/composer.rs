@@ -1,5 +1,7 @@
-//! Root-package PSR-4 evidence for the symbol report. All lookups use the
+//! Root-package Composer evidence for the symbol report. All lookups use the
 //! discovery snapshot. A manifest can never cause another PHP file to be read.
+mod autoload;
+
 use crate::project::{Entry, Outcome};
 use serde::Serialize;
 use serde_json::Value;
@@ -9,10 +11,18 @@ use std::{
     path::Path,
 };
 
-pub type Lookups = BTreeMap<String, Lookup>;
+#[derive(Default, Serialize)]
+pub struct Evidence {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    psr4: Option<Lookups>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    autoload: Option<autoload::Report>,
+}
+
+type Lookups = BTreeMap<String, Lookup>;
 
 #[derive(Serialize)]
-pub struct Lookup {
+struct Lookup {
     production: Selection,
     #[serde(skip_serializing_if = "Option::is_none")]
     development: Option<Selection>,
@@ -45,18 +55,26 @@ impl Directory {
         if path.contains('\0') {
             return Err("invalid directory".into());
         }
-        // Parent components could cross a symlink. Preserve their position
-        // in search order without attempting to follow them.
-        if path.starts_with('/') || path.contains(':') || path.split('/').any(|p| p == "..") {
-            return Ok(Self::Unsupported);
-        }
-        let mut dir = String::new();
-        for part in path.split('/').filter(|p| !matches!(*p, "" | ".")) {
-            dir.push_str(part);
-            dir.push('/');
-        }
-        Ok(Self::Local(dir))
+        Ok(match local_path(&path) {
+            Some(dir) if !dir.is_empty() => Self::Local(format!("{dir}/")),
+            Some(dir) => Self::Local(dir),
+            None => Self::Unsupported,
+        })
     }
+}
+
+// Parent components could cross a symlink. Never follow them or emit a
+// machine-specific absolute path in the report.
+fn local_path(path: &str) -> Option<String> {
+    if path.starts_with('/') || path.contains(':') || path.split('/').any(|p| p == "..") {
+        return None;
+    }
+    Some(
+        path.split('/')
+            .filter(|p| !matches!(*p, "" | "."))
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
 }
 
 fn mappings(root: &Value, section: &str) -> Result<Mappings, String> {
@@ -144,10 +162,10 @@ impl Files<'_> {
     }
 }
 
-pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Option<Lookups>, String> {
+pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     let path = root.join("composer.json");
     match fs::symlink_metadata(&path) {
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Evidence::default()),
         Err(err) => return Err(err.to_string()),
         Ok(meta) if !meta.is_file() => return Err("expected a regular manifest file".into()),
         Ok(_) => {}
@@ -159,8 +177,11 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Option<Lookups>, String
     }
     let production = mappings(&manifest, "autoload")?;
     let dev = mappings(&manifest, "autoload-dev")?;
-    if production.is_empty() && dev.is_empty() {
-        return Ok(None);
+    let rules = autoload::Rules::parse(&manifest, "autoload")?;
+    let dev_rules = autoload::Rules::parse(&manifest, "autoload-dev")?;
+    let has_psr4 = !production.is_empty() || !dev.is_empty();
+    if !has_psr4 && rules.is_empty() && dev_rules.is_empty() {
+        return Ok(Evidence::default());
     }
     let mut files = Files::default();
     let mut names = BTreeSet::new();
@@ -180,9 +201,16 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Option<Lookups>, String
             Outcome::Ignored(_) => {
                 files.ignored.insert(path);
             }
-            Outcome::Failed(_) | Outcome::Diagnostic(_) => return Ok(None),
+            Outcome::Failed(_) | Outcome::Diagnostic(_) => return Ok(Evidence::default()),
         }
     }
+    Ok(Evidence {
+        psr4: has_psr4.then(|| lookups(&files, names, production, dev)),
+        autoload: rules.report(dev_rules, &files, entries),
+    })
+}
+
+fn lookups(files: &Files, names: BTreeSet<&str>, production: Mappings, dev: Mappings) -> Lookups {
     let mut lookups = Lookups::new();
     for name in names {
         lookups.insert(
@@ -202,5 +230,5 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Option<Lookups>, String
             lookup.development = Some(files.select(name, &combined));
         }
     }
-    Ok(Some(lookups))
+    lookups
 }

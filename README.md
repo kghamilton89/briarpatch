@@ -199,9 +199,10 @@ project-relative path and why an entry was ignored.
 
 Run `parse` with `--symbols` to see which declarations match each direct
 `extends`, `implements` or trait `use`. This optional [JSON report](docs/symbols.md)
-works without a `briarpatch.toml`. When the project root contains Composer
-[PSR-4 mappings](docs/symbols.md#composer-psr-4-lookups), the report also
-shows which file each name maps to in production and development.
+works without a `briarpatch.toml`. For projects with a root `composer.json`,
+inspect [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
+[classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files)
+in production and development.
 It makes no dead code claims and leaves the existing CI checks unchanged.
 
 ```sh

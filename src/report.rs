@@ -37,8 +37,8 @@ pub struct Report {
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     symbols: Option<Vec<Symbol>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    psr4: Option<composer::Lookups>,
+    #[serde(flatten)]
+    composer: composer::Evidence,
     #[serde(skip_serializing_if = "Option::is_none")]
     baseline: Option<baseline::Summary>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -86,14 +86,14 @@ impl Report {
     }
 
     pub fn with_symbols(root: &Path, mut entries: Vec<Entry>) -> Self {
-        let psr4 = match composer::inspect(root, &entries) {
-            Ok(lookups) => lookups,
+        let composer = match composer::inspect(root, &entries) {
+            Ok(evidence) => evidence,
             Err(error) => {
                 entries.push(Entry {
                     path: "composer.json".into(),
                     outcome: Outcome::Failed(error),
                 });
-                None
+                composer::Evidence::default()
             }
         };
         let mut symbols = Vec::new();
@@ -108,7 +108,7 @@ impl Report {
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
             symbols::resolve(&mut symbols);
-            report.psr4 = psr4;
+            report.composer = composer;
         }
         report.symbols = Some(symbols);
         report
@@ -171,7 +171,7 @@ impl Report {
             findings,
             errors,
             symbols: None,
-            psr4: None,
+            composer: composer::Evidence::default(),
             baseline: None,
             exceptions: Vec::new(),
         }

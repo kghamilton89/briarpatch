@@ -265,13 +265,16 @@ fn psr4_stops_at_shadowing_files_and_uninspectable_directories() {
 }
 
 #[test]
-fn invalid_manifests_and_partial_scans_withhold_psr4_evidence() {
+fn invalid_manifests_and_partial_scans_withhold_composer_evidence() {
     let root = std::env::temp_dir().join(format!("briarpatch-manifest-{}", process::id()));
     fs::create_dir(&root).unwrap();
     fs::write(root.join("A.php"), "<?php class A extends B {} class B {}").unwrap();
     assert!(symbols(&root, 0).get("psr4").is_none());
     for manifest in [
         "{",
+        r#"{"autoload":{"files":"init.php"}}"#,
+        r#"{"autoload":{"classmap":[1]}}"#,
+        r#"{"autoload-dev":{"exclude-from-classmap":[null]}}"#,
         r#"{"autoload":{"psr-4":{"App":"src"}}}"#,
         r#"{"autoload-dev":{"psr-4":{"":[42]}}}"#,
     ] {
@@ -284,10 +287,132 @@ fn invalid_manifests_and_partial_scans_withhold_psr4_evidence() {
     assert!(parse(&root).status.success());
     fs::write(
         root.join("composer.json"),
-        r#"{"autoload":{"psr-4":{"":""}}}"#,
+        r#"{"autoload":{"psr-4":{"":""},"classmap":["."],"files":["A.php"]}}"#,
     )
     .unwrap();
     fs::write(root.join("Broken.php"), "<?php class {").unwrap();
-    assert!(symbols(&root, 2).get("psr4").is_none());
+    let incomplete = symbols(&root, 2);
+    assert!(incomplete.get("psr4").is_none());
+    assert!(incomplete.get("autoload").is_none());
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn composer_classmaps_preserve_conflicts_and_keep_eager_files_independent() {
+    let root = std::env::temp_dir().join(format!("briarpatch-classmap-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    for (path, body) in [
+        (
+            "mod/a/src/One.php",
+            "namespace App; class A {} interface I {}",
+        ),
+        ("mod/b/src/Two.php", "namespace App; class A {}"),
+        ("mod/b/src/Fixtures/Nested.php", "class Fixture {}"),
+        ("mod/b/src/FixturesExtra.php", "trait Visible {}"),
+        ("mod/b/src/Skip.php", "class Skipped {}"),
+        ("mod/b/extra/src/Other.php", "class Other {}"),
+        ("mod/.hidden/src/Hidden.php", "class Hidden {}"),
+        ("mod/a/src/.hidden.php", "class PrivateHelper {}"),
+        ("init.php", "function init() {}"),
+        ("tests.php", "enum Example {}"),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!("<?php {body}")).unwrap();
+    }
+    fs::write(
+        root.join("composer.json"),
+        r#"{
+        "autoload":{
+            "classmap":["mod/*/src/","mod/a/src/One.php"],
+            "exclude-from-classmap":["/mod/**/Fixtures/","mod/*/src/Skip.php"],
+            "files":["init.php","mod/b/src/Skip.php","init.php"]
+        },
+        "autoload-dev":{
+            "classmap":["tests.php"],
+            "exclude-from-classmap":["mod/b"],
+            "files":["init.php","tests.php"]
+        }
+    }"#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    assert!(report.get("psr4").is_none());
+    let prod = &report["autoload"]["production"];
+    let dev = &report["autoload"]["development"];
+    assert_eq!(
+        prod["classmap"],
+        serde_json::json!({
+            "App\\A":["mod/a/src/One.php", "mod/b/src/Two.php"],
+            "App\\I":["mod/a/src/One.php"],
+            "Visible":["mod/b/src/FixturesExtra.php"]
+        })
+    );
+    assert_eq!(
+        prod["files"],
+        serde_json::json!([
+            {"status":"matched","path":"init.php"},
+            {"status":"matched","path":"mod/b/src/Skip.php"}
+        ])
+    );
+    assert_eq!(
+        dev["classmap"],
+        serde_json::json!({
+            "App\\A":["mod/a/src/One.php"],
+            "App\\I":["mod/a/src/One.php"],
+            "Example":["tests.php"]
+        })
+    );
+    assert_eq!(dev["files"].as_array().unwrap().len(), 3);
+    assert_eq!(dev["files"][2]["path"], "tests.php");
+}
+
+#[test]
+fn composer_manifests_cannot_extend_the_scan_or_hide_uncertainty() {
+    let root = std::env::temp_dir().join(format!("briarpatch-includes-{}", process::id()));
+    fs::create_dir_all(root.join("src/vendor")).unwrap();
+    fs::write(root.join("src/Example.php"), "<?php class Example {}").unwrap();
+    fs::write(root.join("src/vendor/Bad.php"), "<?php class {").unwrap();
+    fs::write(root.join("extra.inc"), "<?php class {").unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{
+        "autoload":{
+            "psr-4":{"":"src"},
+            "classmap":["src", "src/*/hidden", "../outside", "absent", "src/Example.php/"],
+            "files":["src/vendor/Bad.php", "/private/init.php", "missing.php", "extra.inc"]
+        },
+        "autoload-dev":{"exclude-from-classmap":["../outside"]}
+    }"#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(report["parsed"], 1);
+    assert_eq!(report["psr4"]["Example"]["production"]["status"], "matched");
+    let prod = &report["autoload"]["production"];
+    assert_eq!(
+        prod["sources"],
+        serde_json::json!([
+            {"status":"partial","path":"src"},
+            {"status":"ignored","path":"src/*/hidden"},
+            {"status":"unsupported_path"},
+            {"status":"not_found","path":"absent"},
+            {"status":"not_found","path":"src/Example.php/"}
+        ])
+    );
+    assert_eq!(
+        prod["files"],
+        serde_json::json!([
+            {"status":"ignored","path":"src/vendor/Bad.php"},
+            {"status":"unsupported_path"},
+            {"status":"not_found","path":"missing.php"},
+            {"status":"unsupported_path","path":"extra.inc"}
+        ])
+    );
+    let dev = &report["autoload"]["development"];
+    assert_eq!(dev["sources"][0]["status"], "unsupported_exclusion");
+    assert_eq!(dev["classmap"], serde_json::json!({}));
+    assert_eq!(prod["files"], dev["files"]);
 }
