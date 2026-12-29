@@ -38,12 +38,15 @@ or evidence about unlabelled files.
   conditionally defines `ROOT_PATH`. The trace reached the [dispatcher](https://github.com/phpmyadmin/phpmyadmin/blob/ca3c5e17b041690d585794d4595f2e7250cdd589/libraries/classes/Routing.php#L22),
   where `require ROOT_PATH . 'libraries/routes.php'` stayed dynamic.
 
-For a second scan, the scorer adds only the registration files to
-`autoload-dev.files` in temporary manifest copies. Supplying the two
-BookStack route files and the one phpMyAdmin route file recovers paths to
-all 164 controllers. No controller was added as a root. This isolates a
-missing link into each registry. The experiment is **not** a recommendation
-to edit an application's autoloader.
+The original control added the registration files to `autoload-dev.files`
+in temporary manifest copies. The current scorer repeats the experiment
+with [configured entry points](../docs/symbols.md#configured-entry-points)
+in a temporary `briarpatch.toml` and leaves the manifests unchanged. Both
+runs produced the last column. Supplying `routes/web.php` and `routes/api.php`
+in BookStack and `libraries/routes.php` in phpMyAdmin recovered paths to
+all 164 controllers. No controller was itself configured as an entry point.
+The command sample also confirmed all 30 paths with its registration file
+explicitly configured.
 
 ## Called and dormant helpers
 
@@ -69,8 +72,9 @@ references survive inside uncalled functions.
 
 ## Decision
 
-Next, test explicit project-relative entry points against the registered
-files above. Keep the original and supplied-root measurements separate.
+Keep automatic and configured measurements separate when testing framework
+support. A future automatic trace should demonstrate the path into the
+registration file without relying on the explicit setting.
 A helper name or constant spelling alone cannot establish its value.
 Even perfect coverage of these registrations would leave external callers
 and dormant function bodies unresolved.

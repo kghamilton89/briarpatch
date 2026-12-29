@@ -2095,3 +2095,91 @@ fn file_paths_only_start_at_discovered_commands_and_matched_manifest_files() {
     assert_eq!(invalid["errors"][0]["path"], "composer.json");
     assert!(invalid.get("file_reachability").is_none());
 }
+
+#[test]
+fn configured_files_extend_default_roots_and_trace_routes_without_autoloading_them() {
+    let root = std::env::temp_dir().join(format!("briarpatch-routes-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("routes")).unwrap();
+    fs::write(
+        root.join("index.php"),
+        "<?php require base_path('routes/web.php');",
+    )
+    .unwrap();
+    fs::write(
+        root.join("routes/web.php"),
+        "<?php register([Home::class, 'show']); function spare() {}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Home.php"),
+        "<?php class Home { function show() {} }",
+    )
+    .unwrap();
+    fs::write(root.join("cli"), "#!/usr/bin/env php\n<?php").unwrap();
+    let default = symbols(&root, 0);
+    fs::write(
+        root.join("briarpatch.toml"),
+        r#"entry_points = ["routes/web.php", "cli"]"#,
+    )
+    .unwrap();
+    let explicit = symbols(&root, 0);
+    fs::rename(root.join("routes/web.php"), root.join("routes/site.php")).unwrap();
+    let stale = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    assert!(default["file_reachability"].get("Home.php").is_none());
+    let paths = &explicit["file_reachability"];
+    assert_eq!(
+        paths["routes/web.php"]["reasons"],
+        serde_json::json!(["configured"])
+    );
+    assert_eq!(paths["Home.php"]["from"], "routes/web.php");
+    assert_eq!(paths["index.php"]["reasons"][0], "web_convention");
+    assert_eq!(
+        paths["cli"]["reasons"],
+        serde_json::json!(["php_command", "configured"])
+    );
+    assert_eq!(explicit["functions"], default["functions"]);
+    assert_eq!(explicit["file_includes"][0]["status"], "dynamic");
+
+    assert_eq!(stale["errors"][0]["path"], "briarpatch.toml");
+    assert!(
+        stale["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("routes/web.php")
+    );
+    assert!(stale.get("file_reachability").is_none());
+    assert_eq!(stale["class_references"][0]["status"], "incomplete");
+}
+
+#[test]
+fn entry_points_reject_unsafe_paths_and_cannot_expand_discovery() {
+    let root = std::env::temp_dir().join(format!("briarpatch-root-errors-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("vendor")).unwrap();
+    fs::write(root.join("index.php"), "<?php").unwrap();
+    fs::write(root.join("vendor/script.php"), "<?php").unwrap();
+    fs::write(root.join("view.blade.php"), "<?php").unwrap();
+    let config = root.join("briarpatch.toml");
+    for invalid in [
+        "['/index.php']",
+        "['../index.php']",
+        "['a/../index.php']",
+        "['./index.php']",
+        r"['C:\index.php']",
+        "['*.php']",
+        "['']",
+        "['index.php', 'index.php']",
+        "'index.php'",
+        "['index.php', 'vendor/script.php']",
+        "['view.blade.php']",
+    ] {
+        fs::write(&config, format!("entry_points = {invalid}")).unwrap();
+        let report = symbols(&root, 2);
+        assert_eq!(report["errors"][0]["path"], "briarpatch.toml");
+        assert!(report.get("file_reachability").is_none());
+    }
+    fs::remove_dir_all(&root).unwrap();
+}

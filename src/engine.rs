@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, fs, path::Path};
+use std::{collections::HashSet, fs, io, path::Path};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +14,8 @@ pub struct Config {
     pub max_cyclomatic_complexity: Option<u32>,
     #[serde(default)]
     pub exceptions: Vec<Exception>,
+    #[serde(default)]
+    entry_points: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -48,8 +50,28 @@ fn named_symbol(symbol: &str) -> bool {
 
 impl Config {
     pub fn load(root: &Path) -> Result<Self, String> {
+        let config = Self::read(root)?.ok_or("missing briarpatch.toml")?;
+        if config.max_duplicate_tokens.is_none()
+            && config.limits().iter().all(|(_, limit)| limit.is_none())
+        {
+            return Err("configure at least one limit".into());
+        }
+        Ok(config)
+    }
+
+    pub fn entry_points(root: &Path) -> Result<Vec<String>, String> {
+        Ok(Self::read(root)?
+            .map(|config| config.entry_points)
+            .unwrap_or_default())
+    }
+
+    fn read(root: &Path) -> Result<Option<Self>, String> {
         let path = root.join("briarpatch.toml");
-        let metadata = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
         if !metadata.is_file() {
             return Err("expected a regular configuration file".into());
         }
@@ -58,21 +80,41 @@ impl Config {
         if config.retired_limit.is_some() {
             return Err("max_if_complexity was retired. Use max_cognitive_complexity and review the limit because more constructs now count.".into());
         }
-        config.validate()?;
-        Ok(config)
+        config.validate_entry_points()?;
+        config.validate_exceptions()?;
+        Ok(Some(config))
     }
 
-    fn validate(&self) -> Result<(), String> {
-        let limits = [
+    fn limits(&self) -> [(&'static str, Option<u32>); 5] {
+        [
             ("cognitive-complexity", self.max_cognitive_complexity),
             ("cyclomatic-complexity", self.max_cyclomatic_complexity),
             ("function-lines", self.max_function_lines),
             ("nesting", self.max_nesting),
             ("parameters", self.max_parameters),
-        ];
-        if self.max_duplicate_tokens.is_none() && limits.iter().all(|(_, limit)| limit.is_none()) {
-            return Err("configure at least one limit".into());
+        ]
+    }
+
+    fn validate_entry_points(&self) -> Result<(), String> {
+        let mut seen = HashSet::new();
+        for (index, path) in self.entry_points.iter().enumerate() {
+            if path.contains(['\\', ':', '*', '?'])
+                || path.chars().any(char::is_control)
+                || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            {
+                return Err(format!(
+                    "entry_points[{index}] must be an exact project-relative file path using forward slashes"
+                ));
+            }
+            if !seen.insert(path) {
+                return Err(format!("duplicate entry point at entry_points[{index}]"));
+            }
         }
+        Ok(())
+    }
+
+    fn validate_exceptions(&self) -> Result<(), String> {
+        let limits = self.limits();
         let mut keys = HashSet::new();
         for (index, exception) in self.exceptions.iter().enumerate() {
             let error = |message: &str| format!("exception {}: {message}", index + 1);
