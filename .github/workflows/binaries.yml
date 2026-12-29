@@ -120,7 +120,14 @@ jobs:
           merge-multiple: true
           path: dist
       - name: Install and test the Composer package offline
-        run: python tests/composer.py
+        run: |
+          if ((php -m) -notcontains 'zip') {
+            $env:PHP_INI_SCAN_DIR = Join-Path $env:RUNNER_TEMP 'composer-php'
+            New-Item -ItemType Directory -Path $env:PHP_INI_SCAN_DIR | Out-Null
+            Set-Content "$env:PHP_INI_SCAN_DIR/zip.ini" "extension=$env:PHPROOT\ext\php_zip.dll"
+          }
+          php --ri zip
+          python tests/composer.py
 
   attest:
     name: Sign release provenance
