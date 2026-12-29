@@ -91,3 +91,26 @@ Review the draft assets against the exact tagged commit using the
 [verification guide](docs/verify.md). Confirm the tag still matches, edit
 the release notes and publish manually. A failed upload can leave a partial
 draft. Inspect it before retrying and never publish an incomplete set.
+
+## Preview the website
+
+Edit a guide in `docs/` or the quickstart in the [README](README.md).
+The [site builder](site/build.py) renders them from the checkout, checks
+links between guides and uses the Homebrew guide for the copy button.
+Add new usage guides to `GUIDES`. Run from the repository root with Python 3.12.
+
+```sh
+python3 -m venv target/website
+target/website/bin/pip install --require-hashes --only-binary=:all: -r site/requirements.txt
+target/website/bin/python site/build.py
+python3 -m http.server 8000 --bind 127.0.0.1 --directory target/site
+```
+
+Open [the preview](http://127.0.0.1:8000). Rebuild after edits. The
+[website workflow](.github/workflows/site.yml) builds changes on pull
+requests and publishes from `main` to GitHub Pages. Only the generated
+files in `target/site` are published.
+
+The site uses [Pixelify Sans](site/static/Pixelify-LICENSE.txt) under
+the SIL Open Font License. The woodland artwork and instrumental track
+were generated for Briarpatch. Music loads on request.

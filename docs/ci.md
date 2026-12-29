@@ -1,4 +1,4 @@
-# Checking a PHP project in GitHub Actions
+# Check pull requests
 
 Commit a [briarpatch.toml](../README.md#function-health) at the root of
 the PHP repository. Checks apply to the whole selected project, including
@@ -8,9 +8,8 @@ Use [reviewed exceptions](#reviewed-exceptions) for specific design decisions.
 ## GitHub Action
 
 Save this as `.github/workflows/briarpatch.yml` in your PHP repository.
-Replace `COMMIT_SHA` with the full 40-character ID of a reviewed
-[Briarpatch commit](https://github.com/kghamilton89/briarpatch/commits/main/)
-that includes [action.yml](../action.yml).
+The example pins [the Action](https://github.com/kghamilton89/briarpatch/blob/6ac02eb3ecf18472ff48e19d3f0fe7910843840a/action.yml)
+to a specific commit. Review the new commit before updating the pin.
 
 ```yaml
 name: PHP code health
@@ -25,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: kghamilton89/briarpatch@COMMIT_SHA
+      - uses: kghamilton89/briarpatch@6ac02eb3ecf18472ff48e19d3f0fe7910843840a
         id: health
 ```
 
@@ -42,7 +41,7 @@ For example, to try a baseline in a subdirectory without blocking merges
 on violations, use this step after checkout.
 
 ```yaml
-      - uses: kghamilton89/briarpatch@COMMIT_SHA
+      - uses: kghamilton89/briarpatch@6ac02eb3ecf18472ff48e19d3f0fe7910843840a
         id: health
         with:
           path: apps/api

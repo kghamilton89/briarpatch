@@ -1,8 +1,7 @@
 # Cognitive complexity in PHP
 
 The rule follows [SonarSource’s Cognitive Complexity guide, version 1.7](https://www.sonarsource.com/docs/CognitiveComplexity.pdf)
-with the PHP choices below. Scores can differ from SonarQube, especially
-for nested callables and recursion.
+with the PHP choices below for nested callables and recursion.
 
 Enable the rule in [briarpatch.toml](../README.md#function-health). Try
 `max_cognitive_complexity = 15` as a starting point. At this limit 15 passes

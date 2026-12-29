@@ -1,8 +1,9 @@
 # Install Briarpatch with Homebrew
 
 The release workflow prepares a Homebrew formula for Apple silicon Macs
-and Linux x64. There is no public tap yet. The formula installs the native
-binary and its licence notices. Running the checks needs neither PHP nor Rust.
+and Linux x64. The install command requires a local tap, a directory
+where Homebrew finds the formula. There is no signed release or public
+tap yet. [Build from source](../README.md#build-locally) to try it today.
 
 ## Try a signed release
 
