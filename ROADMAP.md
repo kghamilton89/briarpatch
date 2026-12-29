@@ -46,8 +46,9 @@ on the first approved release tag before publishing binaries.
 
 The [GitHub Action](docs/ci.md#github-action) builds a pinned revision and
 annotates pull requests. The [Composer package](docs/composer.md) bundles
-the native builds for offline installation. Homebrew installs and the
-public guides at briarpatch.dev remain open.
+the native builds for offline installation. Rehearsals test the
+[Homebrew formula](docs/homebrew.md) on Apple silicon and Linux x64.
+Public download checks and the guides at briarpatch.dev remain open.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
