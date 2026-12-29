@@ -2,8 +2,10 @@
 
 **M0 through [M9](research/duplication.md) are complete.** The working
 alpha builds from source and supports baselines, reviewed exceptions and
-opt-in duplicate detection. M10 is next. Resolve PHP symbols and Composer
-autoload mappings while preserving uncertainty about dynamic references.
+opt-in duplicate detection. **M10 is in progress.**
+[PHP type declarations and direct relationships](docs/symbols.md) can be
+inspected across files. Next, map Composer autoload rules, then trace
+inherited and trait methods and preserve uncertainty about dynamic calls.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

@@ -42,13 +42,6 @@ pub(super) enum Target {
     Method(String),
 }
 
-pub(super) fn qualified(name: &str, names: &NameResolver) -> String {
-    match names.namespace() {
-        Some(ns) => format!("{ns}\\{name}"),
-        None => name.to_owned(),
-    }
-}
-
 impl Target {
     pub(super) fn matches(
         &self,

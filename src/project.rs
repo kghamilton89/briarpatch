@@ -1,5 +1,4 @@
-use crate::engine::{Config, Finding};
-use crate::parser::{Declarations, Diagnostic, Parser};
+use crate::parser::{Analysis, Diagnostic, Parsed, Parser};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,18 +8,14 @@ pub struct Entry {
 }
 
 pub enum Outcome {
-    Parsed(Vec<Finding>, Vec<crate::duplication::Token>),
+    Parsed(Parsed),
     Ignored(&'static str),
     Diagnostic(Diagnostic),
     Failed(String),
 }
 
-pub fn scan(
-    root: &Path,
-    config: Option<&Config>,
-    declarations: Option<&mut Declarations>,
-) -> Vec<Entry> {
-    let mut parser = Parser::new(declarations);
+pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
+    let mut parser = Parser::new(analysis);
     let mut results = Vec::new();
     let mut pending = vec![PathBuf::new()];
     while let Some(dir) = pending.pop() {
@@ -63,7 +58,7 @@ pub fn scan(
                 Ok(kind) if !kind.is_file() => {
                     Outcome::Failed("expected a regular PHP file".into())
                 }
-                Ok(_) => parse_file(&mut parser, &entry.path(), config),
+                Ok(_) => parse_file(&mut parser, &entry.path()),
             };
             results.push(Entry { path, outcome });
         }
@@ -77,7 +72,7 @@ fn has_extension(path: &Path, extension: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
-fn parse_file(parser: &mut Parser, path: &Path, config: Option<&Config>) -> Outcome {
+fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
     if path
         .file_stem()
         .is_some_and(|stem| has_extension(Path::new(stem), "blade"))
@@ -88,8 +83,8 @@ fn parse_file(parser: &mut Parser, path: &Path, config: Option<&Config>) -> Outc
         Ok(source) => source,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    match parser.parse(&source, config) {
-        Ok((findings, tokens)) => Outcome::Parsed(findings, tokens),
+    match parser.parse(&source) {
+        Ok(file) => Outcome::Parsed(file),
         Err(error) => Outcome::Diagnostic(error),
     }
 }

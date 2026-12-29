@@ -1,10 +1,13 @@
 mod branches;
 mod cognitive;
 mod tokens;
+mod types;
 
 use crate::duplication::Token;
 use crate::engine::{Config, Finding};
-use php_rs_parser::{ParseOptions, ParserContext, PhpVersion};
+use php_ast::{Span, resolve::NameResolver};
+use php_rs_parser::{ParseOptions, ParserContext, PhpVersion, source_map::SourceMap};
+use std::ops::ControlFlow;
 use tokens::Dictionary;
 
 /// Count every declaration, including those below all limits. Two definitions
@@ -25,10 +28,40 @@ impl Declarations {
     }
 }
 
+fn qualified(name: &str, names: &NameResolver) -> String {
+    match names.namespace() {
+        Some(ns) => format!("{ns}\\{name}"),
+        None => name.to_owned(),
+    }
+}
+
+fn check_depth(depth: usize, map: &SourceMap, span: Span) -> ControlFlow<Diagnostic> {
+    if depth >= 512 {
+        return ControlFlow::Break(Diagnostic {
+            location: Some(map.offset_to_line_col(span.start).to_one_based()),
+            message: "expression too deep to analyse".into(),
+        });
+    }
+    ControlFlow::Continue(())
+}
+
+pub enum Analysis<'a> {
+    Parse,
+    Symbols,
+    Check(&'a Config, Option<&'a mut Declarations>),
+}
+
+#[derive(Default)]
+pub struct Parsed {
+    pub findings: Vec<Finding>,
+    pub tokens: Vec<Token>,
+    pub types: Vec<crate::symbols::Declaration>,
+}
+
 pub struct Parser<'a> {
     context: ParserContext,
     dictionary: Dictionary,
-    declarations: Option<&'a mut Declarations>,
+    analysis: Analysis<'a>,
 }
 
 pub struct Diagnostic {
@@ -38,20 +71,16 @@ pub struct Diagnostic {
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(declarations: Option<&'a mut Declarations>) -> Self {
+    pub fn new(analysis: Analysis<'a>) -> Self {
         let options = ParseOptions::default().version(PhpVersion::Php85);
         Self {
             dictionary: Dictionary::default(),
             context: ParserContext::with_options(options),
-            declarations,
+            analysis,
         }
     }
 
-    pub fn parse(
-        &mut self,
-        source: &str,
-        config: Option<&Config>,
-    ) -> Result<(Vec<Finding>, Vec<Token>), Diagnostic> {
+    pub fn parse(&mut self, source: &str) -> Result<Parsed, Diagnostic> {
         // Recovery can produce a complete-looking tree even for broken input.
         // Keep the first cause per file and discard the tree before the next parse.
         let result = self.context.reparse(source);
@@ -71,15 +100,22 @@ impl<'a> Parser<'a> {
                 message: "parser diagnostics truncated".into(),
             });
         }
-        let Some(config) = config else {
-            return Ok((Vec::new(), Vec::new()));
+        let (config, declarations) = match &mut self.analysis {
+            Analysis::Parse => return Ok(Parsed::default()),
+            Analysis::Symbols => {
+                return Ok(Parsed {
+                    types: types::collect(&result.program, &result.source_map)?,
+                    ..Parsed::default()
+                });
+            }
+            Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
         let (findings, code_end) = branches::check(
             &result.program,
             &result.source_map,
             config,
             source,
-            self.declarations.as_deref_mut(),
+            declarations,
         )?;
         let tokens = if config.max_duplicate_tokens.is_some() {
             self.dictionary
@@ -87,6 +123,10 @@ impl<'a> Parser<'a> {
         } else {
             Vec::new()
         };
-        Ok((findings, tokens))
+        Ok(Parsed {
+            findings,
+            tokens,
+            ..Parsed::default()
+        })
     }
 }

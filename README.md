@@ -193,6 +193,17 @@ project-relative path and why an entry was ignored.
   Successful parsing alone cannot establish that PHP will execute the
   program or that it meets any code health limits.
 
+### Inspect PHP type relationships
+
+Run `parse` with `--symbols` to see which declarations match each direct
+`extends`, `implements` or trait `use`. This optional [JSON report](docs/symbols.md)
+works without configuration and uses the same file selection as `parse`.
+It makes no dead code claims and leaves the existing CI checks unchanged.
+
+```sh
+./target/release/briarpatch parse /path/to/project --symbols
+```
+
 ## Development checks
 
 ```sh

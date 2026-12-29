@@ -3,9 +3,10 @@ mod engine;
 mod parser;
 mod project;
 mod report;
+mod symbols;
 
 use engine::Config;
-use parser::Declarations;
+use parser::{Analysis, Declarations};
 use report::{Format, Mode, Report};
 use std::{
     env,
@@ -19,16 +20,17 @@ const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
        briarpatch baseline <directory>
-       briarpatch parse <directory> [--list]
+       briarpatch parse <directory> [--list|--symbols]
        briarpatch [OPTIONS]
 
   check          Apply the limits configured in briarpatch.toml
-  parse          Check discovery and PHP parsing only
+  parse          Inspect discovery, parsing and optional type relationships
   baseline       Record current violations in a new briarpatch.baseline.json
   --baseline     Check for new or worsened violations against that file
   --format       Write a text (default) or JSON check report
   --report-only  Show violations without failing a complete check
   --list         Show parsed and ignored paths as well as errors
+  --symbols      Write PHP type declarations and direct relationships as JSON
   -h, --help     Show this help
   -V, --version  Print the version
 
@@ -47,6 +49,10 @@ fn main() -> ExitCode {
         }
         [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),
+        [command, root, flag] if command == "parse" && flag == "--symbols" => {
+            let entries = project::scan(Path::new(root), Analysis::Symbols);
+            return write_report(Report::with_symbols(entries), Format::Json, Mode::Enforce);
+        }
         [command, root, flag] if command == "parse" && flag == "--list" => {
             return parse(Path::new(root), true);
         }
@@ -92,7 +98,7 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
     let mut counts = Declarations::default();
     let track = baseline || !config.exceptions.is_empty();
     let mut report = Report::from_scan(
-        project::scan(root, Some(&config), track.then_some(&mut counts)),
+        project::scan(root, Analysis::Check(&config, track.then_some(&mut counts))),
         config.max_duplicate_tokens,
     );
     if baseline {
@@ -114,7 +120,10 @@ fn baseline(root: &Path) -> ExitCode {
     if config.max_duplicate_tokens.take().is_some() {
         eprintln!("Skipping duplication. Baselines cover function rules only.");
     }
-    let report = Report::from_entries(project::scan(root, Some(&config), Some(&mut counts)));
+    let report = Report::from_entries(project::scan(
+        root,
+        Analysis::Check(&config, Some(&mut counts)),
+    ));
     match report.save_baseline(root, &counts, &config.exceptions) {
         Ok(None) => write_report(report, Format::Text, Mode::Enforce),
         Ok(Some(count)) => {
@@ -129,7 +138,7 @@ fn baseline(root: &Path) -> ExitCode {
 }
 
 fn parse(root: &Path, list: bool) -> ExitCode {
-    let entries = project::scan(root, None, None);
+    let entries = project::scan(root, Analysis::Parse);
     if list {
         report::list_files(&entries);
     }
