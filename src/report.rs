@@ -1,12 +1,13 @@
 mod baseline;
 mod exceptions;
-mod private;
+mod review;
 
 use crate::{
     composer,
     duplication::{self, Token},
     engine::{Evidence, Finding, Location},
-    project::{Entry, Outcome},
+    parser::Analysis,
+    project::{self, Entry, Outcome},
     symbols::{self, Site, Symbol, callables, methods::Call},
 };
 use serde::Serialize;
@@ -22,11 +23,13 @@ pub enum Mode {
     ReportOnly,
 }
 
+#[derive(Clone, Copy)]
 pub enum Format {
     Text,
     Json,
     Parse,
     PrivateMethods,
+    Review,
 }
 
 #[derive(Serialize)]
@@ -93,7 +96,9 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    pub fn with_symbols(root: &Path, mut entries: Vec<Entry>) -> Self {
+    pub fn scan_symbols(root: &Path) -> Self {
+        let mut callables = callables::Evidence::default();
+        let mut entries = project::scan(root, Analysis::Symbols(&mut callables.function_hints));
         let composer = match composer::inspect(root, &entries) {
             Ok(evidence) => evidence,
             Err(error) => {
@@ -104,12 +109,19 @@ impl Report {
                 composer::Evidence::default()
             }
         };
+        let eager_files = composer.eager_files();
         let mut symbols = Vec::new();
         let mut calls = Vec::new();
-        let mut callables = callables::Evidence::default();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
                 let path = relative_path(&entry.path);
+                if !file.functions.is_empty() && eager_files.contains(path.as_str()) {
+                    for function in &mut file.functions {
+                        function
+                            .hint
+                            .get_or_insert(callables::FunctionReason::AutoloadFile);
+                    }
+                }
                 calls.extend(sites(&path, &mut file.calls));
                 callables
                     .functions
@@ -226,8 +238,8 @@ impl Report {
             return writeln!(out);
         }
 
-        if let Format::PrivateMethods = format {
-            self.write_private_methods(out)?;
+        if matches!(format, Format::Review | Format::PrivateMethods) {
+            self.write_review(out, format)?;
         }
         for finding in &self.findings {
             finding.write_text(out)?;

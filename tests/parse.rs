@@ -883,7 +883,25 @@ namespace { function work() {} }
     for (call, reference) in calls.iter().zip(refs) {
         assert_eq!(call["names"], reference["names"]);
     }
-    assert_eq!(partial["functions"], report["functions"]);
+    let functions = &report["functions"];
+    for (i, expected) in ["referenced", "uncertain", "uncertain", "referenced"]
+        .iter()
+        .enumerate()
+    {
+        let review = &functions[i]["function_review"];
+        assert_eq!(review["status"], *expected);
+        if *expected == "uncertain" {
+            assert_eq!(review["reason"], "ambiguous_declaration");
+        }
+    }
+    let mut declarations = functions.clone();
+    for declaration in declarations.as_array_mut().unwrap() {
+        declaration
+            .as_object_mut()
+            .unwrap()
+            .remove("function_review");
+    }
+    assert_eq!(partial["functions"], declarations);
     let pending = &partial["callable_references"];
     let pending_calls = partial["function_calls"].as_array().unwrap();
     assert_eq!(pending_calls.len(), calls.len());
@@ -898,6 +916,93 @@ namespace { function work() {} }
     }
     assert_eq!(pending[4]["status"], "incomplete");
     assert!(pending[4].get("target").is_none());
+}
+
+#[test]
+fn project_review_keeps_indirect_calls_and_autoloaded_helpers_off_the_list() {
+    let root = std::env::temp_dir().join(format!("briarpatch-project-review-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App;
+function spare() {}
+function direct() {}
+function factory() {}
+function filter() {}
+function stored() {}
+#[Listener] function event() {}
+class Receipt { private function legacy() {} }
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php
+use function App\factory as make;
+$fn = make(...);
+array_filter([], 'App\filter');
+$stored = '\App\STORED';
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("run"),
+        "#!/usr/bin/env php\r\n<?php App\\direct();",
+    )
+    .unwrap();
+    fs::write(
+        root.join("archive"),
+        b"#!/usr/bin/php\n<?php __HALT_COMPILER();\x00\xff",
+    )
+    .unwrap();
+    fs::write(root.join("other"), "#!/bin/sh\n<?php App\\spare();").unwrap();
+    fs::write(root.join("helpers.php"), "<?php function render() {}").unwrap();
+    fs::write(root.join("dev.php"), "<?php function fixture() {}").unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{
+        "autoload": {"files": ["./helpers.php"]},
+        "autoload-dev": {"files": ["dev.php"]}
+    }"#,
+    )
+    .unwrap();
+    let review = || {
+        Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    let report = symbols(&root, 0);
+    let complete = review();
+    fs::write(root.join("run"), "#!/usr/bin/php\n<?php function (").unwrap();
+    let partial = review();
+    let plain = parse(&root);
+    fs::remove_dir_all(&root).unwrap();
+
+    let functions = report["functions"].as_array().unwrap();
+    let status =
+        |name: &str| &functions.iter().find(|f| f["name"] == name).unwrap()["function_review"];
+    for name in [r"App\direct", r"App\factory", r"App\filter"] {
+        assert_eq!(status(name)["status"], "referenced");
+    }
+    assert_eq!(status(r"App\stored")["reason"], "possible_name");
+    assert_eq!(status(r"App\event")["reason"], "attribute");
+    for name in ["render", "fixture"] {
+        assert_eq!(status(name)["reason"], "autoload_file");
+    }
+    assert_eq!(status(r"App\spare")["status"], "no_reference_found");
+    assert!(complete.status.success());
+    let text = String::from_utf8(complete.stdout).unwrap();
+    assert!(text.contains(r"a.php:3:10: App\spare()"));
+    assert!(text.contains("Named functions for review (advisory): 1, uncertain: 4"));
+    assert!(text.contains(r"App\Receipt::legacy"));
+    assert!(plain.status.success());
+    assert_eq!(partial.status.code(), Some(2));
+    let text = String::from_utf8(partial.stdout).unwrap();
+    assert!(text.contains("review withheld"));
+    assert!(!text.contains("App"));
 }
 
 #[test]

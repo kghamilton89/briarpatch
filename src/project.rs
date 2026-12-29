@@ -1,5 +1,6 @@
 use crate::parser::{Analysis, Diagnostic, Parsed, Parser};
 use std::fs;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 pub struct Entry {
@@ -15,6 +16,7 @@ pub enum Outcome {
 }
 
 pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
+    let symbols = matches!(analysis, Analysis::Symbols(_));
     let mut parser = Parser::new(analysis);
     let mut results = Vec::new();
     let mut pending = vec![PathBuf::new()];
@@ -54,7 +56,20 @@ pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
                     }
                     Outcome::Ignored("excluded directory")
                 }
-                Ok(_) if !has_extension(&path, "php") => continue,
+                Ok(kind) if !has_extension(&path, "php") => {
+                    if !symbols
+                        || !kind.is_file()
+                        || path.extension().is_some()
+                        || entry.file_name().as_encoded_bytes().starts_with(b".")
+                    {
+                        continue;
+                    }
+                    match read_command(&mut parser, &entry.path()) {
+                        Ok(Some(outcome)) => outcome,
+                        Ok(None) => continue,
+                        Err(error) => Outcome::Failed(error.to_string()),
+                    }
+                }
                 Ok(kind) if !kind.is_file() => {
                     Outcome::Failed("expected a regular PHP file".into())
                 }
@@ -65,6 +80,48 @@ pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
     }
     results.sort_by(|a, b| a.path.cmp(&b.path));
     results
+}
+
+// Extensionless PHP commands can be the only callers of shared helpers.
+// Probe only a bounded header before reading source, never run the command.
+fn read_command(parser: &mut Parser, path: &Path) -> std::io::Result<Option<Outcome>> {
+    let mut file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.by_ref().take(256).read_to_end(&mut bytes)?;
+    if !php_header(&bytes) {
+        return Ok(None);
+    }
+    // A packaged command can have a PHP stub followed by a large binary archive.
+    if !bytes.contains(&0) {
+        BufReader::new(file).read_until(0, &mut bytes)?;
+    }
+    if bytes.contains(&0) {
+        return Ok(Some(Outcome::Ignored("binary PHP command")));
+    }
+    let source = String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    Ok(Some(parse_source(parser, &source)))
+}
+
+fn php_header(prefix: &[u8]) -> bool {
+    let Some(end) = prefix.iter().position(|&b| b == b'\n') else {
+        return false;
+    };
+    if !prefix[end + 1..].starts_with(b"<?php") {
+        return false;
+    }
+    let Some(line) = std::str::from_utf8(&prefix[..end])
+        .ok()
+        .and_then(|s| s.strip_prefix("#!"))
+    else {
+        return false;
+    };
+    let mut words = line.split_ascii_whitespace();
+    match words.next().and_then(|word| word.rsplit('/').next()) {
+        Some("php") => true,
+        Some("env") => words.next() == Some("php"),
+        _ => false,
+    }
 }
 
 fn has_extension(path: &Path, extension: &str) -> bool {
@@ -83,7 +140,11 @@ fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
         Ok(source) => source,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    match parser.parse(&source) {
+    parse_source(parser, &source)
+}
+
+fn parse_source(parser: &mut Parser, source: &str) -> Outcome {
+    match parser.parse(source) {
         Ok(file) => Outcome::Parsed(file),
         Err(error) => Outcome::Diagnostic(error),
     }

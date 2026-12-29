@@ -15,6 +15,21 @@ pub(super) struct Report {
     development: Option<View>,
 }
 
+impl super::Evidence {
+    pub fn eager_files(&self) -> HashSet<&str> {
+        let Some(report) = &self.autoload else {
+            return HashSet::new();
+        };
+        // The development view includes all production files.
+        let view = report.development.as_ref().unwrap_or(&report.production);
+        view.files
+            .iter()
+            .filter(|file| matches!(file.status, Status::Matched))
+            .filter_map(|file| file.path.as_deref())
+            .collect()
+    }
+}
+
 #[derive(Serialize)]
 struct View {
     sources: Vec<Source>,

@@ -183,9 +183,10 @@ project-relative path and why an entry was ignored.
   offline without running PHP or loading the application.
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
   and directories named `.git`, `vendor` or `node_modules`. Each skipped
-  directory counts once. Other file types fall outside the scan. Git
-  ignore rules do not affect selection. The `--symbols` and `--private-methods` options
-  also read the root `composer.json`. Its mappings never change file selection.
+  directory counts once. Git ignore rules do not affect selection.
+- The symbol scans (`review`, `parse --symbols` and `parse --private-methods`)
+  also recognise [extensionless PHP commands](docs/symbols.md#scope) and
+  read the root `composer.json`. Its mappings never change file selection.
 - Plain `parse` and `--list` print the summary to standard output and
   errors to standard error. The first parser diagnostic for each failed
   file includes a one-based line and UTF-8 byte column when available.
@@ -194,6 +195,21 @@ project-relative path and why an entry was ignored.
   discovery, reading or parsing failed, or no PHP files were selected.
   Successful parsing alone cannot establish that PHP will execute the
   program or that it meets any code health limits.
+
+### Review functions and private methods
+
+Run from the package root so that the scan can see Composer's autoload
+settings as well as callers in other files.
+
+```sh
+./target/release/briarpatch review /path/to/project
+```
+
+This lists [named functions](docs/symbols.md#named-function-review) with no
+recognised reference in the scan, followed by the private method review.
+Check for callers outside the project, in templates and in dynamic code.
+The report is advisory. It exits `0` on a complete scan or `2` with diagnostics
+and no candidates on an incomplete one. No configuration is required.
 
 ### Review private methods
 

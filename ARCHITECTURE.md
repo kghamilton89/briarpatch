@@ -278,6 +278,19 @@ or fall back to a global one. Record both lookups in order. A declaration
 in a scanned file may be conditional or never loaded. Even a unique lookup
 cannot tell us which function was available at runtime.
 
+### Named function review
+
+Record incoming references on each unique function as its lookup resolves.
+Both lookup paths count for conditional namespace fallbacks. Only interpret
+callback arguments after checking for namespaced replacements of builtins.
+
+Keep one set of case-folded fingerprints of possible function names across
+the scan. A callback can be stored in a different file from its declaration.
+A collision can only withhold a review candidate. Discard the set after
+resolution. An explicitly autoloaded file can expose helpers to templates
+or downstream packages, so keep its unreferenced functions uncertain.
+See the [review limits](docs/symbols.md#named-function-review).
+
 ### Callback arguments
 
 A pair of strings can describe ordinary data. Only interpret it as a
