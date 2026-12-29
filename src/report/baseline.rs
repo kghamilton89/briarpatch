@@ -1,0 +1,171 @@
+//! An explicit, versioned record of existing violations. Scores are ceilings,
+//! not part of identity, so a regression stays attached to its prior score.
+use super::{Problem, Report, Status, Violation, single_line};
+use crate::parser::Declarations;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{self, Write},
+    path::Path,
+};
+
+const FILE: &str = "briarpatch.baseline.json";
+const VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Snapshot {
+    version: u32,
+    entries: Vec<Allowance>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Allowance {
+    symbol: String,
+    rule: String,
+    score: u64,
+    limit: u32,
+}
+
+impl From<&Violation> for Allowance {
+    fn from(finding: &Violation) -> Self {
+        Self {
+            symbol: finding.symbol.clone(),
+            rule: finding.rule.into(),
+            score: finding.score,
+            limit: finding.limit,
+        }
+    }
+}
+
+type Index = BTreeMap<(String, String), Allowance>;
+
+fn load(root: &Path) -> Result<Index, String> {
+    let path = root.join(FILE);
+    if !fs::symlink_metadata(&path)
+        .map_err(|e| e.to_string())?
+        .is_file()
+    {
+        return Err("expected a regular baseline file".into());
+    }
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let snapshot: Snapshot = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if snapshot.version != VERSION {
+        return Err("unsupported baseline version".into());
+    }
+    let mut index = Index::new();
+    for entry in snapshot.entries {
+        if entry.symbol.is_empty() || entry.rule.is_empty() || entry.score <= u64::from(entry.limit)
+        {
+            return Err("expected a named violation above its recorded limit".into());
+        }
+        let key = (entry.symbol.to_ascii_lowercase(), entry.rule.clone());
+        if index.insert(key, entry).is_some() {
+            return Err("duplicate symbol and rule in baseline".into());
+        }
+    }
+    Ok(index)
+}
+
+#[derive(Default, Serialize)]
+pub(super) struct Summary {
+    matched: usize,
+    stale: Vec<Allowance>,
+    ambiguous: Vec<Allowance>,
+}
+
+impl Summary {
+    pub(super) fn write(&self, out: &mut impl Write) -> io::Result<()> {
+        writeln!(out, "Baseline matches: {}", self.matched)?;
+        for (kind, entries) in [("stale", &self.stale), ("ambiguous", &self.ambiguous)] {
+            for entry in entries {
+                writeln!(
+                    out,
+                    "  {kind} baseline: {} in {}",
+                    single_line(&entry.rule),
+                    single_line(&entry.symbol)
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Report {
+    pub fn save_baseline(
+        &self,
+        root: &Path,
+        declarations: &Declarations,
+    ) -> io::Result<Option<usize>> {
+        if !self.errors.is_empty() {
+            return Ok(None);
+        }
+        let mut entries = Vec::new();
+        for finding in &self.findings {
+            if declarations.count(&finding.symbol) == 1 {
+                entries.push(Allowance::from(finding));
+            } else {
+                eprintln!(
+                    "Skipping ambiguous {} in {}",
+                    finding.rule,
+                    single_line(&finding.symbol)
+                );
+            }
+        }
+        entries.sort_by(|a, b| (&a.symbol, &a.rule).cmp(&(&b.symbol, &b.rule)));
+        let snapshot = Snapshot {
+            version: VERSION,
+            entries,
+        };
+        let mut bytes = serde_json::to_vec_pretty(&snapshot)?;
+        bytes.push(b'\n');
+        File::create_new(root.join(FILE))?.write_all(&bytes)?;
+        Ok(Some(snapshot.entries.len()))
+    }
+
+    pub fn apply_baseline(&mut self, root: &Path, declarations: &Declarations) {
+        // Partial results cannot establish uniqueness or detect stale entries.
+        if !self.errors.is_empty() {
+            return;
+        }
+        let mut index = match load(root) {
+            Ok(index) => index,
+            Err(message) => {
+                self.errors.push(Problem::new(FILE.into(), None, message));
+                self.status = Status::Incomplete;
+                return;
+            }
+        };
+        let mut summary = Summary::default();
+        self.findings.retain_mut(|finding| {
+            let key = (finding.symbol.to_ascii_lowercase(), finding.rule.into());
+            let Some(saved) = index.get(&key) else {
+                return true;
+            };
+            if saved.limit != finding.limit || declarations.count(&finding.symbol) != 1 {
+                return true;
+            }
+            let ceiling = saved.score;
+            index.remove(&key);
+            if finding.score > ceiling {
+                finding.previous_score = Some(ceiling);
+                return true;
+            }
+            summary.matched += 1;
+            false
+        });
+        for saved in index.into_values() {
+            if declarations.count(&saved.symbol) > 1 {
+                summary.ambiguous.push(saved);
+            } else {
+                summary.stale.push(saved);
+            }
+        }
+        self.baseline = Some(summary);
+        if self.findings.is_empty() {
+            self.status = Status::Passed;
+        }
+    }
+}

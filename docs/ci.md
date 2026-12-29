@@ -2,7 +2,7 @@
 
 Commit a [briarpatch.toml](../README.md#function-health) at the root of
 the PHP repository. Checks apply to the whole selected project, including
-existing violations. Baselines are planned for M8.
+existing violations. Use a [baseline](#baselines) to enforce new work separately.
 
 While Briarpatch is in development, build from a reviewed commit. Create
 a GitHub Actions repository variable named `BRIARPATCH_REV` with that
@@ -64,6 +64,44 @@ read the report to determine whether there were findings. Configuration
 errors, incomplete scans and output failures still exit 2. Remove the flag
 when the team is ready to enforce the configured limits.
 
+## Baselines
+
+Choose limits and review a full scan first. Run the first command once from
+a trusted checkout of your project's base revision. Review and commit the
+generated `briarpatch.baseline.json` next to `briarpatch.toml`. Then use the
+second command for each pull request. These examples use the sibling checkout
+layout above.
+
+```sh
+./briarpatch/target/release/briarpatch baseline app
+./briarpatch/target/release/briarpatch check app --baseline
+```
+
+Creating a baseline requires a complete scan. The command creates a new file
+and refuses to overwrite an existing one. Keep generation out of the PR job.
+Review changes to the baseline as carefully as changes to the limits. A plain
+`check` ignores the file, so you can still inspect the entire backlog.
+
+Suppose a method scores 22 against a limit of 15. With a saved ceiling of 22,
+a score of 20 passes and 23 fails. A new violation in another method or rule
+also fails. To preserve the improvement to 20, lower the saved score to 20
+in the same review. Remove the entry when the method meets the limit.
+The check never rewrites ceilings automatically.
+
+- Names include the PHP namespace and, for methods, the declaring class,
+  trait or enum. Moving the file or changing line numbers preserves the match.
+  A rename, a changed rule limit or a different namespace requires review.
+  Reusing a removed name can reuse its allowance, so remove stale entries.
+- Callbacks and anonymous class methods use a source fingerprint within their
+  enclosing scope. Inserting a sibling preserves a match. Edits inside an
+  anonymous body, including formatting, can produce a new finding.
+- If multiple declarations share a key, generation skips them with a warning.
+  Checks leave ambiguous findings active, even if only one definition is over
+  the limit. Missing or invalid baseline files with `--baseline` return 2.
+  Incomplete scans keep all findings and skip matching.
+- Combine `--baseline` with `--report-only` to preview enforcement. The report
+  still identifies new findings even though a complete scan exits 0.
+
 ## JSON report
 
 Append `--format json` to the check command for one JSON object on standard
@@ -83,6 +121,12 @@ the command's exit code. The table shows the default enforced behaviour.
 | 0 | `passed` | All selected files were checked and within limits. |
 | 1 | `violations` | Analysis completed and at least one limit was exceeded. |
 | 2 | `incomplete` | Check the errors. Findings from successfully checked files remain available. |
+
+With `--baseline`, a complete report adds a `baseline` object with a `matched`
+count and `stale` and `ambiguous` entry arrays. Those notices alone do not fail
+the check. The `findings` array contains remaining violations, with qualified
+symbols and a `previous_score` for regressions. A `passed` status can therefore
+include existing violations covered by the baseline.
 
 Invalid arguments or output failures can also exit 2 without a usable
 report. Treat missing, truncated or unsupported reports as failures.

@@ -4,6 +4,7 @@ mod project;
 mod report;
 
 use engine::Config;
+use parser::Declarations;
 use report::{Format, Mode, Report};
 use std::{
     env,
@@ -15,12 +16,15 @@ use std::{
 
 const HELP: &str = "Briarpatch — code health for PHP
 
-Usage: briarpatch check <directory> [--format text|json] [--report-only]
+Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
+       briarpatch baseline <directory>
        briarpatch parse <directory> [--list]
        briarpatch [OPTIONS]
 
   check          Apply the limits configured in briarpatch.toml
   parse          Check discovery and PHP parsing only
+  baseline       Record current violations in a new briarpatch.baseline.json
+  --baseline     Check for new or worsened violations against that file
   --format       Write a text (default) or JSON check report
   --report-only  Show violations without failing a complete check
   --list         Show parsed and ignored paths as well as errors
@@ -40,6 +44,7 @@ fn main() -> ExitCode {
         [command, root, options @ ..] if command == "check" => {
             return check(Path::new(root), options);
         }
+        [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),
         [command, root, flag] if command == "parse" && flag == "--list" => {
             return parse(Path::new(root), true);
@@ -55,9 +60,13 @@ fn main() -> ExitCode {
 fn check(root: &Path, options: &[OsString]) -> ExitCode {
     let mut format = None;
     let mut mode = Mode::Enforce;
+    let mut declarations = None;
     let mut args = options.iter();
     while let Some(flag) = args.next() {
         match flag.to_str() {
+            Some("--baseline") if declarations.is_none() => {
+                declarations = Some(Declarations::default())
+            }
             Some("--report-only") if mode == Mode::Enforce => mode = Mode::ReportOnly,
             Some("--format") if format.is_none() => {
                 format = match args.next().and_then(|value| value.to_str()) {
@@ -76,15 +85,38 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
         }
     }
 
-    let report = match Config::load(root) {
-        Ok(config) => Report::from_entries(project::scan(root, Some(&config))),
-        Err(message) => Report::config_error(message),
-    };
+    let mut report = scan(root, declarations.as_mut());
+    if let Some(counts) = declarations {
+        report.apply_baseline(root, &counts);
+    }
     write_report(report, format.unwrap_or(Format::Text), mode)
 }
 
+fn scan(root: &Path, declarations: Option<&mut Declarations>) -> Report {
+    match Config::load(root) {
+        Ok(config) => Report::from_entries(project::scan(root, Some(&config), declarations)),
+        Err(message) => Report::config_error(message),
+    }
+}
+
+fn baseline(root: &Path) -> ExitCode {
+    let mut counts = Declarations::default();
+    let report = scan(root, Some(&mut counts));
+    match report.save_baseline(root, &counts) {
+        Ok(None) => write_report(report, Format::Text, Mode::Enforce),
+        Ok(Some(count)) => {
+            println!("Recorded {count} findings in briarpatch.baseline.json");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Could not create briarpatch.baseline.json: {error}");
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn parse(root: &Path, list: bool) -> ExitCode {
-    let entries = project::scan(root, None);
+    let entries = project::scan(root, None, None);
     if list {
         report::list_files(&entries);
     }
