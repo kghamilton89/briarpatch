@@ -46,6 +46,7 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
 #[derive(Clone, Copy, Default)]
 struct Scope {
     owner: Option<usize>,
+    method: Option<(u32, u32)>,
     has_this: bool,
 }
 
@@ -78,6 +79,7 @@ impl Collector<'_> {
         let (line, column) = self.map.offset_to_line_col(offset).to_one_based();
         self.scope = Scope {
             owner: Some(self.parsed.types.len()),
+            method: None,
             has_this: false,
         };
         self.parsed.types.push(Declaration {
@@ -173,6 +175,7 @@ impl Collector<'_> {
             .visibility
             .map(visibility)
             .unwrap_or(Visibility::Public);
+        self.scope.method = Some((line, column));
         self.parsed.types[owner].methods.push(Method {
             name: name.to_owned(),
             line,
@@ -267,6 +270,7 @@ impl Collector<'_> {
             self.possible_use(name.as_deref());
         }
         Call {
+            caller: self.scope.method,
             operator,
             receiver,
             name,

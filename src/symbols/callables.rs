@@ -49,6 +49,8 @@ impl Reference {
 
 #[derive(Serialize)]
 pub struct Callback {
+    #[serde(skip)]
+    pub caller: Option<(u32, u32)>,
     pub builtin: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace_candidate: Option<String>,

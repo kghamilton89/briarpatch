@@ -1,8 +1,8 @@
 //! A reference is evidence of a possible use, never proof of reachability.
 use super::{
-    Kind, Link, Site, Symbol, TypeIndex,
+    Declaration, Kind, Link, Site, Symbol, TypeIndex,
     callables::{CallbackValue, Evidence, Reference},
-    methods::{Call, Lookup, Visibility},
+    methods::{Call, Lookup, Method, Visibility},
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -10,9 +10,25 @@ use std::collections::HashMap;
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Review {
-    Referenced,
-    Uncertain { reason: Reason },
+    Referenced {
+        reachability: Reachability,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        private_callers: Vec<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<Reason>,
+    },
+    Uncertain {
+        reason: Reason,
+    },
     NoReferenceFound,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reachability {
+    EntryPath,
+    Uncertain,
+    NoEntryPath,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -23,6 +39,7 @@ pub enum Reason {
     TraitUse,
     DynamicDispatch,
     PossibleName,
+    UncertainCaller,
 }
 
 // Collect only the names under review. Never copy arbitrary string literals
@@ -64,13 +81,47 @@ impl Hints {
     }
 }
 
+// A file-local declaration position survives sorting and nested classes.
+// A reference from another file always crosses the class boundary.
+struct Edge {
+    caller: Option<(u32, u32)>,
+    target: usize,
+}
+
 pub(super) fn review(
     symbols: &mut [Symbol],
     types: &TypeIndex,
     calls: &[Site<Call>],
     evidence: &Evidence,
 ) {
-    for symbol in symbols.iter_mut() {
+    let mut incoming = HashMap::<usize, Vec<Edge>>::new();
+    let mut record = |path: &str, caller: Option<(u32, u32)>, lookup: Lookup| {
+        let Lookup::Candidate(candidate) = lookup else {
+            return;
+        };
+        let symbol = &symbols[candidate.target];
+        if eligible(&symbol.declaration.methods[candidate.method]) {
+            incoming.entry(candidate.target).or_default().push(Edge {
+                caller: caller.filter(|_| symbol.path == path),
+                target: candidate.method,
+            });
+        }
+    };
+    for site in calls {
+        record(&site.path, site.item.caller, site.item.lookup);
+    }
+    for site in &evidence.callable_references {
+        if let Reference::ScopedMethod(call) | Reference::InstanceMethod(call) = &site.item {
+            record(&site.path, call.caller, call.lookup);
+        }
+    }
+    for site in &evidence.callback_arguments {
+        if let CallbackValue::Method { lookup, .. } = &site.item.value {
+            record(&site.path, site.item.caller, *lookup);
+        }
+    }
+
+    for (index, symbol) in symbols.iter_mut().enumerate() {
         let ty = &mut symbol.declaration;
         let (Kind::Class, Some(name)) = (ty.kind, &ty.name) else {
             continue;
@@ -85,43 +136,93 @@ pub(super) fn review(
         } else {
             None
         };
-        for method in &mut ty.methods {
-            if method.visibility != Visibility::Private
-                || !method.has_body
-                || method.name.starts_with("__")
-            {
-                continue;
-            }
-            method.private_review = Some(
-                match class_reason.or_else(|| ty.hints.reason(&method.name)) {
-                    Some(reason) => Review::Uncertain { reason },
-                    None => Review::NoReferenceFound,
-                },
-            );
+        review_class(
+            ty,
+            class_reason,
+            incoming.remove(&index).unwrap_or_default(),
+        );
+    }
+}
+
+fn eligible(method: &Method) -> bool {
+    method.visibility == Visibility::Private && method.has_body && !method.name.starts_with("__")
+}
+
+#[derive(Default)]
+struct Node {
+    reason: Option<Reason>,
+    entry: bool,
+    callers: Vec<usize>,
+    callees: Vec<usize>,
+}
+
+fn review_class(ty: &mut Declaration, class_reason: Option<Reason>, edges: Vec<Edge>) {
+    let mut positions = HashMap::new();
+    let mut nodes: Vec<Node> = ty.methods.iter().map(|_| Node::default()).collect();
+    for (i, method) in ty.methods.iter().enumerate() {
+        if eligible(method) {
+            positions.insert((method.line, method.column), i);
+            nodes[i].reason = class_reason.or_else(|| ty.hints.reason(&method.name));
+        }
+    }
+    for Edge { caller, target } in edges {
+        if let Some(&source) = caller.as_ref().and_then(|pos| positions.get(pos)) {
+            nodes[source].callees.push(target);
+            nodes[target].callers.push(source);
+        } else {
+            // Public, protected, magic and out-of-scope callers are possible entries.
+            nodes[target].entry = true;
         }
     }
 
-    // Only the resolver's actual target can count as a reference. A same-name
-    // method on an unrelated class must not mask a missing reference.
-    let mut mark = |lookup: Lookup| {
-        if let Lookup::Candidate(candidate) = lookup {
-            let method = &mut symbols[candidate.target].declaration.methods[candidate.method];
-            if method.private_review.is_some() {
-                method.private_review = Some(Review::Referenced);
+    let paths = trace(&nodes);
+    for ((method, mut node), reachability) in ty.methods.iter_mut().zip(nodes).zip(paths) {
+        if !eligible(method) {
+            continue;
+        }
+        method.private_review = Some(if node.entry || !node.callers.is_empty() {
+            node.callers.sort_unstable();
+            node.callers.dedup();
+            Review::Referenced {
+                reachability,
+                private_callers: node.callers,
+                reason: (reachability == Reachability::Uncertain)
+                    .then_some(node.reason.unwrap_or(Reason::UncertainCaller)),
+            }
+        } else if let Some(reason) = node.reason {
+            Review::Uncertain { reason }
+        } else {
+            Review::NoReferenceFound
+        });
+    }
+}
+
+// Walk real entry edges first. Uncertain roots can only reach the remaining
+// methods. Each node enters the worklist at most once, even in a cycle.
+fn trace(nodes: &[Node]) -> Vec<Reachability> {
+    use Reachability::*;
+    let mut paths = vec![NoEntryPath; nodes.len()];
+    let mut pending = Vec::new();
+    for path in [EntryPath, Uncertain] {
+        for (i, node) in nodes.iter().enumerate() {
+            let root = if path == EntryPath {
+                node.entry
+            } else {
+                node.reason.is_some()
+            };
+            if root && paths[i] == NoEntryPath {
+                paths[i] = path;
+                pending.push(i);
             }
         }
-    };
-    for call in calls {
-        mark(call.item.lookup);
-    }
-    for site in &evidence.callable_references {
-        if let Reference::ScopedMethod(call) | Reference::InstanceMethod(call) = &site.item {
-            mark(call.lookup);
+        while let Some(i) = pending.pop() {
+            for &next in &nodes[i].callees {
+                if paths[next] == NoEntryPath {
+                    paths[next] = path;
+                    pending.push(next);
+                }
+            }
         }
     }
-    for site in &evidence.callback_arguments {
-        if let CallbackValue::Method { lookup, .. } = &site.item.value {
-            mark(*lookup);
-        }
-    }
+    paths
 }
