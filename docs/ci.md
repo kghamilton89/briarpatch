@@ -5,7 +5,69 @@ the PHP repository. Checks apply to the whole selected project, including
 existing violations. Use a [baseline](#baselines) to enforce new work separately.
 Use [reviewed exceptions](#reviewed-exceptions) for specific design decisions.
 
-While Briarpatch is in development, build from a reviewed commit. Create
+## GitHub Action
+
+Save this as `.github/workflows/briarpatch.yml` in your PHP repository.
+Replace `COMMIT_SHA` with the full 40-character ID of a reviewed
+[Briarpatch commit](https://github.com/kghamilton89/briarpatch/commits/main/)
+that includes [action.yml](../action.yml).
+
+```yaml
+name: PHP code health
+on: [pull_request]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: kghamilton89/briarpatch@COMMIT_SHA
+        id: health
+```
+
+By default the Action checks the checkout root and fails on any remaining
+violation. Add a `with` block under the Briarpatch step to change these options.
+
+| Input | Default | Effect |
+| --- | --- | --- |
+| `path` | `.` | Select a directory inside the checkout, such as `apps/api`. Its root must contain `briarpatch.toml`. |
+| `report-only` | `false` | Set to `true` to show violations as warnings. Incomplete scans still fail. |
+| `baseline` | `false` | Set to `true` to compare against `briarpatch.baseline.json` in the project directory. A missing baseline fails the check. |
+
+For example, to try a baseline in a subdirectory without blocking merges
+on violations, use this step after checkout.
+
+```yaml
+      - uses: kghamilton89/briarpatch@COMMIT_SHA
+        id: health
+        with:
+          path: apps/api
+          baseline: 'true'
+          report-only: 'true'
+```
+
+The equivalent local command is `briarpatch check apps/api --baseline --report-only`.
+The Action builds the pinned source with Rust and the committed dependency
+lockfile. Use a runner with rustup and network access for the build. The scan
+itself runs offline without PHP or Composer.
+
+GitHub annotations point to the source file and line. Each duplicate group
+gets one annotation at the first copy. The full [JSON report](#json-report)
+includes the other locations and all findings even when GitHub limits the
+annotations it displays.
+
+Later steps can read `steps.health.outputs.status` (including `violations`
+in report-only mode), `findings` and `errors` (counts), and `report`
+(a JSON file path on the same runner). Use `if: always()` when a step
+needs to run after a failure. Setup failures can leave these outputs empty.
+
+## Manual build
+
+For workflows that also need the CLI, build from a reviewed commit. Create
 a GitHub Actions repository variable named `BRIARPATCH_REV` with that
 commit's full 40-character SHA. Use a revision that includes JSON reporting.
 Save this example as `.github/workflows/briarpatch.yml` in the PHP repository.
@@ -51,8 +113,8 @@ to `check`. The scan itself works offline without installing PHP or Composer.
 
 ## Report-only checks
 
-When adopting Briarpatch, add `--report-only` to the final command in the
-workflow. Pin a revision that includes this option. Review the
+When adopting Briarpatch, set `report-only: 'true'` on the Action or add
+`--report-only` to the manual check command. Review the
 [initial limits](../research/calibration/README.md) against your own code.
 
 ```sh
@@ -68,7 +130,7 @@ when the team is ready to enforce the configured limits.
 ## Dead code review
 
 To see possible unused functions and private methods in the job log, add
-this optional step after building Briarpatch. Keep the existing check step.
+this optional step after the [manual build](#manual-build). Keep the existing check step.
 
 ```yaml
       - name: Review possible dead code
@@ -92,8 +154,8 @@ enabled. Every duplication finding still counts in `check --baseline`.
 Choose limits and review a full scan first. Run the first command once from
 a trusted checkout of your project's base revision. Review and commit the
 generated `briarpatch.baseline.json` next to `briarpatch.toml`. Then use the
-second command for each pull request. These examples use the sibling checkout
-layout above.
+second command for each pull request or enable `baseline: 'true'` on the
+Action. These commands use the [manual build](#manual-build) layout.
 
 ```sh
 ./briarpatch/target/release/briarpatch baseline app

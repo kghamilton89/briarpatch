@@ -39,6 +39,13 @@ jobs:
         run: rustc -vV
       - name: Verify findings, diagnostics and exit codes
         run: cargo test --locked --release --test check --test parse
+      - name: Check the sample project through the GitHub Action
+        uses: ./
+        with:
+          path: examples/php
+      - name: Test annotations and failure handling on a separate checkout
+        if: runner.os == 'Linux'
+        run: node --test tests/action.cjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'

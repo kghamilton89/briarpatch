@@ -1,0 +1,24 @@
+name: Briarpatch
+description: Check PHP code health and annotate pull requests with the configured limits
+inputs:
+  path:
+    description: PHP project directory relative to the checkout
+    default: '.'
+  report-only:
+    description: Warn about violations while still failing incomplete scans
+    default: 'false'
+  baseline:
+    description: Check against the project's committed briarpatch.baseline.json
+    default: 'false'
+outputs:
+  status:
+    description: Scan status (passed, violations or incomplete)
+  findings:
+    description: Number of remaining violations
+  errors:
+    description: Number of analysis errors
+  report:
+    description: Absolute path to the full JSON report on this runner
+runs:
+  using: node24
+  main: scripts/action.cjs
