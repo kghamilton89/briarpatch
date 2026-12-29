@@ -260,6 +260,18 @@ outer method's instance. Restore both values after nested expressions and
 declarations. Only use the immediate receiver for each lookup. A method
 returning an object can change the type halfway through a call chain.
 
+### First-class callable references
+
+[Callable creation](src/symbols/callables.rs) can refer to a declaration
+without executing its body. Keep those sites separate from invocations.
+Reuse the method resolver for `::` and `->`. Index named functions separately
+so function targets cannot change the indices of existing type declarations.
+
+An unqualified function name in a namespace can refer to a local function
+or fall back to a global one. Record both lookups in order. A declaration
+in a scanned file may be conditional or never loaded. Even a unique lookup
+cannot tell us which function was available at runtime.
+
 ### Composer mapping evidence
 
 The [PSR-4 lookup](src/composer.rs) uses the regular `composer.json` at

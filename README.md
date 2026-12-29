@@ -205,8 +205,10 @@ inspect [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 in production and development. The report also traces
 [scoped calls](docs/symbols.md#method-lookup) and
 [instance calls](docs/symbols.md#instance-calls) to candidate declarations
-in classes, traits and parents. It makes no dead code claims and leaves
-the existing CI checks unchanged.
+in classes, traits and parents. It lists [first-class callable references](docs/symbols.md#first-class-callable-references)
+separately so you can see which functions and methods are passed around
+for later use. This diagnostic makes no dead code claims and leaves the
+existing CI checks unchanged.
 
 ```sh
 ./target/release/briarpatch parse /path/to/project --symbols

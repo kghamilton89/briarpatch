@@ -1,11 +1,13 @@
 use super::{Diagnostic, Parsed, qualified};
+use crate::symbols::callables::{Function, FunctionName, Reference};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
 use crate::symbols::{Declaration, Kind, Link, Relation, Resolution};
 use php_ast::{
-    ClassDecl, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr, ExprKind, Ident,
-    MethodDecl, Name, Program, Span, Stmt, StmtKind, TraitAdaptationKind, TraitUseDecl,
+    CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr,
+    ExprKind, Ident, MethodDecl, Name, Program, Span, Stmt, StmtKind, TraitAdaptationKind,
+    TraitUseDecl,
     resolve::{NameContext, NameResolver, ResolvedName, SpecialClass},
     visitor::{self, Visitor},
 };
@@ -18,21 +20,21 @@ pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Pars
     let mut collector = Collector {
         map,
         names: NameResolver::new(),
-        types: Vec::new(),
-        calls: Vec::new(),
+        parsed: Parsed::default(),
         scope: Scope::default(),
         depth: 0,
     };
     if let ControlFlow::Break(error) = collector.visit_program(program) {
         return Err(error);
     }
-    collector.types.sort_by_key(|ty| (ty.line, ty.column));
-    collector.calls.sort_by_key(|call| (call.line, call.column));
-    Ok(Parsed {
-        types: collector.types,
-        calls: collector.calls,
-        ..Parsed::default()
-    })
+    let mut parsed = collector.parsed;
+    parsed.types.sort_by_key(|ty| (ty.line, ty.column));
+    parsed.calls.sort_by_key(|call| (call.line, call.column));
+    parsed
+        .functions
+        .sort_by_key(|function| (function.line, function.column));
+    parsed.references.sort_by_key(Reference::location);
+    Ok(parsed)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -44,8 +46,7 @@ struct Scope {
 struct Collector<'a> {
     map: &'a SourceMap,
     names: NameResolver,
-    types: Vec<Declaration>,
-    calls: Vec<Call>,
+    parsed: Parsed,
     scope: Scope,
     depth: usize,
 }
@@ -63,10 +64,10 @@ impl Collector<'_> {
         let offset = id.map_or(span.start, |id| id.span.start);
         let (line, column) = self.map.offset_to_line_col(offset).to_one_based();
         self.scope = Scope {
-            owner: Some(self.types.len()),
+            owner: Some(self.parsed.types.len()),
             has_this: false,
         };
-        self.types.push(Declaration {
+        self.parsed.types.push(Declaration {
             kind,
             name: id
                 .and_then(|id| id.as_str())
@@ -132,7 +133,7 @@ impl Collector<'_> {
             .offset_to_line_col(name.span().start)
             .to_one_based();
         let name = self.type_name(name);
-        self.types[owner].relations.push(Relation {
+        self.parsed.types[owner].relations.push(Relation {
             kind,
             name,
             line,
@@ -158,7 +159,7 @@ impl Collector<'_> {
             .visibility
             .map(visibility)
             .unwrap_or(Visibility::Public);
-        self.types[owner].methods.push(Method {
+        self.parsed.types[owner].methods.push(Method {
             name: name.to_owned(),
             line,
             column,
@@ -178,7 +179,7 @@ impl Collector<'_> {
                     .scope
                     .owner
                     .filter(|_| self.scope.has_this)
-                    .and_then(|i| self.types[i].name.clone());
+                    .and_then(|i| self.parsed.types[i].name.clone());
                 Receiver::This { scope }
             }
             ExprKind::New(new) => match self.receiver(new.class) {
@@ -194,7 +195,11 @@ impl Collector<'_> {
         let ExprKind::Name(name) = &class.kind else {
             return Receiver::Dynamic;
         };
-        let scope = || self.scope.owner.and_then(|i| self.types[i].name.clone());
+        let scope = || {
+            self.scope
+                .owner
+                .and_then(|i| self.parsed.types[i].name.clone())
+        };
         match self.names.resolve_name(name, NameContext::Class) {
             ResolvedName::Fqn(name) => Receiver::Named { name },
             ResolvedName::Special(SpecialClass::Self_) => Receiver::Current { scope: scope() },
@@ -205,6 +210,11 @@ impl Collector<'_> {
     }
 
     fn call(&mut self, receiver: Receiver, method: &Expr<'_, '_>, operator: Operator) {
+        let call = self.method_use(receiver, method, operator);
+        self.parsed.calls.push(call);
+    }
+
+    fn method_use(&self, receiver: Receiver, method: &Expr<'_, '_>, operator: Operator) -> Call {
         let (line, column) = self
             .map
             .offset_to_line_col(method.span.start)
@@ -215,14 +225,53 @@ impl Collector<'_> {
             }
             _ => None,
         };
-        self.calls.push(Call {
+        Call {
             operator,
             receiver,
             name,
             line,
             column,
             lookup: Lookup::Incomplete,
-        });
+        }
+    }
+
+    fn callable(&self, kind: &CallableCreateKind<'_, '_>, span: Span) -> Reference {
+        match kind {
+            CallableCreateKind::StaticMethod { class, method } => Reference::ScopedMethod(
+                self.method_use(self.receiver(class), method, Operator::Scoped),
+            ),
+            CallableCreateKind::Method { object, method } => Reference::InstanceMethod(
+                self.method_use(self.instance_receiver(object), method, Operator::Instance),
+            ),
+            CallableCreateKind::Function(expr) => self.function_reference(expr),
+            _ => {
+                let (line, column) = self.map.offset_to_line_col(span.start).to_one_based();
+                Reference::Dynamic { line, column }
+            }
+        }
+    }
+
+    fn function_reference(&self, expr: &Expr<'_, '_>) -> Reference {
+        let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
+        let ExprKind::Name(name) = &expr.kind else {
+            return Reference::Dynamic { line, column };
+        };
+        let pending = |name| FunctionName {
+            name,
+            resolution: Resolution::Incomplete,
+        };
+        let names = match self.names.resolve_name(name, NameContext::Function) {
+            ResolvedName::Fqn(name) => vec![pending(name)],
+            ResolvedName::Fallback { namespaced, global } => {
+                vec![pending(namespaced), pending(global)]
+            }
+            _ => return Reference::Dynamic { line, column },
+        };
+        Reference::Function {
+            names,
+            line,
+            column,
+        }
     }
 
     fn class(&mut self, class: &ClassDecl<'_, '_>, span: Span) {
@@ -243,7 +292,20 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.names.observe_stmt(stmt);
         let outer = self.scope;
         match &stmt.kind {
-            StmtKind::Function(_) => self.scope = Scope::default(),
+            StmtKind::Function(function) => {
+                self.scope = Scope::default();
+                if let Some(name) = function.name.as_str() {
+                    let (line, column) = self
+                        .map
+                        .offset_to_line_col(function.name.span.start)
+                        .to_one_based();
+                    self.parsed.functions.push(Function {
+                        name: qualified(name, &self.names),
+                        line,
+                        column,
+                    });
+                }
+            }
             StmtKind::Class(class) => self.class(class, stmt.span),
             StmtKind::Interface(interface) => {
                 self.declare(Kind::Interface, Some(interface.name), stmt.span);
@@ -270,6 +332,10 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.depth += 1;
         let outer = self.scope;
         match &expr.kind {
+            ExprKind::CallableCreate(callable) => {
+                let reference = self.callable(&callable.kind, expr.span);
+                self.parsed.references.push(reference);
+            }
             ExprKind::AnonymousClass(class) => self.class(class, expr.span),
             ExprKind::Closure(closure) if closure.is_static => self.scope.has_this = false,
             ExprKind::ArrowFunction(arrow) if arrow.is_static => self.scope.has_this = false,
@@ -327,8 +393,8 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                     .offset_to_line_col(adaptation.span.start)
                     .to_one_based();
                 let rule = self.rule(&adaptation.kind).unwrap_or(Rule::Unsupported);
-                self.types[owner].trait_adaptations = true;
-                self.types[owner]
+                self.parsed.types[owner].trait_adaptations = true;
+                self.parsed.types[owner]
                     .adaptations
                     .push(Adaptation { line, column, rule });
             }

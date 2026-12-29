@@ -102,8 +102,8 @@ using `as` or `insteadof` has `trait_adaptations: true`.
 
 Only `candidate` carries indices. The report does not check whether the
 caller has access, whether a static invocation is legal or whether magic
-methods handle a missing name. First-class callable expressions such as
-`Item::label(...)` are outside this view.
+methods handle a missing name. See [first-class callable references](#first-class-callable-references)
+for expressions such as `Item::label(...)`.
 
 ## Trait conflicts and aliases
 
@@ -169,6 +169,45 @@ The scanner has no evidence here about the type of `$invoice`.
   A computed method name is reported as null.
 - A candidate describes a possible declaration. Subclasses can override
   methods, closures can be rebound and a nullsafe call may never run.
+
+## First-class callable references
+
+PHP's [first-class callable syntax](https://www.php.net/manual/en/functions.first_class_callable_syntax.php)
+creates a closure. Save this example in its own directory.
+
+```php
+<?php
+namespace App;
+function formatLabel($value) { return trim($value); }
+class Label {
+    static function printLabel($value) { echo $value; }
+}
+$format = formatLabel(...);
+$print = Label::printLabel(...);
+$values = ['Invoice'];
+Label::printLabel(...$values);
+```
+
+The assignments to `$format` and `$print` create closures. They appear in
+`callable_references`. Only the last line invokes `printLabel` with
+unpacked arguments and appears in `static_calls`.
+
+- A `function` reference lists possible `names` in PHP's
+  [lookup order](https://www.php.net/manual/en/language.namespaces.fallback.php).
+  Here `App\formatLabel` is `unique` with `target` 0 in the separate
+  `functions` array. The global fallback `formatLabel` is `not_indexed`.
+  An imported or fully qualified function has one lookup. Duplicate
+  declarations yield `ambiguous` with a count. Each lookup describes
+  declarations found on disk, regardless of which files PHP loads.
+- A `scoped_method` or `instance_method` uses the same lookup as a
+  method call. In this example the saved method and the invocation
+  both point to `symbols[0].methods[0]`.
+- A computed callable such as `$callback(...)` has kind `dynamic` and
+  no target. Ordinary strings and arrays are outside this diagnostic.
+
+Both new arrays are omitted when empty. Named functions include the
+path and position of the declared name. An incomplete scan retains
+the evidence but withholds all targets.
 
 ## Composer PSR-4 lookups
 

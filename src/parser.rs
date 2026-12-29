@@ -57,6 +57,8 @@ pub struct Parsed {
     pub tokens: Vec<Token>,
     pub types: Vec<crate::symbols::Declaration>,
     pub calls: Vec<crate::symbols::methods::Call>,
+    pub functions: Vec<crate::symbols::callables::Function>,
+    pub references: Vec<crate::symbols::callables::Reference>,
 }
 
 pub struct Parser<'a> {

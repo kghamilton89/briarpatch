@@ -777,3 +777,111 @@ trait Shared { function check() { $this->run(); } }
     assert_eq!(calls[3]["operator"], "?->");
     assert!(report.get("static_calls").is_none());
 }
+
+#[test]
+fn callable_creation_uses_method_lookup_without_counting_invocations() {
+    let root = std::env::temp_dir().join(format!("briarpatch-method-refs-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("example.php"),
+        r"<?php
+trait Tasks { function work() {} }
+class Base { static function boot() {} }
+class Runner extends Base {
+    use Tasks { work as execute; }
+    function callbacks($method, $args) {
+        self::boot(...$args);
+        return [$this->execute(...), parent::boot(...), static::boot(...),
+                $this->$method(...), $this->factory()->work(...), $method(...)];
+    }
+}
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = report["static_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["line"], 7);
+    let calls = report["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["name"], "factory");
+    let refs = report["callable_references"].as_array().unwrap();
+    assert_eq!(refs.len(), 6);
+    assert_eq!(refs[0]["kind"], "instance_method");
+    assert_eq!(refs[0]["target"], 0);
+    assert_eq!(refs[0]["method"], 0);
+    assert_eq!(refs[0]["name"], "execute");
+    assert_eq!(refs[1]["kind"], "scoped_method");
+    assert_eq!(refs[1]["target"], 1);
+    assert_eq!(refs[1]["method"], 0);
+    for site in &refs[2..5] {
+        assert_eq!(site["status"], "dynamic");
+        assert!(site.get("target").is_none());
+    }
+    assert_eq!(refs[5]["kind"], "dynamic");
+}
+
+#[test]
+fn function_references_keep_fallback_order_and_withhold_targets_on_failure() {
+    let root = std::env::temp_dir().join(format!("briarpatch-function-refs-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace App;
+use function Lib\help as assist;
+$a = assist(...);
+$b = \Lib\HELP(...);
+$c = work(...);
+$d = missing(...);
+$e = Worker::send(...);
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b.php"),
+        r"<?php
+namespace Lib { function help() {} }
+namespace App {
+    if ($enabled) { function work() {} } else { function WORK() {} }
+    class Worker { static function send() {} }
+}
+namespace { function work() {} }
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php function (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(report["functions"][0]["name"], r"Lib\help");
+    assert_eq!(report["functions"][0]["path"], "b.php");
+    let refs = report["callable_references"].as_array().unwrap();
+    assert_eq!(refs.len(), 5);
+    assert_eq!(refs[0]["line"], 4);
+    assert_eq!(refs[0]["column"], 6);
+    for site in &refs[..2] {
+        assert_eq!(site["names"].as_array().unwrap().len(), 1);
+        assert_eq!(site["names"][0]["target"], 0);
+    }
+    assert_eq!(
+        refs[2]["names"],
+        serde_json::json!([
+            {"name": r"App\work", "status": "ambiguous", "candidates": 2},
+            {"name": "work", "status": "unique", "target": 3}
+        ])
+    );
+    assert_eq!(refs[3]["names"][0]["status"], "not_indexed");
+    assert_eq!(refs[4]["status"], "candidate");
+    assert_eq!(partial["functions"], report["functions"]);
+    let pending = &partial["callable_references"];
+    for site in &pending.as_array().unwrap()[..4] {
+        for name in site["names"].as_array().unwrap() {
+            assert_eq!(name["status"], "incomplete");
+            assert!(name.get("target").is_none());
+        }
+    }
+    assert_eq!(pending[4]["status"], "incomplete");
+    assert!(pending[4].get("target").is_none());
+}

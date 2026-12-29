@@ -25,13 +25,6 @@ pub enum Visibility {
 }
 
 #[derive(Serialize)]
-pub struct CallSite {
-    pub path: String,
-    #[serde(flatten)]
-    pub call: Call,
-}
-
-#[derive(Serialize)]
 pub enum Operator {
     Scoped,
     DynamicScoped,
