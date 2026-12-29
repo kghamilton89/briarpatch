@@ -1,18 +1,66 @@
-use super::{Report, single_line};
+use super::{Format, Report, single_line};
 use crate::symbols::{
+    callables::FunctionReview,
     methods::Method,
     private::{Reachability, Review},
 };
 use std::io::{self, Write};
 
 impl Report {
-    pub(super) fn write_private_methods(&self, out: &mut impl Write) -> io::Result<()> {
+    pub(super) fn write_review(&self, out: &mut impl Write, format: Format) -> io::Result<()> {
         if !self.errors.is_empty() {
+            let scope = if matches!(format, Format::PrivateMethods) {
+                "Private method"
+            } else {
+                "Project"
+            };
             return writeln!(
                 out,
-                "Private method review withheld because the scan is incomplete."
+                "{scope} review withheld because the scan is incomplete."
             );
         }
+        if matches!(format, Format::Review) {
+            self.write_functions(out)?;
+        }
+        self.write_private_methods(out)
+    }
+
+    fn write_functions(&self, out: &mut impl Write) -> io::Result<()> {
+        let mut candidates = 0;
+        let mut uncertain = 0;
+        for site in &self.callables.functions {
+            let function = &site.item;
+            match &function.function_review {
+                Some(FunctionReview::Referenced) => continue,
+                Some(FunctionReview::Uncertain { .. }) => uncertain += 1,
+                Some(FunctionReview::NoReferenceFound) => {
+                    candidates += 1;
+                    writeln!(
+                        out,
+                        "{}:{}:{}: {}() — No recognised reference in this scan.",
+                        single_line(&site.path),
+                        function.line,
+                        function.column,
+                        single_line(&function.name)
+                    )?;
+                }
+                None => return Err(io::Error::other("Missing function review.")),
+            }
+        }
+        writeln!(
+            out,
+            "Named functions for review (advisory): {candidates}, uncertain: {uncertain}"
+        )?;
+        if candidates > 0 {
+            writeln!(
+                out,
+                "Check public APIs, dynamic calls and framework hooks before removing functions."
+            )?;
+        }
+        Ok(())
+    }
+
+    fn write_private_methods(&self, out: &mut impl Write) -> io::Result<()> {
         let symbols = self
             .symbols
             .as_deref()

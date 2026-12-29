@@ -47,7 +47,7 @@ fn check_depth(depth: usize, map: &SourceMap, span: Span) -> ControlFlow<Diagnos
 
 pub enum Analysis<'a> {
     Parse,
-    Symbols,
+    Symbols(&'a mut crate::symbols::callables::FunctionHints),
     Check(&'a Config, Option<&'a mut Declarations>),
 }
 
@@ -108,8 +108,8 @@ impl<'a> Parser<'a> {
         }
         let (config, declarations) = match &mut self.analysis {
             Analysis::Parse => return Ok(Parsed::default()),
-            Analysis::Symbols => {
-                return types::collect(&result.program, &result.source_map);
+            Analysis::Symbols(hints) => {
+                return types::collect(&result.program, &result.source_map, hints);
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };

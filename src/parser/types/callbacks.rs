@@ -150,7 +150,7 @@ impl Collector<'_> {
                 let value = match text.split_once("::") {
                     Some((class, method)) => method_callback(class_string(class)?, method)?,
                     None => CallbackValue::Function(FunctionName {
-                        name: qualified_literal(text)?,
+                        name: qualified_literal(text)?.to_owned(),
                         resolution: Resolution::Incomplete,
                     }),
                 };
@@ -265,16 +265,16 @@ fn method_callback(receiver: Receiver, method: &str) -> Option<CallbackValue> {
 
 // Runtime strings do not expand imports or inherit the current namespace.
 fn class_string(class: &str) -> Option<Receiver> {
-    let name = qualified_literal(class)?;
+    let name = qualified_literal(class)?.to_owned();
     match name.to_ascii_lowercase().as_str() {
         "self" | "parent" | "static" => Some(Receiver::Dynamic),
         _ => Some(Receiver::Named { name }),
     }
 }
 
-pub(super) fn qualified_literal(text: &str) -> Option<String> {
+pub(super) fn qualified_literal(text: &str) -> Option<&str> {
     let name = text.strip_prefix('\\').unwrap_or(text);
-    name.split('\\').all(identifier).then(|| name.to_owned())
+    name.split('\\').all(identifier).then_some(name)
 }
 
 pub(super) fn identifier(name: &str) -> bool {

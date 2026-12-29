@@ -22,7 +22,7 @@ impl Collector<'_> {
                     // The single-string form uses the runtime class name.
                     return Some(self.reflection_site(
                         expr,
-                        callbacks::qualified_literal(class)?,
+                        callbacks::qualified_literal(class)?.to_owned(),
                         Some(name),
                     ));
                 }

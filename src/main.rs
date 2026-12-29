@@ -21,10 +21,12 @@ const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
        briarpatch baseline <directory>
+       briarpatch review <directory>
        briarpatch parse <directory> [--list|--symbols|--private-methods]
        briarpatch [OPTIONS]
 
   check              Apply the limits configured in briarpatch.toml
+  review             Show named functions and private methods for manual review
   parse              Inspect discovery, parsing and optional type relationships
   baseline           Record current violations in a new briarpatch.baseline.json
   --baseline         Check for new or worsened violations against that file
@@ -48,6 +50,9 @@ fn main() -> ExitCode {
         }
         [command, root, options @ ..] if command == "check" => {
             return check(Path::new(root), options);
+        }
+        [command, root] if command == "review" => {
+            return inspect_symbols(Path::new(root), Format::Review);
         }
         [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),
@@ -150,8 +155,7 @@ fn parse(root: &Path, list: bool) -> ExitCode {
 }
 
 fn inspect_symbols(root: &Path, format: Format) -> ExitCode {
-    let entries = project::scan(root, Analysis::Symbols);
-    write_report(Report::with_symbols(root, entries), format, Mode::Enforce)
+    write_report(Report::scan_symbols(root), format, Mode::Enforce)
 }
 
 fn write_report(report: Report, format: Format, mode: Mode) -> ExitCode {

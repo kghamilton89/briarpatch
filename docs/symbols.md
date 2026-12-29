@@ -324,6 +324,51 @@ It resolves class imports and recognises literal runtime class names.
 It does not trace stored reflectors, infer unknown object types or follow
 variable assignments. A lookup can still go undetected.
 
+## Named function review
+
+Run `briarpatch review <directory>` from the package root. For example,
+save these two files in an otherwise empty directory.
+
+`helpers.php`
+
+```php
+<?php
+namespace App;
+function label() {}
+function spare() {}
+```
+
+`run.php`
+
+```php
+<?php
+use function App\label as render;
+render();
+```
+
+Only `App\spare` appears in the list. The import and call in `run.php`
+provide a reference to `App\label`. The JSON report from `parse --symbols`
+includes a `function_review` object on each entry in `functions` after a
+complete scan.
+
+| Status | Meaning |
+| --- | --- |
+| `referenced` | A call, first-class callable or recognised callback argument points to this declaration. Both namespace and global fallback targets count when each is unique. |
+| `uncertain` | The report gives a reason for keeping this function off the list. |
+| `no_reference_found` | No recognised reference or hint was found in the selected files. Review the function by hand. |
+
+A duplicate name (`ambiguous_declaration`), a function attribute
+(`attribute`) or a file explicitly loaded by Composer through `autoload.files`
+or `autoload-dev.files` (`autoload_file`) can indicate an indirect or external
+use. A string matching the function's full name, ignoring ASCII case and
+an optional leading backslash, gives `possible_name`. A resolved reference
+takes precedence over these hints.
+
+Even a self-call counts as a reference. This review does not trace whether
+a named function can run. A public API may have all its callers outside the
+package. Templates, generated names and runtime registration can hide uses.
+Scanning a subdirectory also loses the parent manifest and callers elsewhere.
+
 ## Private method review
 
 Run `briarpatch parse <directory> --private-methods` for a short text
@@ -523,6 +568,14 @@ view appears when `autoload-dev` adds sources, files or applicable exclusions.
 | `unsupported_exclusion` | An unsupported exclusion prevents building this mode's classmap. |
 
 ## Scope
+
+Symbol scans also probe up to 256 bytes of regular extensionless files
+whose names do not start with a dot. The first line must select `php`
+directly or through `env php`, as in `#!/usr/bin/env php`. The next line
+must start with `<?php` inside that prefix. Commands containing a NUL byte
+are counted as ignored binary files. Read errors make the scan incomplete.
+Briarpatch never executes commands. Plain parsing, health checks and
+baselines still select only PHP files by extension.
 
 All views cover only the selected project's scan. The classmap considers
 lowercase `.php` files. Composer can also scan other extensions such as

@@ -4,13 +4,50 @@ use super::{
     methods::{Call, Lookup, Receiver},
 };
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use xxhash_rust::xxh3::xxh3_64;
 
 #[derive(Serialize)]
 pub struct Function {
+    #[serde(skip)]
+    pub hint: Option<FunctionReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub function_review: Option<FunctionReview>,
     pub name: String,
     pub line: u32,
     pub column: u32,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum FunctionReview {
+    Referenced,
+    Uncertain { reason: FunctionReason },
+    NoReferenceFound,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FunctionReason {
+    AutoloadFile,
+    AmbiguousDeclaration,
+    Attribute,
+    PossibleName,
+}
+
+// Keep plausible literal names across files without retaining arbitrary strings.
+// A fingerprint collision only withholds a candidate.
+#[derive(Default)]
+pub struct FunctionHints(HashSet<u64>);
+
+impl FunctionHints {
+    pub fn record(&mut self, name: &str) {
+        self.0.insert(xxh3_64(name.to_ascii_lowercase().as_bytes()));
+    }
+
+    fn contains(&self, lowercase_name: &str) -> bool {
+        self.0.contains(&xxh3_64(lowercase_name.as_bytes()))
+    }
 }
 
 #[derive(Serialize)]
@@ -96,13 +133,16 @@ pub enum CallbackValue {
 type FunctionIndex = HashMap<String, Vec<usize>>;
 
 impl FunctionName {
-    fn resolve(&mut self, index: &FunctionIndex) {
+    fn resolve(&mut self, index: &FunctionIndex, functions: &mut [Site<Function>]) {
         self.resolution = match index
             .get(&self.name.to_ascii_lowercase())
             .map(Vec::as_slice)
         {
             None => Resolution::NotIndexed,
-            Some([target]) => Resolution::Unique { target: *target },
+            Some([target]) => {
+                functions[*target].item.function_review = Some(FunctionReview::Referenced);
+                Resolution::Unique { target: *target }
+            }
             Some(matches) => Resolution::Ambiguous {
                 candidates: matches.len(),
             },
@@ -112,6 +152,8 @@ impl FunctionName {
 
 #[derive(Default, Serialize)]
 pub struct Evidence {
+    #[serde(skip)]
+    pub function_hints: FunctionHints,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub functions: Vec<Site<Function>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -126,7 +168,8 @@ pub struct Evidence {
 
 impl Evidence {
     pub(super) fn resolve(&mut self, symbols: &[Symbol], types: &TypeIndex) {
-        if self.function_calls.is_empty()
+        if self.functions.is_empty()
+            && self.function_calls.is_empty()
             && self.callable_references.is_empty()
             && self.callback_arguments.is_empty()
         {
@@ -149,8 +192,9 @@ impl Evidence {
                     call.lookup = call.resolve(symbols, types);
                 }
                 Reference::Function { names, .. } => {
+                    // Conditional declarations can make either fallback path relevant.
                     for name in names {
-                        name.resolve(&index);
+                        name.resolve(&index, &mut self.functions);
                     }
                 }
                 Reference::Dynamic { .. } => {}
@@ -166,7 +210,7 @@ impl Evidence {
         for site in &mut self.callback_arguments {
             match &mut site.item.value {
                 CallbackValue::Dynamic => {}
-                CallbackValue::Function(name) => name.resolve(&index),
+                CallbackValue::Function(name) => name.resolve(&index, &mut self.functions),
                 CallbackValue::Method {
                     receiver,
                     name,
@@ -174,6 +218,33 @@ impl Evidence {
                 } => {
                     *lookup = receiver.lookup(name.as_deref(), symbols, types);
                 }
+            }
+        }
+        self.review_functions(index);
+    }
+
+    fn review_functions(&mut self, index: FunctionIndex) {
+        let hints = std::mem::take(&mut self.function_hints);
+        for (name, positions) in index {
+            let ambiguous = positions.len() > 1;
+            for position in positions {
+                let function = &mut self.functions[position].item;
+                if function.function_review.is_some() {
+                    continue;
+                }
+                let reason = if ambiguous {
+                    Some(FunctionReason::AmbiguousDeclaration)
+                } else if let Some(hint) = function.hint.take() {
+                    Some(hint)
+                } else if hints.contains(&name) {
+                    Some(FunctionReason::PossibleName)
+                } else {
+                    None
+                };
+                function.function_review = Some(match reason {
+                    Some(reason) => FunctionReview::Uncertain { reason },
+                    None => FunctionReview::NoReferenceFound,
+                });
             }
         }
     }

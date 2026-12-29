@@ -3,7 +3,7 @@ mod closures;
 mod reflection;
 
 use super::{Diagnostic, Parsed, qualified};
-use crate::symbols::callables::{Function, FunctionName, Reference};
+use crate::symbols::callables::{Function, FunctionHints, FunctionName, FunctionReason, Reference};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
@@ -20,9 +20,14 @@ use std::{collections::HashSet, ops::ControlFlow};
 
 type Walk = ControlFlow<Diagnostic>;
 
-pub(super) fn collect(program: &Program<'_, '_>, map: &SourceMap) -> Result<Parsed, Diagnostic> {
+pub(super) fn collect(
+    program: &Program<'_, '_>,
+    map: &SourceMap,
+    function_hints: &mut FunctionHints,
+) -> Result<Parsed, Diagnostic> {
     let mut collector = Collector {
         map,
+        function_hints,
         names: NameResolver::new(),
         parsed: Parsed::default(),
         scope: Scope::default(),
@@ -57,6 +62,7 @@ struct Scope {
 
 struct Collector<'a> {
     map: &'a SourceMap,
+    function_hints: &'a mut FunctionHints,
     names: NameResolver,
     parsed: Parsed,
     scope: Scope,
@@ -414,6 +420,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                         .offset_to_line_col(function.name.span.start)
                         .to_one_based();
                     self.parsed.functions.push(Function {
+                        hint: (!function.attributes.is_empty())
+                            .then_some(FunctionReason::Attribute),
+                        function_review: None,
                         name: qualified(name, &self.names),
                         line,
                         column,
@@ -477,6 +486,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::String(text) if self.scope.method_literal != Some(expr.span.start) => {
                 if let Some(value) = text.to_str() {
+                    if let Some(name) = callbacks::qualified_literal(value) {
+                        self.function_hints.record(name);
+                    }
                     let method = value.rsplit_once("::").map_or(value, |(_, method)| method);
                     if callbacks::identifier(method) {
                         self.possible_use(Some(method));
