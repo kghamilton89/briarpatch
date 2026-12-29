@@ -237,7 +237,10 @@ For projects with a root `composer.json`,
 inspect [PSR-4 lookups](docs/symbols.md#composer-psr-4-lookups),
 [classmap candidates and explicitly loaded files](docs/symbols.md#classmaps-and-explicit-files)
 in production and development. Follow [PHP includes](docs/symbols.md#file-includes)
-from each call site to its target file when the path is known. The report also traces
+from each call site to its target file when the path is known.
+[File reachability](docs/symbols.md#file-reachability) shows one possible
+route from a web entry point, command or Composer startup file to each
+file reached. The report also traces
 [scoped calls](docs/symbols.md#method-lookup) and
 [instance calls](docs/symbols.md#instance-calls) to candidate declarations
 in classes, traits and parents.

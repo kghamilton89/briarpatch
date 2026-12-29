@@ -409,6 +409,59 @@ includes from files Composer loads automatically, including development files.
 It visits each file once even in a cycle. Other includes alone cannot establish
 a startup path. An unresolved include cannot prove that a file is unused.
 
+## File reachability
+
+Save `<?php class Invoice {}` in `Invoice.php` and the following in
+`public/index.php` in a new project.
+
+```php
+<?php
+new Invoice();
+```
+
+Run `briarpatch parse . --symbols` at the project root. The
+`file_reachability` object shows one shortest path from a possible
+entry point to each file reached.
+
+```json
+{
+  "Invoice.php": {
+    "kind": "reference", "from": "public/index.php",
+    "via": "class_reference", "line": 2, "column": 5
+  },
+  "public/index.php": {
+    "kind": "entry_point", "reasons": ["web_convention"]
+  }
+}
+```
+
+Follow `from` back to an entry point. The line and byte column belong to
+that source file. Each starting file lists the reasons it was selected.
+
+| Reason | Evidence |
+| --- | --- |
+| `web_convention` | Exactly `index.php` or `public/index.php` relative to the scan root. This is a filename convention. |
+| `php_command` | A parsed file has a recognised [PHP command header](#classmaps-and-explicit-files). |
+| `composer_bin` | The root manifest lists this file in `bin`. |
+| `composer_autoload` | Composer lists this file in `autoload.files`. |
+| `composer_autoload_dev` | Only the development view lists this startup file. |
+
+A nonempty `bin` string or list adds `composer_bin` to the report. It
+lists paths in manifest order using the same statuses as explicit files.
+Only matches enter the trace. The manifest never expands file discovery.
+
+The trace follows matched includes, unique class references and type
+relations, candidate method calls, named function references, first-class
+callables and recognised callbacks. It combines development and production
+paths. A reference anywhere in a file counts, including inside a function
+that never runs. The example above links the class by name even though
+the script supplies no loader.
+
+An empty object means no starting file was recognised. An incomplete scan
+or a parsed path that cannot be represented in UTF-8 omits the object.
+External callers, framework registration, custom entry points and dynamic
+names can all hide uses. **A missing path is no reason to delete a file.**
+
 ## Named function review
 
 Run `briarpatch review <directory>` from the package root. For example,

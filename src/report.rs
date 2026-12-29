@@ -8,7 +8,7 @@ use crate::{
     engine::{Evidence, Finding, Location},
     parser::Analysis,
     project::{self, Entry, Outcome, relative_path},
-    symbols::{self, ClassUse, Relation, Site, Symbol, callables, includes, methods::Call},
+    symbols::{self, ClassUse, Relation, Site, Symbol, callables, files, includes, methods::Call},
 };
 use serde::Serialize;
 use std::{
@@ -46,6 +46,8 @@ pub struct Report {
     class_references: Vec<Site<Relation<ClassUse>>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     file_includes: Vec<Site<includes::Link>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_reachability: Option<files::Trace>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     static_calls: Vec<Site<Call>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -114,7 +116,8 @@ impl Report {
             }
         };
         let file_includes = includes::collect(&entries);
-        let eager_files = composer.eager_files();
+        let eager_files = composer.eager_files(true);
+        let roots = files::roots(&entries, &composer, &eager_files);
         let included = includes::from_autoload(&file_includes, &eager_files);
         let mut symbols = Vec::new();
         let mut class_references = Vec::new();
@@ -164,6 +167,16 @@ impl Report {
                 &mut calls,
                 &mut callables,
             );
+            report.file_reachability = roots.map(|roots| {
+                files::trace(
+                    roots,
+                    &file_includes,
+                    &symbols,
+                    &class_references,
+                    &calls,
+                    &callables,
+                )
+            });
             report.composer = composer;
         }
         report.class_references = class_references;
@@ -235,6 +248,7 @@ impl Report {
             symbols: None,
             class_references: Vec::new(),
             file_includes: Vec::new(),
+            file_reachability: None,
             static_calls: Vec::new(),
             instance_calls: Vec::new(),
             callables: callables::Evidence::default(),

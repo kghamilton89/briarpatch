@@ -22,8 +22,8 @@ pub enum Operand {
 #[derive(Serialize)]
 pub struct Link {
     kind: &'static str,
-    line: u32,
-    column: u32,
+    pub(super) line: u32,
+    pub(super) column: u32,
     #[serde(flatten)]
     resolution: Resolution,
 }
@@ -38,6 +38,15 @@ enum Resolution {
     Unanchored,
     Dynamic,
     Incomplete,
+}
+
+impl Link {
+    pub(super) fn target(&self) -> Option<&str> {
+        match &self.resolution {
+            Resolution::Matched { target } => Some(target),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Default)]

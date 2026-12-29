@@ -16,17 +16,20 @@ pub(super) struct Report {
 }
 
 impl super::Evidence {
-    pub fn eager_files(&self) -> HashSet<&str> {
+    pub fn binaries(&self) -> impl Iterator<Item = &str> {
+        self.composer_bin.iter().filter_map(Source::matched)
+    }
+
+    pub fn eager_files(&self, development: bool) -> HashSet<&str> {
         let Some(report) = &self.autoload else {
             return HashSet::new();
         };
         // The development view includes all production files.
-        let view = report.development.as_ref().unwrap_or(&report.production);
-        view.files
-            .iter()
-            .filter(|file| matches!(file.status, Status::Matched))
-            .filter_map(|file| file.path.as_deref())
-            .collect()
+        let view = match &report.development {
+            Some(dev) if development => dev,
+            _ => &report.production,
+        };
+        view.files.iter().filter_map(Source::matched).collect()
     }
 }
 
@@ -38,7 +41,7 @@ struct View {
 }
 
 #[derive(Serialize)]
-struct Source {
+pub(super) struct Source {
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
     status: Status,
@@ -157,7 +160,15 @@ fn source_path(raw: &str) -> Option<String> {
     Some(path)
 }
 
-fn include(raw: &str, snapshot: &Files) -> Source {
+impl Source {
+    fn matched(&self) -> Option<&str> {
+        self.path
+            .as_deref()
+            .filter(|_| matches!(self.status, Status::Matched))
+    }
+}
+
+pub(super) fn include(raw: &str, snapshot: &Files) -> Source {
     let path = source_path(raw);
     let status = match path.as_deref().filter(|s| !s.ends_with('/')).map(Path::new) {
         None => Status::UnsupportedPath,

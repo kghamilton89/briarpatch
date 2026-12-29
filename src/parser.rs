@@ -53,6 +53,7 @@ pub enum Analysis<'a> {
 
 #[derive(Default)]
 pub struct Parsed {
+    pub php_command: bool,
     pub findings: Vec<Finding>,
     pub tokens: Vec<Token>,
     pub types: Vec<crate::symbols::Declaration>,

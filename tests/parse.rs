@@ -1987,3 +1987,111 @@ new UniqueName();
             .all(|r| r["status"] == "incomplete" && r.get("target").is_none())
     );
 }
+
+#[test]
+fn file_paths_trace_shortest_routes_and_keep_unknown_files_unclassified() {
+    let root = std::env::temp_dir().join(format!("briarpatch-file-paths-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("public")).unwrap();
+    fs::create_dir(root.join("docs")).unwrap();
+    for (path, php) in [
+        (
+            "public/index.php",
+            "<?php\nrequire __DIR__ . '/../boot.php';\nnew Invoice();\nnew Duplicate();\nnew $dynamic();",
+        ),
+        (
+            "boot.php",
+            "<?php new Invoice(); require __DIR__ . '/public/index.php';",
+        ),
+        ("invoice.php", "<?php class Invoice extends BaseInvoice {}"),
+        (
+            "base.php",
+            "<?php class BaseInvoice { function charge() { settle(); } }",
+        ),
+        (
+            "helpers.php",
+            "<?php function settle() { array_map('convert', []); }",
+        ),
+        ("format.php", "<?php function convert() { new Invoice(); }"),
+        ("one.php", "<?php class Duplicate {}"),
+        ("two.php", "<?php class DUPLICATE {}"),
+        ("docs/index.php", "<?php new Unconnected();"),
+        ("unused.php", "<?php class Unconnected {}"),
+    ] {
+        fs::write(root.join(path), php).unwrap();
+    }
+    let report = symbols(&root, 0);
+    assert_eq!(report, symbols(&root, 0));
+    fs::write(root.join("bad.php"), "<?php function (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let paths = &report["file_reachability"];
+    assert_eq!(paths.as_object().unwrap().len(), 6);
+    assert_eq!(paths["public/index.php"]["reasons"][0], "web_convention");
+    assert_eq!(paths["boot.php"]["via"], "include");
+    assert_eq!(
+        paths["invoice.php"],
+        serde_json::json!({
+            "kind":"reference", "from":"public/index.php", "via":"class_reference", "line":3, "column":5
+        })
+    );
+    assert_eq!(paths["base.php"]["via"], "relation");
+    assert_eq!(paths["helpers.php"]["from"], "base.php");
+    assert_eq!(paths["helpers.php"]["via"], "function_reference");
+    assert_eq!(paths["format.php"]["via"], "callback");
+    assert!(partial.get("file_reachability").is_none());
+}
+
+#[test]
+fn file_paths_only_start_at_discovered_commands_and_matched_manifest_files() {
+    let root = std::env::temp_dir().join(format!("briarpatch-file-roots-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(root.join("vendor")).unwrap();
+    fs::write(root.join("cli"), "#!/usr/bin/env php\n<?php run();").unwrap();
+    fs::write(root.join("start.php"), "<?php function run() {}").unwrap();
+    fs::write(root.join("dev.php"), "<?php").unwrap();
+    fs::write(root.join("vendor/tool.php"), "<?php").unwrap();
+    let manifest = root.join("composer.json");
+    fs::write(
+        &manifest,
+        r#"{
+        "bin": ["./cli","vendor/tool.php","missing.php","../secret.php","run.sh"],
+        "autoload": {"files":["start.php"]},
+        "autoload-dev": {"files":["dev.php"]}
+    }"#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(&manifest, r#"{"bin":"dev.php"}"#).unwrap();
+    let single = symbols(&root, 0);
+    fs::write(&manifest, r#"{"bin":["cli",false]}"#).unwrap();
+    let invalid = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let paths = &report["file_reachability"];
+    assert_eq!(paths.as_object().unwrap().len(), 3);
+    assert_eq!(
+        paths["cli"]["reasons"],
+        serde_json::json!(["composer_bin", "php_command"])
+    );
+    assert_eq!(paths["start.php"]["reasons"][0], "composer_autoload");
+    assert_eq!(paths["dev.php"]["reasons"][0], "composer_autoload_dev");
+    assert_eq!(
+        report["composer_bin"],
+        serde_json::json!([
+            {"status":"matched","path":"cli"},
+            {"status":"ignored","path":"vendor/tool.php"},
+            {"status":"not_found","path":"missing.php"},
+            {"status":"unsupported_path"},
+            {"status":"unsupported_path","path":"run.sh"}
+        ])
+    );
+    assert_eq!(
+        single["file_reachability"]["dev.php"]["reasons"][0],
+        "composer_bin"
+    );
+    assert_eq!(single["file_reachability"]["start.php"]["from"], "cli");
+    assert_eq!(invalid["errors"][0]["path"], "composer.json");
+    assert!(invalid.get("file_reachability").is_none());
+}
