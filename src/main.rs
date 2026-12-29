@@ -21,19 +21,20 @@ const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
        briarpatch baseline <directory>
-       briarpatch parse <directory> [--list|--symbols]
+       briarpatch parse <directory> [--list|--symbols|--private-methods]
        briarpatch [OPTIONS]
 
-  check          Apply the limits configured in briarpatch.toml
-  parse          Inspect discovery, parsing and optional type relationships
-  baseline       Record current violations in a new briarpatch.baseline.json
-  --baseline     Check for new or worsened violations against that file
-  --format       Write a text (default) or JSON check report
-  --report-only  Show violations without failing a complete check
-  --list         Show parsed and ignored paths as well as errors
-  --symbols      Write PHP type relationships and root PSR-4 lookups as JSON
-  -h, --help     Show this help
-  -V, --version  Print the version
+  check              Apply the limits configured in briarpatch.toml
+  parse              Inspect discovery, parsing and optional type relationships
+  baseline           Record current violations in a new briarpatch.baseline.json
+  --baseline         Check for new or worsened violations against that file
+  --format           Write a text (default) or JSON check report
+  --report-only      Show violations without failing a complete check
+  --list             Show parsed and ignored paths as well as errors
+  --symbols          Write PHP type relationships and root PSR-4 lookups as JSON
+  --private-methods  Show private methods to review and their callers (advisory)
+  -h, --help         Show this help
+  -V, --version      Print the version
 
 Development build. Each rule requires an explicit limit.";
 
@@ -51,13 +52,10 @@ fn main() -> ExitCode {
         [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),
         [command, root, flag] if command == "parse" && flag == "--symbols" => {
-            let root = Path::new(root);
-            let entries = project::scan(root, Analysis::Symbols);
-            return write_report(
-                Report::with_symbols(root, entries),
-                Format::Json,
-                Mode::Enforce,
-            );
+            return inspect_symbols(Path::new(root), Format::Json);
+        }
+        [command, root, flag] if command == "parse" && flag == "--private-methods" => {
+            return inspect_symbols(Path::new(root), Format::PrivateMethods);
         }
         [command, root, flag] if command == "parse" && flag == "--list" => {
             return parse(Path::new(root), true);
@@ -149,6 +147,11 @@ fn parse(root: &Path, list: bool) -> ExitCode {
         report::list_files(&entries);
     }
     write_report(Report::from_entries(entries), Format::Parse, Mode::Enforce)
+}
+
+fn inspect_symbols(root: &Path, format: Format) -> ExitCode {
+    let entries = project::scan(root, Analysis::Symbols);
+    write_report(Report::with_symbols(root, entries), format, Mode::Enforce)
 }
 
 fn write_report(report: Report, format: Format, mode: Mode) -> ExitCode {

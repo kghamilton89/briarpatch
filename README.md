@@ -184,8 +184,8 @@ project-relative path and why an entry was ignored.
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
   and directories named `.git`, `vendor` or `node_modules`. Each skipped
   directory counts once. Other file types fall outside the scan. Git
-  ignore rules do not affect selection. Only `parse --symbols` reads
-  the root `composer.json`. Its mappings never change file selection.
+  ignore rules do not affect selection. The `--symbols` and `--private-methods` options
+  also read the root `composer.json`. Its mappings never change file selection.
 - Plain `parse` and `--list` print the summary to standard output and
   errors to standard error. The first parser diagnostic for each failed
   file includes a one-based line and UTF-8 byte column when available.
@@ -194,6 +194,22 @@ project-relative path and why an entry was ignored.
   discovery, reading or parsing failed, or no PHP files were selected.
   Successful parsing alone cannot establish that PHP will execute the
   program or that it meets any code health limits.
+
+### Review private methods
+
+Find private methods with no recognised reference and groups of private
+methods that only reference each other. No configuration is required.
+
+```sh
+./target/release/briarpatch parse /path/to/project --private-methods
+```
+
+The [advisory report](docs/symbols.md#private-method-review) shows where each
+candidate is declared and which private methods reference it. Check for
+misspelled calls, framework hooks and uses outside the scan before removing
+code. Uncertain methods are counted separately. A complete review exits
+`0` even with candidates. An incomplete scan withholds the review and exits
+`2`. This option leaves `check` and baselines unchanged.
 
 ### Inspect PHP type relationships
 

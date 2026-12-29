@@ -1,5 +1,6 @@
 mod baseline;
 mod exceptions;
+mod private;
 
 use crate::{
     composer,
@@ -25,6 +26,7 @@ pub enum Format {
     Text,
     Json,
     Parse,
+    PrivateMethods,
 }
 
 #[derive(Serialize)]
@@ -224,6 +226,9 @@ impl Report {
             return writeln!(out);
         }
 
+        if let Format::PrivateMethods = format {
+            self.write_private_methods(out)?;
+        }
         for finding in &self.findings {
             finding.write_text(out)?;
         }
