@@ -1,7 +1,6 @@
 # Briarpatch reference
 
-[Build Briarpatch](../README.md#build-locally) and run these commands from
-the checkout. Replace `/path/to/project` with your PHP project directory.
+[Install Briarpatch](../README.md#build-locally) and replace `/path/to/project` with your PHP project directory.
 
 - [Check results](#check-results)
 - [Function health](#function-health)
@@ -12,7 +11,7 @@ the checkout. Replace `/path/to/project` with your PHP project directory.
 
 ## Check results
 
-Run `./target/release/briarpatch check /path/to/project` with at least
+Run `briarpatch check /path/to/project` with at least
 one configured rule. Add `--baseline` to apply a previously recorded
 [baseline](ci.md#baselines).
 
@@ -27,7 +26,7 @@ The exit codes are the same in both formats. Add `--report-only` to return
 0 for a completed scan with findings. Incomplete scans still return 2.
 
 To record existing function findings, run
-`./target/release/briarpatch baseline /path/to/project` once.
+`briarpatch baseline /path/to/project` once.
 Review the generated `briarpatch.baseline.json`.
 Commit it with the configuration. Use `check` with `--baseline` locally and
 in CI. New function findings and scores above the recorded ceilings fail the
@@ -130,7 +129,7 @@ Run the development command against a directory. Add `--list` to see each
 project-relative path and why an entry was ignored.
 
 ```sh
-./target/release/briarpatch parse /path/to/project --list
+briarpatch parse /path/to/project --list
 ```
 
 - The scanner reads regular `.php` files as UTF-8, including hidden files.
@@ -157,7 +156,7 @@ Run from the package root so that the scan can see Composer's autoload
 settings as well as callers in other files.
 
 ```sh
-./target/release/briarpatch review /path/to/project
+briarpatch review /path/to/project
 ```
 
 This lists [named functions](symbols.md#named-function-review) with no
@@ -174,7 +173,7 @@ Find private methods with no recognised reference and groups of private
 methods that only reference each other. No configuration is required.
 
 ```sh
-./target/release/briarpatch parse /path/to/project --private-methods
+briarpatch parse /path/to/project --private-methods
 ```
 
 The [advisory report](symbols.md#private-method-review) shows where each
@@ -215,5 +214,5 @@ traces private calls back to possible entry points. It highlights isolated
 chains and cycles for manual review and leaves CI checks unchanged.
 
 ```sh
-./target/release/briarpatch parse /path/to/project --symbols
+briarpatch parse /path/to/project --symbols
 ```

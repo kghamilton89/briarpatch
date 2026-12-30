@@ -62,9 +62,8 @@ if (menu) {
 function copyButton(code) {
   const button = document.createElement("button");
   button.className = "copy";
-  const label = code.closest(".install") ? "Copy Homebrew command" : "Copy code";
-  button.setAttribute("aria-label", label);
-  button.title = label;
+  button.setAttribute("aria-label", "Copy code");
+  button.title = "Copy code";
   let timeout;
   button.onclick = async () => {
     clearTimeout(timeout);
@@ -86,7 +85,7 @@ function copyButton(code) {
   return button;
 }
 
-document.querySelectorAll(".install, pre").forEach(block => {
+document.querySelectorAll("pre").forEach(block => {
   const code = block.querySelector("code");
   if (code) block.append(copyButton(code));
 });

@@ -53,11 +53,10 @@ def read(path):
 def guide(source):
     text = read(source)
     if source == "README.md":
-        # Reuse the quickstart and put the build step before the first command.
+        # Keep the same quickstart and installation options as the README.
         start = text.index("## Try the first check")
-        build = text.index("## Build locally")
         end = text.index("## Learn more")
-        text = "# Run your first check\n\n" + text[build:end] + text[start:build]
+        text = "# Run your first check\n\n" + text[start:end]
     return MD.parse(text)
 
 
@@ -149,9 +148,7 @@ def build(output):
     for name in ("briarpatch-dark.svg", "mark.svg"):
         shutil.copyfile(Path("assets") / name, output / "static" / name)
     write_guides(output)
-    (command,) = re.findall(r"^brew install .+$", read("docs/homebrew.md"), flags=re.M)
     home = Template(read("site/index.html")).substitute(
-        command=escape(command),
         repo=REPO,
         style=asset("style.css"),
         script=asset("site.js"),
