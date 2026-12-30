@@ -2808,6 +2808,93 @@ class Project extends Application {
 }
 
 #[test]
+fn laravel_actions_link_controller_methods_without_inventing_calls() {
+    let root = std::env::temp_dir().join(format!("briarpatch-actions-{}", process::id()));
+    fs::create_dir_all(root.join("routes")).unwrap();
+    let entry = root.join("routes/web.php");
+    let source = r"<?php
+use Illuminate\Support\Facades\Route as R;
+use App\Invoices as Bills;
+R::get('/bills', [Bills::class, 'index'])->name('bills');
+R::domain($host)->prefix('v1')->middleware('auth')->post('/send', [Bills::class, 'send']);
+R::match(['get', 'put'], '/one', [Bills::class, 'missing']);
+R::fallback(Bills::class);
+R::delete('/other', [Bills::class, $method]);
+Other::get('/', [Bills::class, 'index']);
+R::get('/')->post('/', [Bills::class, 'index']);
+R::view('/', [Bills::class, 'index']);
+R::get('/', ...[Bills::class, 'index']);
+R::get('/', [$class, 'index']);
+R::get('/', [Bills::OTHER, 'index']);
+R::get('/', ['uses' => Bills::class, 'label' => 'index']);
+R::get('/', ['Bills', 'index']);
+R::get('/', $class);
+R::get(uri: '/', action: [Bills::class, 'index']);
+R::prefix('v1')->fallback(Bills::class);
+R::get('/', [Bills::class, ...$args]);
+R::get('/', fn() => [Bills::class, 'index']);
+";
+    fs::write(&entry, source).unwrap();
+    fs::write(
+        root.join("Controllers.php"),
+        r"<?php namespace App;
+class Base { public function index() {} }
+class Invoices extends Base {
+    public function send() {}
+    public function __invoke() {}
+}",
+    )
+    .unwrap();
+    let plain = symbols(&root, 0);
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    )
+    .unwrap();
+    let live = symbols(&root, 0);
+    fs::write(&entry, source.replace("Route as R", "Other as R")).unwrap();
+    let removed = symbols(&root, 0);
+    fs::write(&entry, source).unwrap();
+    fs::write(
+        root.join("Duplicate.php"),
+        "<?php namespace App; class Invoices {}",
+    )
+    .unwrap();
+    let duplicate = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php if (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    for report in [plain, removed, partial] {
+        assert!(report.get("laravel_actions").is_none());
+    }
+    assert!(live.get("callback_arguments").is_none());
+    assert!(live.get("laravel_routes").is_none());
+    assert!(live["file_reachability"].get("Controllers.php").is_none());
+    let actions = live["laravel_actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 6);
+    assert_eq!(actions[0]["path"], "routes/web.php");
+    assert_eq!(actions[0]["line"], 4);
+    assert_eq!(actions[0]["column"], 18);
+    assert_eq!(actions[0]["receiver"]["name"], r"App\Invoices");
+    assert_eq!(actions[0]["name"], "index");
+    assert_eq!(actions[0]["target"], 0); // Inherited from Base.
+    assert_eq!(actions[1]["target"], 1);
+    assert_eq!(actions[1]["method"], 0);
+    assert_eq!(actions[2]["status"], "not_found");
+    assert_eq!(actions[3]["name"], "__invoke");
+    assert_eq!(actions[3]["method"], 1);
+    assert_eq!(actions[4]["status"], "dynamic");
+    assert!(actions[4]["name"].is_null());
+    assert_eq!(actions[5]["name"], "index");
+    assert_eq!(actions[5]["receiver"]["kind"], "dynamic");
+    assert_eq!(actions[5]["status"], "dynamic");
+    assert!(actions[5].get("target").is_none());
+    assert_eq!(duplicate["laravel_actions"][0]["status"], "ambiguous");
+    assert!(duplicate["laravel_actions"][0].get("target").is_none());
+}
+
+#[test]
 fn laravel_groups_trace_literal_route_files_only_on_the_route_facade() {
     let root = std::env::temp_dir().join(format!("briarpatch-route-groups-{}", process::id()));
     fs::create_dir_all(root.join("routes")).unwrap();
@@ -2816,7 +2903,7 @@ fn laravel_groups_trace_literal_route_files_only_on_the_route_facade() {
 namespace App;
 use Illuminate\Support\Facades\Route as R;
 R::middleware('web')->group(base_path('routes/web.php'));
-R::prefix('v1')->middleware('api')->group(\base_path('routes/api.php'));
+R::domain($host)->prefix('v1')->middleware('api')->group(\base_path('routes/api.php'));
 R::group([], base_path('routes/admin.php'));
 Other::middleware('web')->group(base_path('routes/unused.php'));
 R::get('/')->group(base_path('routes/unused.php'));

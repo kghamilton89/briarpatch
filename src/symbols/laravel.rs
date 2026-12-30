@@ -1,11 +1,11 @@
-//! A Laravel registration is a possible file edge, never a new entry point.
+//! Laravel registrations provide possible file and method references.
 mod commands;
 mod policies;
 pub use policies::PolicyOverride;
 
 use super::{
-    ClassUse, Link, Relation, Resolution, Site, Symbol, includes,
-    methods::{Call, Operator, Receiver},
+    ClassUse, Link, Relation, Resolution, Site, Symbol, TypeIndex, includes,
+    methods::{Call, Lookup, Operator, Receiver},
 };
 use crate::project::{Entry, Outcome, relative_path};
 use serde::Serialize;
@@ -30,6 +30,16 @@ pub struct Route {
     pub(super) column: u32,
     pub(super) target: String,
     kind: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct Action {
+    pub line: u32,
+    pub column: u32,
+    pub receiver: Receiver,
+    pub name: Option<String>,
+    #[serde(flatten)]
+    pub lookup: Lookup,
 }
 
 impl Registration {
@@ -85,6 +95,7 @@ pub enum ProviderList {
 #[derive(Default)]
 pub struct Evidence {
     pub routes: Vec<Site<Route>>,
+    pub actions: Vec<Site<Action>>,
     pub(super) commands: Vec<Site<commands::Command>>,
     pub(super) policies: Vec<policies::Pair>,
     pub(super) policy_overrides: Vec<Site<PolicyOverride>>,
@@ -98,6 +109,15 @@ const CONFIG: &str = "config/app.php";
 pub(super) const PROVIDERS: &str = "bootstrap/providers.php";
 
 impl Evidence {
+    pub fn resolve_actions(&mut self, symbols: &[Symbol], types: &TypeIndex) {
+        for site in &mut self.actions {
+            let action = &mut site.item;
+            action.lookup = action
+                .receiver
+                .lookup(action.name.as_deref(), symbols, types);
+        }
+    }
+
     // Only configure() opts into the bootstrap list. A traditional
     // constructor can still load the providers key from app configuration.
     pub(super) fn builder(site: &Site<Call>) -> bool {

@@ -50,6 +50,8 @@ pub struct Report {
     file_includes: Vec<Site<includes::Link>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     laravel_routes: Vec<Site<laravel::Route>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    laravel_actions: Vec<Site<laravel::Action>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file_reachability: Option<files::Trace>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -160,6 +162,11 @@ impl Report {
                 }
                 class_references.extend(sites(&path, &mut file.class_references));
                 calls.extend(sites(&path, &mut file.calls));
+                if inspect_laravel {
+                    laravel
+                        .actions
+                        .extend(sites(&path, &mut file.route_actions));
+                }
                 callables
                     .functions
                     .extend(sites(&path, &mut file.functions));
@@ -190,6 +197,7 @@ impl Report {
                 &mut callables,
             );
             if inspect_laravel {
+                laravel.resolve_actions(&symbols, &types);
                 laravel.collect_commands(&composer, &symbols, &types, &calls);
                 laravel.collect_policies(&composer, &symbols, &types);
             }
@@ -206,6 +214,7 @@ impl Report {
                 )
             });
             report.laravel_routes = laravel.routes;
+            report.laravel_actions = laravel.actions;
             report.composer = composer;
         }
         report.class_references = class_references;
@@ -278,6 +287,7 @@ impl Report {
             class_references: Vec::new(),
             file_includes: Vec::new(),
             laravel_routes: Vec::new(),
+            laravel_actions: Vec::new(),
             file_reachability: None,
             static_calls: Vec::new(),
             instance_calls: Vec::new(),

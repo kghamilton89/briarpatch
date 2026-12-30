@@ -503,6 +503,13 @@ a helper declared in a later file can rule out a match. Keep these links
 separate from ordinary PHP includes. A framework convention cannot prove
 that a helper runs at Composer startup.
 
+Keep [controller actions](docs/symbols.md#laravel-controller-actions)
+separate from both route file discovery and ordinary calls. Capture the
+action argument while imports are in scope. Use the existing method
+resolver after a complete Laravel scan so parent and trait lookup have
+the same ambiguity checks and budget as direct calls. A registration
+can name a method even when its route file has no traced entry point.
+
 For [console commands](docs/symbols.md#laravel-console-commands), wait
 until the type index and production Composer lookups are available.
 [Command discovery](src/symbols/laravel/commands.rs) follows unique parent

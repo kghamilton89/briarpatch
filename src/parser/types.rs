@@ -54,6 +54,9 @@ pub(super) fn collect(
     parsed.types.sort_by_key(|ty| (ty.line, ty.column));
     parsed.calls.sort_by_key(|call| (call.line, call.column));
     parsed
+        .route_actions
+        .sort_by_key(|action| (action.line, action.column));
+    parsed
         .functions
         .sort_by_key(|function| (function.line, function.column));
     parsed.function_calls.sort_by_key(Reference::location);
@@ -588,7 +591,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 }
             }
             ExprKind::StaticMethodCall(call) => {
-                self.laravel_static_group(call);
+                self.laravel_static_route(call);
                 self.laravel_gate(call);
                 self.scoped_call(call.class, call.method, Operator::Scoped, &call.args)
             }
