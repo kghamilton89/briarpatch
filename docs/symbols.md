@@ -766,6 +766,33 @@ a named function can run. A public API may have all its callers outside the
 package. Templates, generated names and runtime registration can hide uses.
 Scanning a subdirectory also loses the parent manifest and callers elsewhere.
 
+### Drupal examples and hooks
+
+When reviewing a Drupal site, scan from the Composer project root.
+Briarpatch recognises a production requirement on `drupal/core` or
+`drupal/core-recommended`, or a package type of `drupal-core`,
+`drupal-module`, `drupal-profile` or `drupal-theme`. For core source trees
+it also recognises the `Drupal\Core\DrupalKernel` class at
+`core/lib/Drupal/Core/DrupalKernel.php` or `lib/Drupal/Core/DrupalKernel.php`.
+
+For global functions, the following conventions give an uncertain result
+when there is no direct reference.
+
+| File | Example | Reason |
+| --- | --- | --- |
+| `cart.api.php` | `hook_cart_load`, `callback_cart_save` | `drupal_example` |
+| `cart.post_update.php` | `cart_post_update_rebuild_index`, `cart_removed_post_updates` | `drupal_hook` |
+| `themes/sea_glass/theme-settings.php` | `sea_glass_form_system_theme_settings_alter` | `drupal_hook` |
+
+The post-update prefix must match the filename. The theme prefix must
+match the containing directory visible in the scan. Other helpers in
+these files remain eligible for review. Check spelling before deleting
+a candidate. For example, `cart_remove_post_updates` is missing the
+`d` in `removed`.
+
+These hints do not establish which extensions are enabled. They do
+not change file discovery or add support for `.module` or `.install` files.
+
 ## Private method review
 
 Run `briarpatch parse <directory> --private-methods` for a short text

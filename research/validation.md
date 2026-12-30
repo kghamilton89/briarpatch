@@ -125,6 +125,27 @@ simple connected controls missed problems.
 These snapshots can now serve as regression cases. Use fresh projects and
 independently verified callers or historical removals for the next estimate.
 
+### Drupal follow-up after the frozen study
+
+Using the same `core` source selection, we checked the new
+[Drupal function hints](../docs/symbols.md#drupal-examples-and-hooks)
+on two releases. These are regression checks. We used the 11.2.0
+findings to design the rules.
+
+| Drupal | PHP files | Example hints | Hook hints | Functions left for review |
+| --- | ---: | ---: | ---: | ---: |
+| [10.4.0](https://github.com/drupal/drupal/tree/efaa2a46341068974ec6927416ac58f1bed84cbb) | 4,710 | 289 | 105 | 1 |
+| [11.2.0](https://github.com/drupal/drupal/tree/338d58439d5b59d92ac9519ad81ffd916b673841) | 4,877 | 295 | 61 | 1 |
+
+One example per release already had a possible name match. On 11.2.0,
+294 examples and 61 hooks therefore moved off the list. Both releases
+retained the same spelling mismatch for review. The
+[registry](https://github.com/drupal/drupal/blob/338d58439d5b59d92ac9519ad81ffd916b673841/core/lib/Drupal/Core/Update/UpdateRegistry.php#L82-L89)
+looks for `update_removed_post_updates` while the
+[implementation](https://github.com/drupal/drupal/blob/338d58439d5b59d92ac9519ad81ffd916b673841/core/modules/update/update.post_update.php#L10-L18)
+declares `update_remove_post_updates`. Correcting the spelling in a
+temporary copy changed that candidate to `drupal_hook`.
+
 ## Reproduce
 
 From the repository root with Python 3.12, build the frozen revision in

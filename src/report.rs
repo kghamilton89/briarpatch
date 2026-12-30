@@ -190,6 +190,7 @@ impl Report {
         }
         let mut report = Self::from_entries(entries);
         if report.errors.is_empty() {
+            symbols::drupal::annotate(&composer, &symbols, &mut callables.functions);
             let types = symbols::resolve(
                 &mut symbols,
                 &mut class_references,

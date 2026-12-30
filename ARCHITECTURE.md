@@ -365,6 +365,13 @@ Bound the list even when a merge repeats its inputs. Indirect writes can
 invalidate a list at runtime, so never turn a generated name into a
 resolved reference or treat its absence as proof of dead code.
 
+Apply [Drupal conventions](src/symbols/drupal.rs) only after a complete
+scan identifies the project through Composer or the core kernel declaration
+at its expected path. Use the existing function hint so a matching call,
+duplicate declaration, attribute or autoload hint keeps its precedence.
+Documentation examples and hooks get distinct reasons. Neither adds a
+call edge or makes the containing file reachable.
+
 ### Callback arguments
 
 A pair of strings can describe ordinary data. Only interpret it as a
