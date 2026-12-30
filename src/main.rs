@@ -38,7 +38,7 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
   -h, --help         Show this help
   -V, --version      Print the version
 
-Development build. Each rule requires an explicit limit.";
+Set limits in briarpatch.toml to enable checks.";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();

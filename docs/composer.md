@@ -5,6 +5,7 @@ silicon and Windows x64. Developers on these systems can use the same
 lockfile and run `vendor/bin/briarpatch` without building Rust.
 
 This package uses a local [Composer artifact repository](https://getcomposer.org/doc/05-repositories.md#artifact).
+Choose a signed ZIP on the [releases page](https://github.com/kghamilton89/briarpatch/releases).
 There is no Packagist release yet. For development, use a trusted
 [release rehearsal](../CONTRIBUTING.md#prepare-a-release). Rehearsals are unsigned.
 
