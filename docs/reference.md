@@ -132,9 +132,12 @@ enforces all matches even with `--baseline`.
 
 A token can be a variable, operator, literal or punctuation mark. For example,
 `$x = trim($s);` contains seven tokens. Comments and whitespace between
-tokens are ignored. Names, case and literal spellings must match. HTML and
-PHP tags separate blocks. Matches can begin mid-expression and span several
-functions in the same PHP block.
+tokens are ignored. Names, case and literal spellings must match. HTML,
+PHP tags and namespace imports separate blocks. Repeated `use` imports
+of classes, functions or constants do not count toward the limit. Trait
+composition and closure captures such as `use ($item)` still count.
+Matches can begin mid-expression and span several functions in the same
+PHP block.
 
 Briarpatch prefers longer matches and reports each selected block once,
 with the locations of its disjoint copies within or across files. It omits

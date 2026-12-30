@@ -223,7 +223,10 @@ and adds no new package to the build. Stop at the parser's
 `__halt_compiler()` payload boundary.
 
 Intern exact pairs of token kind and spelling. The dictionary resolves
-hash collisions by equality. Give each PHP opening tag a unique ID.
+hash collisions by equality. Give each PHP opening tag and
+namespace import a unique ID. The statement visitor records import spans
+in source order so the lexer can skip their contents without joining the
+code on either side. Trait uses and closure captures retain their tokens.
 Concatenate files in path order and retain one-based source spans.
 
 [The detector](src/duplication.rs) sorts suffixes by doubling prefix

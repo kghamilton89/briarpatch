@@ -1,6 +1,7 @@
 use super::{
     Declarations, Diagnostic,
     cognitive::{self, Target},
+    tokens::TokenRanges,
 };
 use crate::engine::{Branch, Config, Decision, Finding, Location, Metrics, check_function};
 use php_ast::{
@@ -20,13 +21,16 @@ pub(super) fn check(
     config: &Config,
     source: &str,
     declarations: Option<&mut Declarations>,
-) -> Result<(Vec<Finding>, usize), Diagnostic> {
+) -> Result<(Vec<Finding>, TokenRanges), Diagnostic> {
     let mut visitor = Branches {
         map,
         config,
         source,
         declarations,
-        code_end: source.len(),
+        ranges: TokenRanges {
+            code_end: source.len(),
+            imports: Vec::new(),
+        },
         findings: Vec::new(),
         current: None,
         expression_depth: 0,
@@ -38,7 +42,7 @@ pub(super) fn check(
     }
     // Nested functions finish first. Report in declaration order instead.
     visitor.findings.sort_by_key(|finding| finding.location);
-    Ok((visitor.findings, visitor.code_end))
+    Ok((visitor.findings, visitor.ranges))
 }
 
 #[derive(Default)]
@@ -56,7 +60,7 @@ struct Branches<'a> {
     config: &'a Config,
     source: &'a str,
     declarations: Option<&'a mut Declarations>,
-    code_end: usize,
+    ranges: TokenRanges,
     findings: Vec<Finding>,
     current: Option<Function>,
     expression_depth: usize,
@@ -347,8 +351,12 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
         self.names.observe_stmt(stmt);
         let kind = match &stmt.kind {
+            StmtKind::Use(_) if self.config.max_duplicate_tokens.is_some() => {
+                self.ranges.imports.push(stmt.span);
+                return ControlFlow::Continue(());
+            }
             StmtKind::HaltCompiler(data) => {
-                self.code_end = self.source.len() - data.len();
+                self.ranges.code_end = self.source.len() - data.len();
                 return ControlFlow::Continue(());
             }
             StmtKind::Class(class) => {
