@@ -47,8 +47,9 @@ They cannot tell us how often the patterns occur naturally.
 ## Results
 
 Both builds parsed **9,233 files**. They flagged the same seven private
-methods. None of the 12 labelled methods appeared on either list. We
-haven't established whether those seven other candidates are unused.
+methods. None of the 12 labelled methods appeared on either list.
+A [separate review](#reviewing-the-seven-candidates) found a test
+caller for one of the seven candidates.
 
 | Project | PHP files | Labelled methods | Private candidates in both builds |
 | --- | ---: | ---: | ---: |
@@ -111,6 +112,81 @@ candidate lists. These results establish coverage of the controlled cases
 only. They give no estimate of the frequency of this pattern. The
 [earlier rename study](linked.md) still traced all 64 original methods
 and flagged 40 after renaming.
+
+## Reviewing the seven candidates
+
+At `706e149`, six candidates look unused and **one has a test caller**.
+We reran the ten pinned selections, searched the three full archives
+with candidates for each method name, and checked which class each
+reference could reach. We read the source without running the projects.
+This retrospective review is separate from the 12 labels chosen before
+scoring. Seven cases cannot establish a general accuracy rate.
+
+### Four methods lost their callers
+
+We scanned each declaring file alone at the linked change and its first
+parent. In all four pairs, the method went from `entry_path` to
+`no_reference_found`. The pinned trees still report the latter.
+
+| Method in the pinned source | What changed upstream |
+| --- | --- |
+| Matomo [`Mysqli::prepare`](https://github.com/matomo-org/matomo/blob/d9520763eb1431ce9c62cf65edefba97747db925/core/Tracker/Db/Mysqli.php#L390-L401) | A [tracker change](https://github.com/matomo-org/matomo/commit/61317356e1eeeeac8361c97cb7dab778d9688c00) removed all three calls. The tracker now uses `prepareAndExecute`. Other adapters have their own `prepare` methods. |
+| MediaWiki [`ComposerLaunchParallel::isDatabaseRun`](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/includes/Composer/ComposerLaunchParallel.php#L84-L91) | A [test grouping change](https://github.com/wikimedia/mediawiki/commit/369fec583f91e67cd78a96f32c8b737ccd215057) removed the constructor call. Other code still calls `isDatabaseRunForGroups` directly. |
+| MediaWiki [`PhpUnitXml::getSplitGroupSuite`](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/includes/Composer/PhpUnitSplitter/PhpUnitXml.php#L60-L68) | [Removing a test suite workaround](https://github.com/wikimedia/mediawiki/commit/045d21efb38d7289675d38dafb0edf4dc30ed79c) removed the lookup of split group zero. |
+| Nextcloud [`DIContainer::getUserId`](https://github.com/nextcloud/server/blob/0c9580f25902e7648c6cdeef5ff65211c96401c4/lib/private/AppFramework/DependencyInjection/DIContainer.php#L271-L273) | [Removing the old server container interface](https://github.com/nextcloud/server/commit/99586dab0d0435c376880061adbf87673b810414) removed the call in `isAdminUser`. The `userId` service reads the session directly. |
+
+### Two methods with weaker evidence
+
+- MediaWiki [made `MemcachedClient::_close_sock` private](https://github.com/wikimedia/mediawiki/commit/28b7b5d0523e753f6fc37b5e2df5c372aaf0958b).
+  Its declaration is the only matching name in the archive.
+  [`disconnect_all`](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/includes/libs/ObjectCache/Utils/MemcachedClient.php#L402-L408)
+  closes sockets directly.
+- Nextcloud [introduced `OutgoingSignedRequest::signString`](https://github.com/nextcloud/server/commit/4b0662005582e7a502b0de8e5e7e52f1675f3809)
+  without a call in the declaring file.
+  [`sign` does the work inline](https://github.com/nextcloud/server/blob/0c9580f25902e7648c6cdeef5ff65211c96401c4/lib/private/Security/Signature/Model/OutgoingSignedRequest.php#L181-L224).
+  The two calls in `S3Signature` reach that class's own method.
+
+### One test caller hidden by a wrapper
+
+Keep MediaWiki's [`TrivialLanguageConverter::reloadTables`](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/includes/Language/TrivialLanguageConverter.php#L186-L192).
+Its empty body is intentional. The test runner asks the selected converter
+to reset its state even when there is nothing to reset.
+
+1. A [German parser test](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/tests/parser/parserTests.txt#L2348-L2353)
+   selects `de`. The [factory](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/includes/Language/LanguageConverterFactory.php#L44-L97)
+   has no German override, so it [uses the default converter](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/includes/Language/LanguageConverterFactory.php#L148-L176).
+2. During [teardown](https://github.com/wikimedia/mediawiki/blob/cf34ef1432e38e977a8b46178b1fd5d8706873d4/tests/Common/Parser/ParserTestRunner.php#L2602-L2610)
+   the runner wraps the converter and calls `$wrapper->reloadTables()`.
+3. [The wrapper](https://github.com/wikimedia/testing-access-wrapper/blob/7b4ddeb6242c175156538221b451a3ec981b5be9/src/TestingAccessWrapper.php#L92-L102)
+   forwards the method name through [reflection](https://github.com/wikimedia/testing-access-wrapper/blob/7b4ddeb6242c175156538221b451a3ec981b5be9/src/TestingAccessWrapper.php#L156-L159)
+   to the wrapped object.
+
+The original 3,118 files excluded the runner. Adding the runner and
+wrapper brought the scan to 3,120 files. Briarpatch recorded the call on
+line 2609 as `dynamic` and still listed the private method. The name
+alone cannot identify the receiver. MediaWiki's `LanguageConverter`
+also declares a private `reloadTables` with its own direct caller.
+
+To reproduce the false alarm at `706e149`, build with
+`cargo build --locked --release` and run this four-file example.
+It reports one candidate at line 191. Use `--symbols` in place of
+`--private-methods` to inspect the unresolved call.
+
+```sh
+set -eu
+mkdir -p target
+sample=$(mktemp -d target/wrapper.XXXXXX)
+wiki=https://raw.githubusercontent.com/wikimedia/mediawiki/cf34ef1432e38e977a8b46178b1fd5d8706873d4
+wrapper=https://raw.githubusercontent.com/wikimedia/testing-access-wrapper/7b4ddeb6242c175156538221b451a3ec981b5be9
+for file in includes/Language/TrivialLanguageConverter.php \
+            includes/Language/LanguageConverterFactory.php \
+            tests/Common/Parser/ParserTestRunner.php
+do
+  curl -fsSL "$wiki/$file" -o "$sample/${file##*/}"
+done
+curl -fsSL "$wrapper/src/TestingAccessWrapper.php" -o "$sample/TestingAccessWrapper.php"
+target/release/briarpatch parse "$sample" --private-methods
+```
 
 ## Reproduce
 

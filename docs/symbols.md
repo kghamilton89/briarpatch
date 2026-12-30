@@ -954,7 +954,12 @@ It does not infer a class from dynamic paths, trait imports, `$this` or
 Most hints are local to the declaring class. Bound closures and
 [reflection lookups](#reflection) can also come from another file. Check
 for names built at runtime, framework hooks and uses outside the scan
-before removing anything. The [labelled examples](../research/private-methods.md) show how
+before removing anything. Search tests for calls through wrappers too.
+Even when the scan includes the tests, a [wrapper can forward a call to
+a private method](../research/callback-holdout.md#one-test-caller-hidden-by-a-wrapper)
+while the report lists the receiver as `dynamic`.
+
+The [labelled examples](../research/private-methods.md) show how
 even a coincidental string can mask an unused method. The review never
 adds findings or changes the exit code. Incomplete scans omit it.
 
