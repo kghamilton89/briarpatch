@@ -159,6 +159,39 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   z-index: -1;
   background: url(valley.webp) center bottom / 100% 100% no-repeat;
 }
+.smoke {
+  position: absolute;
+  left: 63.79%;
+  bottom: 21.36%;
+  width: 4.306%;
+  height: 8.927%;
+  background: url(smoke.png) 0 center / 6000% 100% no-repeat;
+  image-rendering: pixelated;
+  animation: rise 5s steps(60) infinite;
+}
+@keyframes rise { to { background-position-x: calc(100% * 60 / 59); } }
+.home .valley-lights { position: absolute; inset: 0; width: 100%; height: 100%; }
+.portrait-stars { display: none; }
+.stars path {
+  fill: #fff5cd;
+  filter: drop-shadow(0 0 4px #ffcd87);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: glint 10s steps(6) infinite;
+}
+@keyframes glint {
+  0%, 28%, 100% { opacity: 0; transform: scale(.5); }
+  13% { opacity: .9; transform: scale(1.25); }
+}
+.windows path { animation: lamplight 20s ease-in-out infinite; }
+@keyframes lamplight {
+  0%, 45%, 100% { fill: #1d1942; opacity: 0; }
+  12%, 20% { fill: #1d1942; opacity: .7; }
+  31%, 35% { fill: #fff4ad; opacity: .45; }
+}
+.sky path:nth-child(2) { animation-delay: -7s; }
+.sky path:nth-child(3) { animation-delay: -13s; }
+.sky path:nth-child(4) { animation-delay: -5s; }
 .rabbit, .brambles {
   position: absolute;
   width: 14.354%;
@@ -197,7 +230,7 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   width: 14%;
   height: 24%;
   background: radial-gradient(ellipse, #ffe7a865, #ffca7c20 38%, transparent 70%);
-  animation: glow 7.5s ease-in-out infinite alternate;
+  animation: glow 10s ease-in-out infinite alternate;
 }
 @keyframes glow { from { opacity: .14; } to { opacity: .9; } }
 .moonlight::after {
@@ -209,7 +242,7 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   height: 9%;
   background: #fff3c0;
   clip-path: polygon(40% 0,60% 0,60% 40%,100% 40%,100% 60%,60% 60%,60% 100%,40% 100%,40% 60%,0 60%,0 40%,40% 40%);
-  animation: twinkle 7.5s steps(5) infinite alternate;
+  animation: twinkle 10s steps(5) infinite alternate;
 }
 @keyframes twinkle { 0%, 74% { transform: scale(0); } 95%, 100% { transform: scale(1); } }
 .brand::before, .brand::after {
@@ -224,11 +257,11 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   background: url(gust.png) 0 center / 3300% 100% no-repeat;
   image-rendering: pixelated;
   opacity: .8;
-  animation: gust 7.5s steps(32) infinite;
+  animation: gust 10s steps(32) infinite;
 }
 /* Tuck the inner edge under the wordmark and carry the same gust out the far side. */
 .brand::before { right: calc(100% - 9px); }
-.brand::after { top: 45%; left: calc(100% - 9px); animation-delay: 1.65s; }
+.brand::after { top: 45%; left: calc(100% - 9px); animation-delay: 2.2s; }
 @keyframes gust {
   0% { background-position-x: 0%; }
   32%, 100% { background-position-x: 100%; }
@@ -239,7 +272,7 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   width: 3px;
   height: 3px;
   box-shadow: 0 0 7px 3px #ffd65f8f;
-  animation: drift 7.5s ease-in-out infinite alternate;
+  animation: drift 10s ease-in-out infinite alternate;
 }
 .sky i:nth-child(1) { left: 18%; bottom: 28%; }
 .sky i:nth-child(2) { left: 12%; bottom: 19%; animation-delay: -2s; }
@@ -262,6 +295,15 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
     transform: translateX(-83%);
     mask-image: linear-gradient(transparent 30%, black 60%);
   }
+  /* The portrait crop fades out the painted sky above the hills. */
+  .home .portrait-stars {
+    display: block;
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(180px, 48%);
+  }
   @keyframes moon { from { opacity: .73; } to { opacity: 1; } }
   .sky::before {
     content: "";
@@ -272,10 +314,11 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
     height: 80px;
     background: url(valley.webp) -110px -38px / 836px auto no-repeat;
     mask-image: radial-gradient(black 42%, transparent 70%);
-    animation: moon 7.5s ease-in-out infinite alternate;
+    animation: moon 10s ease-in-out infinite alternate;
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .smoke, .valley-lights, .home .portrait-stars { display: none; }
   .sky::before, .sky i, .moonlight, .moonlight::after, .brand::before, .brand::after { animation: none; }
 }
 @media (max-width: 660px) {
