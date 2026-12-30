@@ -5,6 +5,9 @@ source trees. All 16 labelled methods with known callers had an entry
 path. A separate set of three candidates needed a naming fix. **Review
 the call sites before deciding what to remove.**
 
+A [follow-up study](removals.md) checks both sides of seven changes
+in six more projects.
+
 ## Independent labels
 
 We chose projects outside the [initial calibration](private-methods.md)
