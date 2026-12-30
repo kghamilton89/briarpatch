@@ -117,7 +117,12 @@ modules. It builds from its own checkout and invokes the same CLI as a local
 check. The [adapter](scripts/action.cjs) translates the JSON report into
 file and line annotations, prefixes paths for nested projects and preserves
 the CLI exit code. The original report retains source byte columns and
-evidence. The native jobs exercise the Action against the sample project.
+evidence. An opt-in review reuses the binary for a second pass after
+a complete check. Keep its diagnostics and results in a separate text
+file and render a limited preview as literal code in the job summary.
+Candidate names and paths can contain workflow commands or Markdown.
+Review candidates stay advisory. Incomplete analysis fails either pass.
+The native jobs exercise the Action against the sample project.
 
 The [release assembly](scripts/assemble.py) combines the three verified
 archives into one [Composer package](docs/composer.md). A single lockfile

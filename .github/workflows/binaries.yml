@@ -43,6 +43,7 @@ jobs:
         uses: ./
         with:
           path: examples/php
+          review: 'true'
       - name: Test annotations and failure handling on a separate checkout
         if: runner.os == 'Linux'
         run: node --test tests/action.cjs

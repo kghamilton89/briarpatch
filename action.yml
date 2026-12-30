@@ -10,6 +10,9 @@ inputs:
   baseline:
     description: Check against the project's committed briarpatch.baseline.json
     default: 'false'
+  review:
+    description: Include an advisory review of possibly unused functions and private methods in the job summary
+    default: 'false'
 outputs:
   status:
     description: Scan status (passed, violations or incomplete)
@@ -19,6 +22,10 @@ outputs:
     description: Number of analysis errors
   report:
     description: Absolute path to the full JSON report on this runner
+  review-status:
+    description: Review outcome (complete or incomplete), empty when skipped
+  review-report:
+    description: Absolute path to the plain text review on this runner, empty when skipped
 runs:
   using: node24
   main: scripts/action.cjs
