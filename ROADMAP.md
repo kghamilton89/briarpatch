@@ -17,6 +17,9 @@ while still failing incomplete scans.
 - An [independent review](research/private-history.md) surfaced three of
   four historical removals in complete trees and flagged none of the 16
   labelled methods with callers. Three other candidates needed a naming fix.
+- A [follow-up across six more projects](research/removals.md) flagged all
+  16 known removals and none of the 21 methods with callers. The remaining
+  11 candidates need independent review.
 - The [named function study](research/file-paths.md#named-functions-in-included-files)
   surfaced all five deliberate naming mistakes. The report shows where
   other files load a candidate's file.
