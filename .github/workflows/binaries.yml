@@ -222,8 +222,13 @@ jobs:
           done
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           test "$commit" = "$GITHUB_SHA"
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/releases/$GITHUB_REF_NAME.md?ref=$GITHUB_SHA" > notes.md
+          test -s notes.md
+          printf '\n\nBuilt from %s. [Verify the downloads](https://github.com/%s/blob/%s/docs/verify.md).\n' \
+            "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> notes.md
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag "${flags[@]}" --title "Briarpatch $GITHUB_REF_NAME" \
-            --notes "Built from $GITHUB_SHA. [Verify the downloads](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/verify.md)."
+            --notes-file notes.md

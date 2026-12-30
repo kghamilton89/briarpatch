@@ -64,8 +64,13 @@ replace the checksum, so verify the source of the build before running it.
 
 ## Prepare a release
 
-Run **Release binaries** manually with **draft** off to rehearse. The
-`release-candidate` download contains three native archives, the
+Set the version in `Cargo.toml` and update `Cargo.lock`. For each version
+that does not end in `-dev`, add `releases/vVERSION.md` in the same PR.
+The draft uses these notes from the tagged commit. Use absolute links so
+they work on the release page.
+
+Run **Release binaries** manually on the candidate branch with **draft** off
+to rehearse. The `release-candidate` download contains three native archives, the
 [Composer ZIP](docs/composer.md), the [Homebrew formula](docs/homebrew.md)
 and `SHA256SUMS`.
 Unzip it in an empty directory and run `sha256sum -c SHA256SUMS` on Linux
@@ -88,7 +93,7 @@ then signs the four archives, formula and checksum list. It verifies
 each file before creating a draft. Versions with a prerelease suffix
 are marked as prereleases.
 Review the draft assets against the exact tagged commit using the
-[verification guide](docs/verify.md). Confirm the tag still matches, edit
+[verification guide](docs/verify.md). Confirm the tag still matches, check
 the release notes and publish manually. A failed upload can leave a partial
 draft. Inspect it before retrying and never publish an incomplete set.
 

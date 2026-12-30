@@ -67,6 +67,11 @@ def assemble(downloads, destination, version, release_ref):
         if release_ref != f"refs/tags/v{version}" or version.endswith("-dev"):
             raise ValueError(f"Expected a release tag matching Cargo.toml, got {release_ref}")
 
+    if not version.endswith("-dev"):
+        notes = Path("releases") / f"v{version}.md"
+        if not notes.read_text(encoding="utf-8").strip():
+            raise ValueError(f"Empty release notes in {notes}")
+
     expected = {f"briarpatch-{runner}" for runner in TARGETS}
     if {path.name for path in downloads.iterdir()} != expected:
         raise ValueError("Expected exactly the three native build artifacts")

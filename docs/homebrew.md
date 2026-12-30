@@ -2,8 +2,9 @@
 
 The release workflow prepares a Homebrew formula for Apple silicon Macs
 and Linux x64. The install command requires a local tap, a directory
-where Homebrew finds the formula. There is no signed release or public
-tap yet. [Build from source](../README.md#build-locally) to try it today.
+where Homebrew finds the formula. Choose a version with `briarpatch.rb` on
+the [releases page](https://github.com/kghamilton89/briarpatch/releases).
+If there is no signed release yet, [build from source](../README.md#build-locally).
 
 ## Try a signed release
 

@@ -143,9 +143,13 @@ project, including existing copies, even with a baseline.
 
 ## Build locally
 
-Install [rustup](https://rustup.rs/), then run these commands outside your
-PHP project. The last two commands put Briarpatch on your path for the
-current shell and check the [sample project](examples/php).
+If a [release](https://github.com/kghamilton89/briarpatch/releases) is
+available for your platform, you can [verify a binary](docs/verify.md) or
+install with [Composer](docs/composer.md) or [Homebrew](docs/homebrew.md).
+
+To build from source, install [rustup](https://rustup.rs/) and run these
+commands outside your PHP project. The last two commands put Briarpatch on
+your path for the current shell and check the [sample project](examples/php).
 
 ```sh
 git clone https://github.com/kghamilton89/briarpatch.git
