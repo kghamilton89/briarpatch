@@ -1,0 +1,13 @@
+sample,path,method,declaration,references,use
+roundcube,program/lib/Roundcube/rcube_plugin.php,label_map_callback,431,224 246,builtin
+matomo,core/Http/EgressHostValidator.php,resolveHostIpsViaDns,153,62,property
+matomo,core/Period.php,replaceWithStars,444,429,builtin
+matomo,core/Plugin/ReportsProvider.php,sort,182,166,builtin
+matomo,core/Theme.php,rewriteAssetPathIfOverridesFound,107,104,builtin
+mediawiki,includes/Composer/PhpUnitSplitter/TestSuiteBuilder.php,sortByNameAscending,12,46,static
+mediawiki,includes/Parser/ParserOptions.php,initDateFormat,740,89,constant
+mediawiki,includes/Parser/ParserOptions.php,initSpeculativeRevId,1036,90,constant
+mediawiki,includes/Parser/ParserOptions.php,initSpeculativePageId,1050,91,constant
+nextcloud,lib/private/Files/Config/UserMountCache.php,dbRowToMountInfo,221,316 335,mixed
+nextcloud,lib/private/OCM/Model/OCMProvider.php,normalizeCapability,206,187,mixed
+nextcloud,lib/private/Settings/DeclarativeManager.php,sortSchemasByPriorityCallback,175,115 170,builtin
