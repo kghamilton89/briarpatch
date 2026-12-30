@@ -2,6 +2,7 @@ mod bindings;
 mod bound;
 mod callbacks;
 mod classes;
+mod guarded;
 mod laravel;
 mod reflection;
 
@@ -46,7 +47,7 @@ pub(super) fn collect(
         parameter_receivers: HashMap::new(),
         property_types: HashMap::new(),
     };
-    if let ControlFlow::Break(error) = collector.visit_program(program) {
+    if let ControlFlow::Break(error) = collector.statements(&program.stmts) {
         return Err(error);
     }
     let mut parsed = collector.parsed;
@@ -519,6 +520,10 @@ impl Collector<'_> {
 
 impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
     type Break = Diagnostic;
+
+    fn visit_block(&mut self, block: &php_ast::Block<'arena, 'src>) -> Walk {
+        self.statements(&block.stmts)
+    }
 
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
         self.names.observe_stmt(stmt);

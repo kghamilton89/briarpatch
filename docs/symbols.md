@@ -724,6 +724,26 @@ get `autoload_include`. A string matching the function's full name, ignoring ASC
 an optional leading backslash, gives `possible_name`. A resolved reference
 takes precedence over these hints.
 
+A list of allowed values can give the same hint for a generated name.
+
+```php
+$tasks = ['send-mail', 'archive'];
+if (in_array($task, $tasks, true)) {
+    register_job('job_' . str_replace('-', '_', $task));
+}
+```
+
+This keeps `job_send_mail` and `job_archive` off the review list.
+`job_spare` stays eligible. The string could be ordinary data, so the
+report leaves the matching functions uncertain.
+
+The check looks at the first statement in the guarded branch when it
+is a function call. It handles a literal prefix followed by the checked
+variable or array element, optionally with a single-byte replacement.
+Use literal lists in the same block, including lists combined with
+`array_merge`. Longer lists (over 256 items), strings over 256 bytes
+and other transformations can still hide uses.
+
 If another file includes a candidate's file, the text review shows each
 [matched include](#file-includes) once after the function list. For example,
 insert `require_once __DIR__ . '/helpers.php';` as line 2 of `run.php`.

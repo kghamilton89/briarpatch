@@ -1201,6 +1201,77 @@ namespace { function work() {} }
 }
 
 #[test]
+fn guarded_strings_withhold_only_the_names_the_list_can_build() {
+    let root = std::env::temp_dir().join(format!("briarpatch-guarded-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php
+namespace Jobs;
+function file_report() {}
+function archive() {}
+function retry() {}
+function typo() {}
+function wrong_key() {}
+function exact() {}
+function wrong_branch() {}
+function stale() {}
+",
+    )
+    .unwrap();
+    let source = r"<?php
+use function str_replace as normalize;
+$jobs = ['stale'];
+$jobs = ['file-report', 'retry'];
+$old = array('archive');
+$jobs = array_merge($jobs, $old);
+if ($ready && in_array($_POST['task'], $jobs, true)) {
+    register($event, '\\Jobs\\' . normalize('-', '_', $_POST['task']));
+}
+if (in_array($_GET['name'], ['exact', 'wrong_key'], true))
+    register('\\Jobs\\' . $_GET['different']);
+if (in_array($name, ['exact'], true))
+    register('\\Jobs\\' . $name);
+if (in_array($name, ['wrong-key'], true))
+    register('\\Jobs\\' . normalize('-', '_', $other));
+if (in_array($name, ['wrong-branch'], true) || $admin)
+    register('\\Jobs\\' . normalize('-', '_', $name));
+Jobs\retry();
+";
+    let runner = root.join("run.php");
+    fs::write(&runner, source).unwrap();
+    let before = symbols(&root, 0);
+    fs::write(&runner, source.replace("'file-report', ", "")).unwrap();
+    let after = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    for report in [&before, &after] {
+        let functions = report["functions"].as_array().unwrap();
+        let review =
+            |name: &str| &functions.iter().find(|f| f["name"] == name).unwrap()["function_review"];
+        assert_eq!(review(r"Jobs\exact")["reason"], "possible_name");
+        assert_eq!(review(r"Jobs\archive")["reason"], "possible_name");
+        assert_eq!(review(r"Jobs\retry")["status"], "referenced");
+        for name in [
+            r"Jobs\typo",
+            r"Jobs\wrong_key",
+            r"Jobs\wrong_branch",
+            r"Jobs\stale",
+        ] {
+            assert_eq!(review(name)["status"], "no_reference_found", "{name}");
+        }
+    }
+    assert_eq!(
+        before["functions"][0]["function_review"]["reason"],
+        "possible_name"
+    );
+    assert_eq!(
+        after["functions"][0]["function_review"]["status"],
+        "no_reference_found"
+    );
+}
+
+#[test]
 fn project_review_keeps_indirect_calls_and_autoloaded_helpers_off_the_list() {
     let root = std::env::temp_dir().join(format!("briarpatch-project-review-{}", process::id()));
     fs::create_dir(&root).unwrap();

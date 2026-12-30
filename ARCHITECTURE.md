@@ -356,6 +356,15 @@ resolution. An explicitly autoloaded file can expose helpers to templates
 or downstream packages, so keep its unreferenced functions uncertain.
 See the [review limits](docs/symbols.md#named-function-review).
 
+[Guarded strings](src/parser/types/guarded.rs) feed the same fingerprints.
+Keep literal lists local to a statement sequence. Require a strict
+`in_array` check, either alone or last in an `&&` chain. Match the same
+variable and literal key in a prefixed argument to the first statement
+of the positive branch. Only expand builtins resolved to global names.
+Bound the list even when a merge repeats its inputs. Indirect writes can
+invalidate a list at runtime, so never turn a generated name into a
+resolved reference or treat its absence as proof of dead code.
+
 ### Callback arguments
 
 A pair of strings can describe ordinary data. Only interpret it as a
