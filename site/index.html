@@ -4,15 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#03051e">
-  <title>Briarpatch · Keep your PHP code easy to change</title>
-  <meta name="description" content="Catch hard-to-follow logic, find duplicate code and spot PHP functions that may be unused. Run Briarpatch locally or in GitHub Actions.">
+  <title>Briarpatch · Catch tangled PHP before you merge</title>
+  <meta name="description" content="Catch tangled PHP before you merge. Spot complex functions, duplicate code and possibly unused functions locally or in GitHub Actions.">
   <link rel="icon" href="static/mark.svg">
   <link rel="preload" href="static/valley.webp" as="image">
   <link rel="stylesheet" href="static/style.css">
   <script defer src="static/site.js"></script>
+  <script defer src="static/scene.js"></script>
 </head>
 <body class="home">
-  <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="sky" aria-hidden="true">
+    <i></i><i></i><i></i><i></i><i></i><i></i>
+    <div class="valley">
+      <div class="moonlight"></div>
+      <svg class="breeze" viewBox="0 0 1672 941" preserveAspectRatio="none">
+        <path d="M75 484q85 10 159 -17t121 -3c40 15 36 -20 17 -16s-8 39 85 23"/>
+        <path d="M131 501q58 5 152 -24"/>
+        <path d="M1260 577q42 -4 121 -26t134 -3"/>
+      </svg>
+      <div class="rabbit"></div>
+      <div class="brambles"></div>
+    </div>
+  </div>
   <audio loop preload="none" src="static/firefly.mp3"></audio>
   <button class="music" hidden type="button" aria-pressed="false" aria-label="Music">
     <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -24,8 +37,8 @@
   </button>
   <main>
     <img class="brand" alt="Briarpatch" src="static/briarpatch-dark.svg" width="586" height="142">
-    <h1>Keep your PHP code easy to change.</h1>
-    <p>Catch hard-to-follow logic, find duplicate code and spot functions that may be unused.</p>
+    <h1>Catch tangled PHP before you merge.</h1>
+    <p>Flag new complexity in pull requests without having to clean up years of existing code first.</p>
     <div class="controls">
       <div class="install"><code>$command</code></div>
       <a class="setup" href="docs/homebrew/">Homebrew preview · Setup required ↗</a>
