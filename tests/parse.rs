@@ -1942,6 +1942,88 @@ function array_map(...$data) {}",
 }
 
 #[test]
+fn local_callbacks_require_a_stable_assignment_and_known_consumers() {
+    let root = std::env::temp_dir().join(format!("briarpatch-local-callbacks-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut source = String::from(
+        r"<?php namespace App;
+use function uasort as sortRows;
+class Example {
+    public function run($rows) {
+        $sort = [self::class, 'compare'];
+        sortRows($rows, $sort);
+        $cb = [$this, 'clean'];
+        foreach ($rows as $row) {
+            array_map($cb, $row);
+            array_map(array: $row, callback: ($cb));
+        }
+        $text = 'trim';
+        array_map($text, $rows);
+    }
+    private static function compare($a, $b) {}
+    private function clean($value) {}
+    private function spare() {}
+}
+",
+    );
+    let cases = [
+        "if ($ok) $cb = [$this, 'clean']; array_map($cb, $row);",
+        "$cb = 'trim'; $cb = $other; array_map($cb, $row);",
+        "$cb = 'trim'; $cb[1] = $other; array_map($cb, $row);",
+        "$cb = 'trim'; $alias =& $cb; array_map($cb, $row);",
+        "$cb = 'trim'; mutate($cb); array_map($cb, $row);",
+        "$cb = 'trim'; $f = function () use (&$cb) {}; array_map($cb, $row);",
+        "$cb = 'trim'; extract($row); array_map($cb, $row);",
+        "$cb = 'trim'; $$key = $other; array_map($cb, $row);",
+        "$cb = 'trim'; array_filter($row, $cb); array_map($cb, $row);",
+        "$cb = 'trim'; foreach ($row as $cb) {} array_map($cb, $row);",
+        "$cb = [$this, $method]; array_map($cb, $row);",
+        "$cb = 'trim'; try {} catch (Error $cb) {} array_map($cb, $row);",
+        "$cb = 'trim'; $cb = 'strval'; array_map($cb, $row);",
+        "$cb = 'trim'; do { array_map($cb, $row); $cb = $other; } while ($ok);",
+    ];
+    for (i, body) in cases.iter().enumerate() {
+        source.push_str(&format!(
+            "class Risk{i} {{ function run($row) {{ {body} }}
+             private function spare() {{}} }}\n"
+        ));
+    }
+    fs::write(root.join("cases.php"), source).unwrap();
+    fs::write(
+        root.join("shadow.php"),
+        "<?php namespace App; function array_filter($rows, &$callback) {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 4 + cases.len());
+    assert_eq!(sites[3]["name"], "trim");
+    for (i, method) in [1_usize, 2, 2].into_iter().enumerate() {
+        assert_eq!(sites[i]["method"], method, "{:?}", sites[i]);
+        assert_eq!(sites[i]["line"], [6, 9, 10][i]);
+        assert_eq!(sites[i]["form"], "expression");
+        assert_eq!(
+            report["symbols"][0]["methods"][method]["private_review"]["reachability"],
+            "entry_path"
+        );
+    }
+    assert_eq!(
+        report["symbols"][0]["methods"][3]["private_review"]["status"],
+        "no_reference_found"
+    );
+    for (i, body) in cases.iter().enumerate() {
+        assert_eq!(sites[i + 4]["kind"], "dynamic", "{body}");
+        assert_eq!(
+            report["symbols"][i + 1]["methods"][1]["private_review"]["reason"],
+            "dynamic_dispatch",
+            "{body}"
+        );
+    }
+}
+
+#[test]
 fn indirect_callbacks_only_guard_local_private_methods() {
     let root = std::env::temp_dir().join(format!("briarpatch-indirect-{}", process::id()));
     fs::create_dir(&root).unwrap();

@@ -26,8 +26,8 @@ while still failing incomplete scans.
 - A [rename study across eight more projects](research/linked.md) flagged
   none of 64 linked methods and 37 after their declarations changed.
   [Tracing conditional callbacks](research/linked.md#follow-up-after-tracing-conditional-callbacks)
-  raised that to 39 with all 64 originals still clear. Seven stored
-  callbacks remained uncertain.
+  raised that to 39. [Following local variables](research/linked.md#follow-up-after-tracing-local-callbacks)
+  raised it to 40 with all 64 originals still clear.
 - The [named function study](research/file-paths.md#named-functions-in-included-files)
   surfaced all five deliberate naming mistakes. The report shows where
   other files load a candidate's file.

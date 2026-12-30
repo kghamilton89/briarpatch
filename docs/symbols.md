@@ -320,9 +320,16 @@ so `'valid'` alone would look for a global function. The assignment to
   both methods count as possible calls. Each entry points to its own
   branch. In `$handler ?: 'trim'`, the first branch stays dynamic and
   the second names `trim`. Briarpatch never evaluates the condition.
-- Passing `$handler` to `call_user_func` gives an `expression` entry with
-  kind `dynamic`. It records a possible use with no target. Briarpatch
-  never evaluates the expression or traces it through assignments.
+- A local variable keeps `form` set to `expression` at the argument's
+  position. For example, after `$handler = [$this, 'clean'];`,
+  `array_map($handler, $rows)` can point to `clean`. This works for
+  literal names and method pairs assigned once at the top level of a
+  method and passed directly to the supported builtin functions.
+  The assigned expression must fit in 512 source bytes.
+- A reassignment anywhere in the method, a reference capture or passing
+  the variable to an unknown function keeps the argument `dynamic`.
+  Repeated uses must share the same namespace fallback. Lookup tables,
+  computed method names and conditional assignments stay unresolved.
 - If [argument unpacking](https://www.php.net/manual/en/functions.arguments.php)
   could supply the callback, `form` is `unpack`. The location points to the
   first such expression. An explicit `callback:` after it takes precedence.
@@ -356,7 +363,7 @@ line and column where the callee starts. Here it contains four entries.
 | --- | --- |
 | `trim($value)` | Neither `Library\trim` nor `trim` is indexed. PHP builtins live outside this source scan. |
 | `tidy($value)` | The import expands to `Library\clean`, with `target` 0 in `functions`. |
-| `$format(label(' Invoice '))` | A `dynamic` call. The report does not trace variable assignments. |
+| `$format(label(' Invoice '))` | A `dynamic` call. Direct variable calls stay unresolved. |
 | `label(' Invoice ')` | `App\label` points to `functions[1]`. The global fallback `label` is `not_indexed`. |
 
 For a call with kind `function`, read `names` in

@@ -71,6 +71,8 @@ impl Collector<'_> {
                 pending.push(choice.else_expr);
                 pending.push(choice.then_expr.unwrap_or(choice.condition));
                 continue;
+            } else if let Some(value) = self.local_callbacks.remove(&expr.span.start) {
+                (Form::Expression, value)
             } else if let Some(callback) = self.callback_value(expr) {
                 callback
             } else {
@@ -162,6 +164,20 @@ impl Collector<'_> {
         Some(value)
     }
 
+    // A computed receiver or method name may have changed before use.
+    pub(super) fn stable_callback(&self, expr: &Expr<'_, '_>) -> Option<CallbackValue> {
+        let (_, target) = self.callback_value(expr)?;
+        match target {
+            CallbackValue::Function(_)
+            | CallbackValue::Method {
+                receiver: Receiver::This { .. } | Receiver::Current { .. } | Receiver::Named { .. },
+                name: Some(_),
+                ..
+            } => Some(target),
+            _ => None,
+        }
+    }
+
     fn callback_value(&self, expr: &Expr<'_, '_>) -> Option<(Form, CallbackValue)> {
         match &unwrapped(expr).kind {
             ExprKind::String(text) => {
@@ -209,7 +225,7 @@ impl Collector<'_> {
 
 // An explicit named callback can follow an unpack. Otherwise the first
 // spread before or at the callback slot may supply it, even by name.
-fn callback_slot<'a, 'arena, 'src>(
+pub(super) fn callback_slot<'a, 'arena, 'src>(
     args: &'a [Arg<'arena, 'src>],
     position: usize,
 ) -> Option<&'a Arg<'arena, 'src>> {
@@ -269,7 +285,7 @@ fn skip_callback(kind: &ExprKind<'_, '_>) -> bool {
 }
 
 // These builtins all name the parameter $callback.
-fn callback_position(builtin: &str) -> Option<usize> {
+pub(super) fn callback_position(builtin: &str) -> Option<usize> {
     match builtin {
         "array_map" | "call_user_func" | "call_user_func_array" | "register_shutdown_function" => {
             Some(0)

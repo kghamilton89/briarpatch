@@ -105,6 +105,22 @@ The individual and combined runs still agreed on every label. The combined
 runs surfaced one more downstream helper, `fixAssert`, because both
 branches call it. Disconnecting either branch alone left it reachable.
 
+## Follow-up after tracing local callbacks
+
+The same scan traced **59 of 64** original methods and flagged none.
+After the renames it flagged **40 of 64**. Individual and combined runs
+agreed on all labels. Five callbacks stored in a lookup table still
+lack an entry path.
+
+Both new paths came from PhpSpreadsheet. The scan traced `replaceR1C1`
+through two uses of `$pregCallback` and `columnDimensionCompare` through
+`uasort`. After the renames only the first surfaced. In the second class,
+[`getBreaks` reuses a variable for two different callbacks](https://github.com/PHPOffice/PhpSpreadsheet/blob/fd6fd8d7d191784006caa454d02573b7bc15a9e6/src/PhpSpreadsheet/Worksheet/Worksheet.php#L1827-L1835).
+That reassignment keeps those calls dynamic and protects the class's
+private methods. Giving the second assignment and its use a separate
+variable in a temporary copy surfaced the renamed method. The reported
+score excludes that extra change.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -127,6 +143,7 @@ done < research/calibration/linked.txt
 python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/release/briarpatch"
 ```
 
-For the follow-up, run `cargo build --locked --release` in the current
-checkout and repeat `python3.12 -B research/calibration/linked.py "$study"`
-using the same archives.
+For the conditional callback results use revision `1a32d1a`. For the local
+callback results use this revision. In each checkout build with
+`cargo build --locked --release` and repeat
+`python3.12 -B research/calibration/linked.py "$study"` using the same archives.

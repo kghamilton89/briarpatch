@@ -399,8 +399,17 @@ unrelated string would hide isolated recursive calls.
 
 Keep the callback site even when the argument is computed. A method
 array can provide a receiver while leaving the method name unknown.
-Record both facts. A bare variable supplies only a location and the
-surrounding builtin. Neither can establish that a declaration is unused.
+Record both facts. A variable can inherit a literal callback from a
+single top-level assignment in a method. Use the whole-body binding
+check below and key the result by the argument's source offset. Only
+decode a string or pair of at most 512 source bytes per use. Keep the
+original expression location and resolve the target in the normal pass.
+
+A callback slot is a safe read only if every use shares the same
+namespace fallback or all are explicit global calls. A local replacement
+could otherwise take the variable by reference and change its value
+before the next call. The existing shadowing check drops all uses with
+the same replacement together.
 See the [symbol resolution review](research/symbols.md) for examples.
 
 ### Private method review
