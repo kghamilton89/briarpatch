@@ -6,6 +6,7 @@ if (music) {
   music.onclick = async () => {
     if (track.paused) {
       try {
+        if (track.error) track.load();
         await track.play();
       } catch {
         music.title = "Retry music";
@@ -17,7 +18,7 @@ if (music) {
   };
   function updateMusic() {
     music.setAttribute("aria-pressed", String(!track.paused));
-    music.title = track.paused ? "Play music" : "Pause music";
+    music.title = track.error ? "Retry music" : track.paused ? "Play music" : "Pause music";
   }
   track.onplaying = track.onpause = updateMusic;
   updateMusic();
