@@ -1845,6 +1845,7 @@ class Example {
         $cb = $this->{'format'}(...);
         Closure::{'fromCallable'}([1 => 'save', 0 => $this]);
         array_filter(...$args, callback: ['0' => $this, 'check']);
+        array_filter([], array(__CLASS__, 'keep'));
     }
     private function load() {}
     private static function boot() {}
@@ -1853,6 +1854,7 @@ class Example {
     private function check($value) {}
     private function isolated() { $this->{'isolated'}(); }
     private function unused() {}
+    private static function keep($value) {}
 }",
     )
     .unwrap();
@@ -1867,6 +1869,7 @@ class Example {
         ("callable_references", 0, 3),
         ("callback_arguments", 0, 4),
         ("callback_arguments", 1, 5),
+        ("callback_arguments", 2, 8),
     ] {
         let site = &report[field][index];
         assert_eq!(site["method"], target, "{site:?}");
@@ -1910,6 +1913,7 @@ fn indirect_callbacks_only_guard_local_private_methods() {
         ),
         ("Late", "return [static::class, $name];", "uncertain"),
         ("Stored", "return [Stored::class, $name];", "uncertain"),
+        ("Magic", "return [__CLASS__, $name];", "uncertain"),
         ("Packed", "return [$this, ...$args];", "uncertain"),
         ("Shadow", "array_map(...$args);", "no_reference_found"),
         (
@@ -2266,6 +2270,7 @@ fn private_review_follows_nested_trait_hints_without_inventing_call_targets() {
             abstract private function required();
             public function entry() {
                 $this->RUN();
+                call_user_func([__CLASS__, 'boot']);
                 return [self::boot(...), [$this, 'handle']];
             }
         }
@@ -2276,6 +2281,9 @@ fn private_review_follows_nested_trait_hints_without_inventing_call_targets() {
     let report = symbols(&root, 0);
     fs::remove_dir_all(&root).unwrap();
     let methods = &report["symbols"][0]["methods"];
+    let callback = &report["callback_arguments"][0];
+    assert_eq!(callback["status"], "unknown_scope");
+    assert!(callback["receiver"]["scope"].is_null());
     let review = |i: usize| &methods[i]["private_review"];
     for i in [0, 2, 3, 4] {
         assert_eq!(review(i)["status"], "uncertain");

@@ -21,6 +21,8 @@ while still failing incomplete scans.
   16 known removals and none of the 21 methods with callers. Tracing
   [calls in included templates](research/removals.md#follow-up-after-tracing-template-calls)
   cleared five false alarms without changing any of those results.
+  [Reviewing the other six candidates](research/removals.md#reviewing-the-six-remaining-candidates)
+  exposed a gap in `__CLASS__` callback lookup in an earlier revision.
 - The [named function study](research/file-paths.md#named-functions-in-included-files)
   surfaced all five deliberate naming mistakes. The report shows where
   other files load a candidate's file.
