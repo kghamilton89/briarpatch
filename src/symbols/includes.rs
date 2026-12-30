@@ -6,7 +6,15 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+#[derive(Clone, Copy)]
+pub enum Context {
+    File,
+    Method((u32, u32)),
+    Detached,
+}
+
 pub struct Include {
+    pub context: Context,
     pub kind: &'static str,
     pub line: u32,
     pub column: u32,
@@ -21,6 +29,8 @@ pub enum Operand {
 
 #[derive(Serialize)]
 pub struct Link {
+    #[serde(skip)]
+    pub(super) context: Context,
     pub(crate) kind: &'static str,
     pub(crate) line: u32,
     pub(crate) column: u32,
@@ -106,6 +116,7 @@ pub fn collect(entries: &[Entry]) -> Vec<Site<Link>> {
             links.push(Site {
                 path: relative_path(path),
                 item: Link {
+                    context: site.context,
                     kind: site.kind,
                     line: site.line,
                     column: site.column,

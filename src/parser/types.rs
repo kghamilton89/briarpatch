@@ -10,7 +10,7 @@ use super::SourceMap;
 use super::source::literal_name;
 use super::{Diagnostic, Parsed, qualified};
 use crate::symbols::callables::{Function, FunctionName, FunctionReason, ProjectHints, Reference};
-use crate::symbols::includes::{Include, Operand};
+use crate::symbols::includes::{Context, Include, Operand};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
@@ -40,7 +40,10 @@ pub(super) fn collect(
         project_hints,
         names: NameResolver::new(),
         parsed: Parsed::default(),
-        scope: Scope::default(),
+        scope: Scope {
+            file_scope: true,
+            ..Scope::default()
+        },
         depth: 0,
         closure_calls: HashSet::new(),
         bound_closures: HashMap::new(),
@@ -73,6 +76,7 @@ pub(super) fn collect(
 
 #[derive(Clone, Copy, Default)]
 struct Scope {
+    file_scope: bool,
     owner: Option<usize>,
     method: Option<(u32, u32)>,
     has_this: bool,
@@ -437,6 +441,7 @@ impl Collector<'_> {
             }
         }
         Call {
+            file_scope: self.scope.file_scope,
             caller: self.scope.method,
             operator,
             receiver,
@@ -582,6 +587,11 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
                 self.laravel_base_path(operand, "base_path", line, column);
                 self.parsed.includes.push(Include {
+                    context: match (self.scope.owner, self.scope.method) {
+                        (Some(_), Some(position)) => Context::Method(position),
+                        _ if self.scope.file_scope => Context::File,
+                        _ => Context::Detached,
+                    },
                     kind: match kind {
                         IncludeKind::Include => "include",
                         IncludeKind::IncludeOnce => "include_once",

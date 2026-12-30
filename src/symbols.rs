@@ -128,6 +128,7 @@ pub fn resolve(
     references: &mut [Site<Relation<ClassUse>>],
     calls: &mut [Site<methods::Call>],
     callables: &mut callables::Evidence,
+    includes: &[Site<includes::Link>],
 ) -> TypeIndex {
     let mut index = TypeIndex::new();
     for (position, symbol) in symbols.iter().enumerate() {
@@ -162,6 +163,6 @@ pub fn resolve(
         site.item.lookup = site.item.resolve(symbols, &index);
     }
     callables.resolve(symbols, &index);
-    private::review(symbols, &index, calls, callables);
+    private::review(symbols, &index, calls, callables, includes);
     index
 }

@@ -45,6 +45,8 @@ impl Operator {
 #[derive(Serialize)]
 pub struct Call {
     #[serde(skip)]
+    pub file_scope: bool,
+    #[serde(skip)]
     pub caller: Option<(u32, u32)>,
     #[serde(skip_serializing_if = "Operator::is_scoped")]
     pub operator: Operator,

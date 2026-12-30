@@ -196,6 +196,7 @@ impl Report {
                 &mut class_references,
                 &mut calls,
                 &mut callables,
+                &file_includes,
             );
             if inspect_laravel {
                 laravel.resolve_actions(&symbols, &types);

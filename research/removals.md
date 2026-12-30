@@ -70,10 +70,23 @@ class Panel {
 self::tabs();
 ```
 
-Both files parse, but the result for `tabs` is the same as if the call
-were absent. Moving the call directly into `render` produces `entry_path`.
-A fix needs to preserve which class included the file so that unrelated
-methods with the same name stay independent.
+At `80e7ddc`, both files parsed but `tabs` had `no_reference_found`.
+Moving the call directly into `render` produced `entry_path`.
+
+### Follow-up after tracing template calls
+
+[Private review](../docs/symbols.md#private-method-review) now follows
+`self::tabs()` back to `render`. Removing the call restores
+`no_reference_found`. Replaying the same 14 snapshots changed only the
+five WooCommerce methods above, each from `no_reference_found` to
+`entry_path` in both revisions. The WooCommerce candidate counts fell
+from 7 → 6 to **2 → 1**. The one method removed upstream still appeared
+before its removal. All 16 removal labels and 21 controls kept their
+original results.
+
+To compare with the historical run below, build the current checkout
+with `cargo build --locked --release` and rerun
+`python3.12 -B research/calibration/removals.py "$study"` in the same shell.
 
 ## Limits
 

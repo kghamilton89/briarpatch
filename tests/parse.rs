@@ -1948,6 +1948,66 @@ fn indirect_callbacks_only_guard_local_private_methods() {
 }
 
 #[test]
+fn included_self_calls_follow_the_including_method_and_only_its_class() {
+    let root = std::env::temp_dir().join(format!("briarpatch-template-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("panel.php"),
+        r"<?php
+class Panel {
+    public static function render() { include __DIR__ . '/view.php'; }
+    private static function tabs() { self::details(); }
+    private static function details() {}
+    private static function unrelated() {}
+}
+class Archive {
+    private static function render() { require_once __DIR__ . '/view.php'; }
+    private static function tabs() {}
+}
+class Other { private static function tabs() {} }
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("view.php"),
+        r"<?php
+include_once __DIR__ . '/part.php';
+function separate() { require __DIR__ . '/other.php'; }
+class Widget { public static function run() { self::unrelated(); } }
+",
+    )
+    .unwrap();
+    fs::write(root.join("other.php"), "<?php self::unrelated();").unwrap();
+    fs::write(
+        root.join("part.php"),
+        "<?php require __DIR__ . '/tabs.php'; include_once __DIR__ . '/view.php';",
+    )
+    .unwrap();
+    let tabs = root.join("tabs.php");
+    fs::write(&tabs, "<?php self::TABS();").unwrap();
+    let report = symbols(&root, 0);
+    fs::write(&tabs, "<?php").unwrap();
+    let removed = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let review =
+        |ty: usize, method: usize| &report["symbols"][ty]["methods"][method]["private_review"];
+    assert_eq!(review(0, 1)["reachability"], "entry_path");
+    assert_eq!(review(0, 2)["reachability"], "entry_path");
+    assert_eq!(review(0, 3)["status"], "no_reference_found");
+    assert_eq!(review(1, 0)["status"], "no_reference_found");
+    assert_eq!(review(1, 1)["reachability"], "no_entry_path");
+    assert_eq!(review(1, 1)["private_callers"], serde_json::json!([0]));
+    assert_eq!(review(2, 0)["status"], "no_reference_found");
+    for ty in [0, 1] {
+        assert_eq!(
+            removed["symbols"][ty]["methods"][1]["private_review"]["status"],
+            "no_reference_found"
+        );
+    }
+}
+
+#[test]
 fn bound_closures_guard_only_matching_private_calls_across_files() {
     let root = std::env::temp_dir().join(format!("briarpatch-bound-{}", process::id()));
     fs::create_dir(&root).unwrap();
