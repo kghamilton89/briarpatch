@@ -481,6 +481,14 @@ complete. Apply the hint to a unique class or trait. A computed name puts
 all its potential targets in doubt. Metadata inspection alone creates no
 call edge.
 
+[Wrapper leads](docs/symbols.md#calls-through-wrappers) stay outside
+the call graph. Require a unique wrapper class that constructs a PHP
+reflector and calls `invoke` or `invokeArgs` inside `__call`. For a
+factory, check that the class declares the public static method. Keep
+the lead only when normal method lookup finds no implementation.
+These signals can come from unrelated objects. A shared method name
+alone cannot establish which class receives a forwarded call.
+
 Trait consumers may appear in other files. Collect case-insensitive
 fingerprints of method declarations, calls and plausible literal names
 per trait. This keeps arbitrary string contents out of the index. A hash

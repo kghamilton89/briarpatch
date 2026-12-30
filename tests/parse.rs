@@ -2484,6 +2484,79 @@ foreach ((new Inspect(Report::class))->getMethods() as $method) {
 }
 
 #[test]
+fn reflection_wrappers_give_review_locations_without_claiming_a_target() {
+    let root = std::env::temp_dir().join(format!("briarpatch-wrapper-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php
+use Support\Access as Probe;
+class Alpha { private function refresh() {} private function stop() {} }
+class Beta { private function refresh() {} private function stop() {} }
+function test($service) {
+    $p = Probe::wrap($service->get());
+    @$p->stop();
+    Probe::wrap(new Alpha())->REFRESH();
+    $service->refresh();
+    $p = Probe::wrap(new Beta());
+    $p = $service;
+    $p->refresh();
+    Probe::wrap($service)->wrap($service);
+    (new Ordinary($service))->stop();
+    Probe::missing($service)->stop();
+    (new Probe(new Alpha()))?->stop();
+}
+class Ordinary { function __call($method, $args) { return $this->invoke($method); } }
+";
+    fs::write(root.join("a.php"), source).unwrap();
+    let wrapper = r"<?php namespace Support;
+use ReflectionClass as Inspector;
+class Access {
+    public static function wrap($object) { return new self($object); }
+    public function __construct(private $object) {}
+    public function __call($name, $args) {
+        $method = (new Inspector($this->object))->getMethod($name);
+        return $method->invokeArgs($this->object, $args);
+    }
+}";
+    fs::write(root.join("z.php"), wrapper).unwrap();
+    let report = symbols(&root, 0);
+    let text = parse_with(&root, "--private-methods");
+    fs::write(root.join("broken.php"), "<?php function (").unwrap();
+    let incomplete = symbols(&root, 2);
+    fs::write(root.join("broken.php"), wrapper).unwrap();
+    let duplicate = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php").unwrap();
+    fs::write(root.join("z.php"), wrapper.replace("invokeArgs", "inspect")).unwrap();
+    let inspection = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["possible_wrapper_calls"].as_array().unwrap();
+    assert_eq!(sites.len(), 3, "{sites:?}");
+    assert_eq!(sites[0]["wrapper"], r"Support\Access");
+    assert_eq!(sites[0]["name"], "stop");
+    assert_eq!(sites[0]["line"], 7);
+    assert_eq!(sites[0]["column"], 10);
+    assert!(sites[0].get("argument_class").is_none());
+    assert_eq!(sites[1]["argument_class"], "Alpha");
+    assert_eq!(sites[1]["line"], 8);
+    assert_eq!(sites[2]["argument_class"], "Alpha");
+    assert_eq!(sites[2]["line"], 16);
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert_eq!(
+        text.matches("Possible reflection wrapper").count(),
+        3,
+        "{text}"
+    );
+    assert!(text.contains(r"Support\Access at a.php:16:"), "{text}");
+    assert!(text.contains(r"Support\Access at a.php:8:"), "{text}");
+    assert!(text.contains(r"Support\Access at a.php:7:10"), "{text}");
+    assert!(text.contains("(advisory): 4, uncertain: 0"));
+    for other in [incomplete, duplicate, inspection] {
+        assert!(other.get("possible_wrapper_calls").is_none());
+    }
+}
+
+#[test]
 fn private_reflection_guards_only_the_inspected_class_and_propagates_uncertainty() {
     let root = std::env::temp_dir().join(format!("briarpatch-reflection-{}", process::id()));
     fs::create_dir(&root).unwrap();

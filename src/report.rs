@@ -146,6 +146,7 @@ impl Report {
         let mut symbols = Vec::new();
         let mut class_references = Vec::new();
         let mut calls = Vec::new();
+        let mut wrapper_calls = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
                 let path = relative_path(&entry.path);
@@ -162,6 +163,7 @@ impl Report {
                 }
                 class_references.extend(sites(&path, &mut file.class_references));
                 calls.extend(sites(&path, &mut file.calls));
+                wrapper_calls.extend(sites(&path, &mut file.wrapper_calls));
                 if inspect_laravel {
                     laravel
                         .actions
@@ -203,6 +205,8 @@ impl Report {
                 laravel.collect_commands(&composer, &symbols, &types, &calls);
                 laravel.collect_policies(&composer, &symbols, &types);
             }
+            wrapper_calls.retain(|site| site.item.plausible(&symbols, &types));
+            callables.possible_wrapper_calls = wrapper_calls;
             drop(types);
             report.file_reachability = roots.map(|roots| {
                 files::trace(

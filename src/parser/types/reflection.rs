@@ -1,16 +1,26 @@
 //! Keep reflection lookups separate from calls. PHP can use the same
 //! object to inspect metadata or invoke the method much later.
-use super::{Collector, Expr, ExprKind, Receiver, argument, callbacks, literal_name, unwrapped};
-use crate::symbols::callables::Reflection;
-use php_ast::{ArgKind, BinaryOp};
+use super::{
+    Collector, Expr, ExprKind, Receiver, Stmt, StmtKind, argument, callbacks, identifier,
+    literal_name, unwrapped,
+};
+use crate::symbols::callables::{Reflection, WrapperCall};
+use php_ast::{ArgKind, AssignOp, BinaryOp, MethodCallExpr};
 
 impl Collector<'_> {
-    pub(super) fn reflected_method(&self, expr: &Expr<'_, '_>) -> Option<Reflection> {
+    pub(super) fn reflected_method(&mut self, expr: &Expr<'_, '_>) -> Option<Reflection> {
         let (owner, method) = match &expr.kind {
             ExprKind::New(new) => {
                 let Receiver::Named { name } = self.receiver(new.class) else {
                     return None;
                 };
+                if let Some(owner) = self.scope.owner
+                    && ["ReflectionClass", "ReflectionObject", "ReflectionMethod"]
+                        .iter()
+                        .any(|ty| name.eq_ignore_ascii_case(ty))
+                {
+                    self.parsed.types[owner].wrapper.constructs_reflector = true;
+                }
                 if !name.eq_ignore_ascii_case("ReflectionMethod") {
                     return None;
                 }
@@ -32,6 +42,7 @@ impl Collector<'_> {
                 )
             }
             ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) => {
+                self.observe_wrapper(call);
                 let ExprKind::Identifier(id) = &call.method.kind else {
                     return None;
                 };
@@ -72,6 +83,94 @@ impl Collector<'_> {
             _ => return None,
         };
         Some(self.reflection_site(expr, class, method.and_then(literal).as_deref()))
+    }
+
+    fn observe_wrapper(&mut self, call: &MethodCallExpr<'_, '_>) {
+        if let Some(owner) = self.scope.owner
+            && !self.scope.in_closure
+            && (identifier(call.method, "invoke") || identifier(call.method, "invokeArgs"))
+            && let Some(method) = self.parsed.types[owner].methods.last()
+            && self.scope.method == Some((method.line, method.column))
+            && !method.is_static
+            && method.name.eq_ignore_ascii_case("__call")
+        {
+            self.parsed.types[owner].wrapper.invokes_in_call = true;
+        }
+        self.wrapper_call(call.object, call);
+    }
+
+    // Only pair adjacent statements in the same list. Never carry the
+    // assignment over another write, a branch or a nested function.
+    pub(super) fn adjacent_wrapper(&mut self, previous: &Stmt<'_, '_>, stmt: &Stmt<'_, '_>) {
+        let StmtKind::Expression(first) = &previous.kind else {
+            return;
+        };
+        let ExprKind::Assign(assign) = &first.kind else {
+            return;
+        };
+        let next = match &stmt.kind {
+            StmtKind::Expression(expr) | StmtKind::Return(Some(expr)) => unwrapped(expr),
+            _ => return,
+        };
+        let next = match &next.kind {
+            ExprKind::ErrorSuppress(inner) => unwrapped(inner),
+            _ => next,
+        };
+        if let ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) = &next.kind
+            && let ExprKind::Variable(var) = &unwrapped(call.object).kind
+            && let ExprKind::Variable(target) = &assign.target.kind
+            && var.as_str() == target.as_str()
+            && assign.op == AssignOp::Assign
+            && !assign.by_ref
+        {
+            self.wrapper_call(assign.value, call);
+        }
+    }
+
+    fn wrapper_call(&mut self, source: &Expr<'_, '_>, call: &MethodCallExpr<'_, '_>) {
+        let (class, factory, args) = match &unwrapped(source).kind {
+            ExprKind::New(new) => (new.class, None, &new.args),
+            ExprKind::StaticMethodCall(factory) => {
+                let ExprKind::Identifier(id) = &factory.method.kind else {
+                    return;
+                };
+                (factory.class, Some(id.as_str()), &factory.args)
+            }
+            _ => return,
+        };
+        let [arg] = &args[..] else { return };
+        let ArgKind::Value(value) = &arg.kind else {
+            return;
+        };
+        let ExprKind::Identifier(method) = &call.method.kind else {
+            return;
+        };
+        let Receiver::Named { name: wrapper } = self.receiver(class) else {
+            return;
+        };
+        // An arbitrary string passed to a factory may be data, even when
+        // it looks like a class name. Only use explicit class syntax.
+        let value = unwrapped(value);
+        let argument_class = match &value.kind {
+            ExprKind::String(_) => None,
+            _ => match self.callback_receiver(value) {
+                Some(Receiver::Named { name }) => Some(name),
+                Some(Receiver::This { scope } | Receiver::Current { scope }) => scope,
+                _ => None,
+            },
+        };
+        let (line, column) = self
+            .map
+            .offset_to_line_col(call.method.span.start)
+            .to_one_based();
+        self.parsed.wrapper_calls.push(WrapperCall {
+            wrapper,
+            factory: factory.map(str::to_owned),
+            argument_class,
+            name: method.as_str().to_owned(),
+            line,
+            column,
+        });
     }
 
     fn excludes_private(&self, filter: &Expr<'_, '_>) -> bool {

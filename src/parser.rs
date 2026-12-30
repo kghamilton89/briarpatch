@@ -71,6 +71,7 @@ pub struct Parsed {
     pub function_calls: Vec<crate::symbols::callables::Reference>,
     pub references: Vec<crate::symbols::callables::Reference>,
     pub callbacks: Vec<crate::symbols::callables::Callback>,
+    pub wrapper_calls: Vec<crate::symbols::callables::WrapperCall>,
     pub reflections: Vec<crate::symbols::callables::Reflection>,
 }
 

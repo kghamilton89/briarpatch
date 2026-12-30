@@ -416,6 +416,26 @@ It resolves class imports and recognises literal runtime class names.
 It does not trace stored reflectors, infer unknown object types or follow
 variable assignments. A lookup can still go undetected.
 
+### Calls through wrappers
+
+When reviewing a private method, check any “Possible reflection wrapper”
+location shown by `--private-methods`. For example, a test may call
+`$probe->refresh()` right after `$probe = Access::wrap($service)`.
+The call could reach a private `refresh` on the service. Check which
+object the test passed in and how the wrapper handles the method name.
+
+On a complete scan, `--symbols` lists these leads in the optional
+`possible_wrapper_calls` array. Each gives the wrapper class, method
+name, path, line and column. The optional `argument_class` identifies
+a class in the argument, for example `new Service()`. The text review
+shows one lead per candidate, preferring a matching class over an
+unknown one. The candidate stays on the list.
+
+Include the wrapper source in the scan. Briarpatch checks a single
+argument to a constructor or static factory, followed by a method call
+in the chain or the very next statement. It can miss wrappers hidden
+behind other helpers or intervening statements.
+
 ## File includes
 
 Run `briarpatch parse <directory> --symbols` at the package root. The

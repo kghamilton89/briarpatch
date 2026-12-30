@@ -16,7 +16,12 @@ impl Collector<'_> {
     pub(super) fn statements(&mut self, statements: &[Stmt<'_, '_>]) -> Walk {
         let mut lists = Lists::new();
         let has_guard = statements.iter().any(|s| matches!(s.kind, StmtKind::If(_)));
+        let mut previous = None;
         for stmt in statements {
+            if let Some(prior) = previous {
+                self.adjacent_wrapper(prior, stmt);
+            }
+            previous = Some(stmt);
             self.visit_stmt(stmt)?;
             if !has_guard {
                 continue;
