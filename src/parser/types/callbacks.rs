@@ -5,7 +5,7 @@ use super::{
     literal_name, unwrapped,
 };
 use crate::symbols::callables::{Callback, CallbackValue, Form};
-use php_ast::{Arg, ArgKind, ArrayElement, ArrayElementKind, FunctionCallExpr};
+use php_ast::{Arg, ArgKind, ArrayElement, ArrayElementKind, FunctionCallExpr, MagicConstKind};
 
 impl Collector<'_> {
     pub(super) fn callback_argument(
@@ -167,6 +167,18 @@ impl Collector<'_> {
     pub(super) fn callback_receiver(&self, owner: &Expr<'_, '_>) -> Option<Receiver> {
         match &owner.kind {
             ExprKind::String(class) => class_string(&literal_name(class.as_bytes())),
+            ExprKind::MagicConst(MagicConstKind::Class) => {
+                let Some(owner) = self.scope.owner else {
+                    return Some(Receiver::Dynamic);
+                };
+                // In a trait, __CLASS__ names the consuming class.
+                let scope = if self.in_trait() {
+                    None
+                } else {
+                    self.parsed.types[owner].name.clone()
+                };
+                Some(Receiver::Current { scope })
+            }
             ExprKind::ClassConstAccess(access) => match &access.member.kind {
                 ExprKind::Identifier(id) if id.as_str().eq_ignore_ascii_case("class") => {
                     Some(self.receiver(access.class))

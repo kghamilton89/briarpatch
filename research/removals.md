@@ -88,11 +88,39 @@ To compare with the historical run below, build the current checkout
 with `cargo build --locked --release` and rerun
 `python3.12 -B research/calibration/removals.py "$study"` in the same shell.
 
+## Reviewing the six remaining candidates
+
+We searched the full after-revision archives for each method name, checked
+the callers against the declaring class and compared upstream history.
+We found no further false alarms. These are retrospective observations,
+separate from the original 37 labels.
+
+| Candidate | Evidence |
+| --- | --- |
+| Shopware [`convertToOperationId` and `convertToHumanReadable`](https://github.com/shopware/shopware/blob/9bd942342c2d3a8a2fa6164de92505f71f7ee2ff/src/Core/Framework/Api/ApiDefinition/Generator/OpenApi/OpenApiDefinitionSchemaBuilder.php#L496-L509) | The first calls the second. Neither has a caller outside the pair. The path builder uses its own copies. A [later change](https://github.com/shopware/shopware/commit/d9bb5e27280447c9b48178d46f20e4dcece995bd) removed just these two methods from the schema builder. |
+| Shopware [`ShopService::setSystemConfig`](https://github.com/shopware/shopware/blob/9bd942342c2d3a8a2fa6164de92505f71f7ee2ff/src/Recovery/Install/src/Service/ShopService.php#L356-L386) | The installer calls the injected configuration service directly. A [larger installer rewrite](https://github.com/shopware/shopware/commit/5b7cda0bd7da770a4b38dfa81fd54eb071462637) removed the helper. This is the weakest evidence because the rewrite also removed active code. |
+| PrestaShop `getFormattedLanguageCode` | [Changing the importer](https://github.com/PrestaShop/PrestaShop/commit/fa92cfe10dc83a811dc5fa82fd5634b41681e915) removed its caller. The method went from `entry_path` to `no_reference_found` across that change. |
+| PrestaShop [`generateHtaccessOnMultiViews`](https://github.com/PrestaShop/PrestaShop/blob/1e070c0f6d75d3c2a021ea6fab4148b7b4373d31/src/Adapter/Tools.php#L127-L168) | Both public wrappers call the legacy API directly. PrestaShop [removed both private helpers](https://github.com/PrestaShop/PrestaShop/commit/d0f9edeb15b7c1b249d8b7fdb692987d3270f6f2) in a later cleanup. |
+| WooCommerce `filter_non_variation_attributes` | [The original callback](https://github.com/woocommerce/woocommerce/blob/2992e22507cf5785decf0b51d29a14d43c719dd6/plugins/woocommerce/includes/admin/meta-boxes/class-wc-meta-box-product-data.php#L190-L191) disappeared in [a change to the variations panel](https://github.com/woocommerce/woocommerce/commit/ab770510c16cef13dda57e63ba761ff2a772b42c). The [declaration remained](https://github.com/woocommerce/woocommerce/blob/76be1df957374bb931a97a0bd0d3059f1872e5ad/plugins/woocommerce/includes/admin/meta-boxes/class-wc-meta-box-product-data.php#L167-L178). |
+
+### Replaying the WooCommerce callback
+
+At `00db98c`, Briarpatch treated both `array(__CLASS__, 'method')` callbacks
+as possible names. With [class-aware callback lookup](../docs/symbols.md#string-and-array-callbacks),
+both filters have an entry path in the parent revision. After the change,
+only `filter_variation_attributes` retains one. Its sibling has
+`no_reference_found`. The two scans each covered 623 PHP files.
+
+To repeat this check, run `briarpatch parse plugins/woocommerce/includes --symbols`
+at each linked revision and inspect `WC_Meta_Box_Product_Data`. The original
+14 snapshots retained the same private candidate lists. Four private methods
+in each WooCommerce snapshot moved from uncertain to `entry_path`.
+
 ## Limits
 
 We deliberately selected known removals. Seven came from one Shopware
-change. The 21 controls cover visible callers, and six other
-candidates still need independent review. This sample cannot estimate
+change. The 21 controls cover visible callers. A later deletion alone
+cannot establish that a method was unused. This sample cannot estimate
 the false-positive rate on a new project. Keep findings advisory,
 especially where [reflection can hide calls](private-methods.md#enforcement-decision).
 

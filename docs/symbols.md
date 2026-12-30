@@ -307,6 +307,9 @@ so `'valid'` alone would look for a global function. The assignment to
   when it finds a declaration of that local function.
 - Supported values include `'ClassName::method'`, `[$this, 'method']`
   and `[$this->bill, 'send']` for a [typed property](#instance-calls).
+  In a named class, `[__CLASS__, 'keep']` looks up `keep` on that class.
+  Inside a trait, [`__CLASS__`](https://www.php.net/manual/en/language.constants.magic.php)
+  depends on the consuming class, so the callback has `unknown_scope`.
   In a two-item array the receiver goes at index 0 and the method at
   index 1. Literal keys work in either order, including numeric strings
   such as `[1 => 'save', '0' => $this]`. An unknown receiver stays dynamic.
