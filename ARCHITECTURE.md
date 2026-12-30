@@ -116,7 +116,7 @@ The [GitHub Action](action.yml) uses the runner's Node runtime and built-in
 modules. It builds from its own checkout and invokes the same CLI as a local
 check. The [adapter](scripts/action.cjs) translates the JSON report into
 file and line annotations, prefixes paths for nested projects and preserves
-the CLI exit code. The original report retains UTF-8 byte columns and
+the CLI exit code. The original report retains source byte columns and
 evidence. The native jobs exercise the Action against the sample project.
 
 The [release assembly](scripts/assemble.py) combines the three verified

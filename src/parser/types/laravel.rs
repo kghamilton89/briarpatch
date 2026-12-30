@@ -59,7 +59,11 @@ impl Collector<'_> {
         let ExprKind::String(text) = &unwrapped(value).kind else {
             return;
         };
-        let Some(path) = text.to_str().filter(|s| s.starts_with("routes/")) else {
+        let Some(path) = text
+            .to_str()
+            .and_then(crate::parser::original_utf8)
+            .filter(|s| s.starts_with("routes/"))
+        else {
             return;
         };
         let Reference::Function { names, .. } = self.function_reference(call.name) else {

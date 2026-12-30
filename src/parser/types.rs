@@ -4,6 +4,8 @@ mod classes;
 mod laravel;
 mod reflection;
 
+use super::SourceMap;
+use super::source::literal_name;
 use super::{Diagnostic, Parsed, qualified};
 use crate::symbols::callables::{Function, FunctionHints, FunctionName, FunctionReason, Reference};
 use crate::symbols::includes::{Include, Operand};
@@ -19,7 +21,6 @@ use php_ast::{
     resolve::{NameContext, NameResolver, ResolvedName, SpecialClass},
     visitor::{self, Visitor},
 };
-use php_rs_parser::source_map::SourceMap;
 use std::{
     collections::{HashMap, HashSet},
     ops::ControlFlow,
@@ -104,7 +105,7 @@ fn include_operand(expr: &Expr<'_, '_>) -> Operand {
         let ExprKind::String(text) = &unwrapped(op.right).kind else {
             return Operand::Dynamic;
         };
-        let Some(part) = text.to_str() else {
+        let Some(part) = text.to_str().and_then(super::original_utf8) else {
             return Operand::Dynamic;
         };
         parts.push(part);
@@ -369,16 +370,18 @@ impl Collector<'_> {
                 // The visitor will see this literal again as a child. It
                 // already represents this call, not a second possible use.
                 self.scope.method_literal = Some(unwrapped(method).span.start);
-                text.to_str()
-                    .filter(|s| callbacks::identifier(s))
-                    .map(str::to_owned)
+                let name = literal_name(text.as_bytes());
+                callbacks::identifier(&name).then(|| name.into_owned())
             }
             _ => None,
         };
         if name.is_none() {
             if let Some(owner) = self.scope.owner {
                 let (prefix, suffix) = method_edges(method);
-                self.parsed.types[owner].hints.computed_use(prefix, suffix);
+                self.parsed.types[owner].hints.computed_use(
+                    literal_name(prefix).as_bytes(),
+                    literal_name(suffix).as_bytes(),
+                );
             }
         } else if self.in_trait()
             || matches!(
@@ -580,14 +583,15 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 }
             }
             ExprKind::String(text) if self.scope.method_literal != Some(expr.span.start) => {
-                if let Some(value) = text.to_str() {
-                    if let Some(name) = callbacks::qualified_literal(value) {
-                        self.function_hints.record(name);
-                    }
-                    let method = value.rsplit_once("::").map_or(value, |(_, method)| method);
-                    if callbacks::identifier(method) {
-                        self.possible_use(Some(method));
-                    }
+                let value = literal_name(text.as_bytes());
+                if let Some(name) = callbacks::qualified_literal(&value) {
+                    self.function_hints.record(name);
+                }
+                let method = value
+                    .rsplit_once("::")
+                    .map_or(value.as_ref(), |(_, method)| method);
+                if callbacks::identifier(method) {
+                    self.possible_use(Some(method));
                 }
             }
             ExprKind::StaticMethodCall(call) => {

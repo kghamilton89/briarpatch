@@ -91,8 +91,9 @@ discovery and read times should not be used to rank parsers. See the
   the worker and retain only Briarpatch-owned findings and source ranges
   after the arena resets. Do not copy the full AST into a second tree.
 - Treat diagnostics, truncated error lists, unreadable files and unsupported
-  encodings as incomplete analysis. The current experiment reads UTF-8 only.
-  Define the handling of other encodings before claiming broader support.
+  encodings as incomplete analysis. The original experiment read UTF-8 only.
+  The [source adapter](../src/parser/source.rs) now preserves individual
+  non-UTF-8 bytes under the [file selection rules](reference.md#check-project-discovery-and-parsing).
 - Re-run the cases on upgrades. Reopen this decision if a supported syntax
   feature loses locations, malformed code silently passes, required fixes
   stall upstream or a representative workload reverses the trade-off.

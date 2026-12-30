@@ -1,8 +1,8 @@
 use super::Diagnostic;
+use super::SourceMap;
 use crate::duplication::Token;
 use php_ast::Span;
 use php_lexer::{Lexer, TokenKind};
-use php_rs_parser::source_map::SourceMap;
 use std::collections::HashMap;
 
 pub(super) struct TokenRanges {

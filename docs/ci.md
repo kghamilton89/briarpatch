@@ -284,7 +284,7 @@ report. Treat missing, truncated or unsupported reports as failures.
 In schema version 1, `parsed` counts successfully analysed PHP files and
 `ignored` counts skipped entries. Use the lengths of `findings` and `errors`
 for violation and error counts. Paths are relative to the project root and
-use forward slashes. Lines and UTF-8 byte columns start at one.
+use forward slashes. Lines and source byte columns start at one.
 
 Each finding includes `path`, `line`, `column`, `rule`, `symbol`, `score`,
 `limit` and an array of evidence in source order.

@@ -153,9 +153,15 @@ project-relative path and why an entry was ignored.
 briarpatch parse /path/to/project --list
 ```
 
-- The scanner reads regular `.php` files as UTF-8, including hidden files.
+- The scanner reads regular `.php` files, including hidden files.
   Extension matching is case-insensitive. It uses the PHP 8.5 grammar
   offline without running PHP or loading the application.
+- PHP names can contain bytes outside UTF-8. Reports spell each such byte
+  in hexadecimal, for example `⟦A9⟧`. A literal `⟦` in source doubles to
+  `⟦⟦` so distinct names stay separate. Use the reported spelling in
+  exceptions. Columns count bytes in the original file.
+  A non-UTF-8 file with a NUL byte or without a recognised PHP opening
+  tag still makes the scan incomplete.
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
   and directories named `.git`, `vendor` or `node_modules`. Each skipped
   directory counts once. Git ignore rules do not affect selection.
@@ -164,7 +170,7 @@ briarpatch parse /path/to/project --list
   read the root `composer.json`. Its mappings never change file selection.
 - Plain `parse` and `--list` print the summary to standard output and
   errors to standard error. The first parser diagnostic for each failed
-  file includes a one-based line and UTF-8 byte column when available.
+  file includes a one-based line and source byte column when available.
   Other files are still checked.
 - Exit `0` means the parser accepted every selected file. Exit `2` means
   discovery, reading or parsing failed, or no PHP files were selected.

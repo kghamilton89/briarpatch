@@ -102,9 +102,7 @@ fn read_command(parser: &mut Parser, path: &Path) -> std::io::Result<Option<Outc
     if bytes.contains(&0) {
         return Ok(Some(Outcome::Ignored("binary PHP command")));
     }
-    let source = String::from_utf8(bytes)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    Ok(Some(parse_source(parser, &source)))
+    Ok(Some(parse_source(parser, &bytes)))
 }
 
 fn php_header(prefix: &[u8]) -> bool {
@@ -140,18 +138,18 @@ fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
     {
         return Outcome::Ignored("Blade template");
     }
-    let source = match fs::read_to_string(path) {
+    let source = match fs::read(path) {
         Ok(source) => source,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
     parse_source(parser, &source)
 }
 
-fn parse_source(parser: &mut Parser, source: &str) -> Outcome {
+fn parse_source(parser: &mut Parser, source: &[u8]) -> Outcome {
     match parser.parse(source) {
         Ok(mut file) => {
-            file.php_command = source.starts_with("#!")
-                && php_header(&source.as_bytes()[..source.len().min(COMMAND_HEADER_BYTES)]);
+            file.php_command = source.starts_with(b"#!")
+                && php_header(&source[..source.len().min(COMMAND_HEADER_BYTES)]);
             Outcome::Parsed(Box::new(file))
         }
         Err(error) => Outcome::Diagnostic(error),

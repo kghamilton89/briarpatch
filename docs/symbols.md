@@ -30,7 +30,7 @@ after their use.
 The [JSON envelope](ci.md#json-report) includes a `symbols` array ordered
 by project-relative path and source location. Each entry gives the
 declaration's `path`, `line`, `column`, `kind`, `name` and `relations`.
-Lines and UTF-8 byte columns start at one. Named classes, interfaces,
+Lines and source byte columns start at one. Named classes, interfaces,
 traits and enums point to the identifier. Anonymous classes have a null
 name and point to the expression. They can refer to named types.
 
@@ -893,7 +893,7 @@ alone gives `not_found` in production and `matched` in development.
 | `not_found` | A mapping applied but no matching path was found in the scan. |
 | `unmapped` | No directory applies to this name. |
 | `ignored` | A skipped path, including a symlink, prevents a reliable selection. |
-| `unsupported_path` | A directory uses a parent component, absolute path or colon. Its contents are unknown. |
+| `unsupported_path` | A directory uses a parent component, absolute path or colon, or the class name requires a non-UTF-8 path. |
 
 The scanner treats both slash styles as separators. It uses only paths
 already discovered under the root. A missing manifest or absent mappings
