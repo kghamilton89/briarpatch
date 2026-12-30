@@ -50,7 +50,7 @@ fn check_depth(depth: usize, map: &SourceMap, span: Span) -> ControlFlow<Diagnos
 
 pub enum Analysis<'a> {
     Parse,
-    Symbols(&'a mut crate::symbols::callables::FunctionHints),
+    Symbols(&'a mut crate::symbols::callables::ProjectHints),
     Check(&'a Config, Option<&'a mut Declarations>),
 }
 

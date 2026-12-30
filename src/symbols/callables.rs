@@ -151,10 +151,16 @@ impl FunctionName {
     }
 }
 
+#[derive(Default)]
+pub struct ProjectHints {
+    pub functions: FunctionHints,
+    pub bound_scopes: HashMap<String, super::private::Hints>,
+}
+
 #[derive(Default, Serialize)]
 pub struct Evidence {
     #[serde(skip)]
-    pub function_hints: FunctionHints,
+    pub hints: ProjectHints,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub functions: Vec<Site<Function>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -225,7 +231,7 @@ impl Evidence {
     }
 
     fn review_functions(&mut self, index: FunctionIndex) {
-        let hints = std::mem::take(&mut self.function_hints);
+        let hints = std::mem::take(&mut self.hints.functions);
         for (name, positions) in index {
             let ambiguous = positions.len() > 1;
             for position in positions {

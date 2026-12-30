@@ -1,4 +1,5 @@
 mod bindings;
+mod bound;
 mod callbacks;
 mod classes;
 mod laravel;
@@ -7,7 +8,7 @@ mod reflection;
 use super::SourceMap;
 use super::source::literal_name;
 use super::{Diagnostic, Parsed, qualified};
-use crate::symbols::callables::{Function, FunctionHints, FunctionName, FunctionReason, Reference};
+use crate::symbols::callables::{Function, FunctionName, FunctionReason, ProjectHints, Reference};
 use crate::symbols::includes::{Include, Operand};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
@@ -15,9 +16,9 @@ use crate::symbols::methods::{
 use crate::symbols::{ClassUse, Declaration, Kind, Link, Relation, Resolution, private::Hints};
 use bindings::Body;
 use php_ast::{
-    BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember,
-    EnumMemberKind, Expr, ExprKind, Ident, IncludeKind, MagicConstKind, MethodDecl, Name, Program,
-    Span, Stmt, StmtKind, StringPart, TraitAdaptationKind, TraitUseDecl,
+    Arg, ArgKind, BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind,
+    EnumMember, EnumMemberKind, Expr, ExprKind, Ident, IncludeKind, MagicConstKind, MethodDecl,
+    Name, Program, Span, Stmt, StmtKind, StringPart, TraitAdaptationKind, TraitUseDecl,
     resolve::{NameContext, NameResolver, ResolvedName, SpecialClass},
     visitor::{self, Visitor},
 };
@@ -31,16 +32,17 @@ type Walk = ControlFlow<Diagnostic>;
 pub(super) fn collect(
     program: &Program<'_, '_>,
     map: &SourceMap,
-    function_hints: &mut FunctionHints,
+    project_hints: &mut ProjectHints,
 ) -> Result<Parsed, Diagnostic> {
     let mut collector = Collector {
         map,
-        function_hints,
+        project_hints,
         names: NameResolver::new(),
         parsed: Parsed::default(),
         scope: Scope::default(),
         depth: 0,
         closure_calls: HashSet::new(),
+        bound_closures: HashMap::new(),
         parameter_receivers: HashMap::new(),
         property_types: HashMap::new(),
     };
@@ -74,17 +76,19 @@ struct Scope {
     method: Option<(u32, u32)>,
     has_this: bool,
     method_literal: Option<u32>,
+    bound: Option<u32>,
 }
 
 struct Collector<'a> {
     map: &'a SourceMap,
-    function_hints: &'a mut FunctionHints,
+    project_hints: &'a mut ProjectHints,
     names: NameResolver,
     parsed: Parsed,
     scope: Scope,
     depth: usize,
     // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
+    bound_closures: HashMap<u32, String>,
     parameter_receivers: HashMap<u32, String>,
     property_types: HashMap<usize, HashMap<String, String>>,
 }
@@ -94,6 +98,25 @@ fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'ar
         expr = inner;
     }
     expr
+}
+
+fn identifier(expr: &Expr<'_, '_>, expected: &str) -> bool {
+    matches!(&expr.kind, ExprKind::Identifier(id) if id.as_str().eq_ignore_ascii_case(expected))
+}
+
+fn argument<'a, 'arena, 'src>(
+    args: &'a [Arg<'arena, 'src>],
+    index: usize,
+    name: &str,
+) -> Option<&'a Expr<'arena, 'src>> {
+    let arg = args
+        .iter()
+        .find(|a| a.name.as_ref().is_some_and(|n| n.parts_slice() == [name]))
+        .or_else(|| args.get(index).filter(|a| a.name.is_none()))?;
+    match &arg.kind {
+        ArgKind::Value(value) => Some(unwrapped(value)),
+        _ => None,
+    }
 }
 
 fn include_operand(expr: &Expr<'_, '_>) -> Operand {
@@ -162,9 +185,7 @@ impl Collector<'_> {
         let (line, column) = self.map.offset_to_line_col(offset).to_one_based();
         self.scope = Scope {
             owner: Some(self.parsed.types.len()),
-            method: None,
-            has_this: false,
-            method_literal: None,
+            ..Scope::default()
         };
         self.parsed.types.push(Declaration {
             kind,
@@ -341,9 +362,23 @@ impl Collector<'_> {
             .is_some_and(|i| self.parsed.types[i].kind == Kind::Trait)
     }
 
+    fn method_hints(&mut self) -> Option<&mut Hints> {
+        if let Some(offset) = self.scope.bound {
+            let class = self.bound_closures.get(&offset)?;
+            return self.project_hints.bound_scopes.get_mut(class);
+        }
+        Some(&mut self.parsed.types[self.scope.owner?].hints)
+    }
+
     fn possible_use(&mut self, name: Option<&str>) {
-        if let Some(owner) = self.scope.owner {
-            self.parsed.types[owner].hints.possible_use(name);
+        // An arbitrary function variable inside a bound closure gives no
+        // method evidence for its external scope. Computed method calls
+        // themselves still go through method_use, even without a name.
+        if self.scope.bound.is_some() && name.is_none() {
+            return;
+        }
+        if let Some(hints) = self.method_hints() {
+            hints.possible_use(name);
         }
     }
 
@@ -375,15 +410,8 @@ impl Collector<'_> {
             }
             _ => None,
         };
-        if name.is_none() {
-            if let Some(owner) = self.scope.owner {
-                let (prefix, suffix) = method_edges(method);
-                self.parsed.types[owner].hints.computed_use(
-                    literal_name(prefix).as_bytes(),
-                    literal_name(suffix).as_bytes(),
-                );
-            }
-        } else if self.in_trait()
+        let possible = self.in_trait()
+            || (self.scope.bound.is_some() && !matches!(receiver, Receiver::Named { .. }))
             || matches!(
                 receiver,
                 Receiver::Dynamic
@@ -391,11 +419,21 @@ impl Collector<'_> {
                     | Receiver::Property { .. }
                     | Receiver::LateStatic
                     | Receiver::This { scope: None }
-            )
-        {
-            // A typed parameter or property can hold a subclass. Keep the name hint
-            // even when lookup on its declared type finds a candidate.
-            self.possible_use(name.as_deref());
+            );
+        if let Some(hints) = self.method_hints() {
+            if let Some(name) = &name {
+                // A parameter or property can hold a subclass even when lookup
+                // on the declared type finds a candidate.
+                if possible {
+                    hints.possible_use(Some(name));
+                }
+            } else {
+                let (prefix, suffix) = method_edges(method);
+                hints.computed_use(
+                    literal_name(prefix).as_bytes(),
+                    literal_name(suffix).as_bytes(),
+                );
+            }
         }
         Call {
             caller: self.scope.method,
@@ -530,6 +568,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.depth += 1;
         let outer = self.scope;
         self.expression_class(expr);
+        self.observe_binding(expr);
         if let Some(reflection) = self.reflected_method(expr) {
             self.parsed.reflections.push(reflection);
         }
@@ -585,7 +624,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             ExprKind::String(text) if self.scope.method_literal != Some(expr.span.start) => {
                 let value = literal_name(text.as_bytes());
                 if let Some(name) = callbacks::qualified_literal(&value) {
-                    self.function_hints.record(name);
+                    self.project_hints.functions.record(name);
                 }
                 let method = value
                     .rsplit_once("::")

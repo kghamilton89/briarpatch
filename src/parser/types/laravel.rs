@@ -4,7 +4,7 @@ mod actions;
 mod policies;
 use super::{
     Collector, Expr, ExprKind, NameContext, NameResolver, Operand, Receiver, Reference,
-    ResolvedName, include_operand, unwrapped,
+    ResolvedName, identifier, include_operand, unwrapped,
 };
 use crate::symbols::laravel::{ConfigPath, ProviderList, Registration, Source};
 use php_ast::{
@@ -209,10 +209,6 @@ fn registrar(method: &Expr<'_, '_>, args: &[Arg<'_, '_>]) -> bool {
     matches!(id.as_str(), "prefix" | "middleware" | "domain")
         && arg.name.is_none()
         && matches!(arg.kind, ArgKind::Value(_))
-}
-
-fn identifier(expr: &Expr<'_, '_>, expected: &str) -> bool {
-    matches!(&expr.kind, ExprKind::Identifier(id) if id.as_str().eq_ignore_ascii_case(expected))
 }
 
 // Only consider an array returned by the file itself. A return inside a

@@ -111,7 +111,7 @@ impl Report {
     // Only the JSON report requests file tracing. An empty slice keeps automatic roots.
     pub fn scan_symbols(root: &Path, entry_points: Option<&[String]>) -> Self {
         let mut callables = callables::Evidence::default();
-        let mut entries = project::scan(root, Analysis::Symbols(&mut callables.function_hints));
+        let mut entries = project::scan(root, Analysis::Symbols(&mut callables.hints));
         let composer = match composer::inspect(root, &entries) {
             Ok(evidence) => evidence,
             Err(error) => {

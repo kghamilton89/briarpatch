@@ -1,8 +1,8 @@
 //! Keep reflection lookups separate from calls. PHP can use the same
 //! object to inspect metadata or invoke the method much later.
-use super::{Collector, Expr, ExprKind, Receiver, callbacks, literal_name, unwrapped};
+use super::{Collector, Expr, ExprKind, Receiver, argument, callbacks, literal_name, unwrapped};
 use crate::symbols::callables::Reflection;
-use php_ast::{Arg, ArgKind, BinaryOp};
+use php_ast::{ArgKind, BinaryOp};
 
 impl Collector<'_> {
     pub(super) fn reflected_method(&self, expr: &Expr<'_, '_>) -> Option<Reflection> {
@@ -115,21 +115,6 @@ impl Collector<'_> {
 fn literal<'a>(expr: &'a Expr<'_, '_>) -> Option<std::borrow::Cow<'a, str>> {
     match &expr.kind {
         ExprKind::String(text) => Some(literal_name(text.as_bytes())),
-        _ => None,
-    }
-}
-
-fn argument<'a, 'arena, 'src>(
-    args: &'a [Arg<'arena, 'src>],
-    index: usize,
-    name: &str,
-) -> Option<&'a Expr<'arena, 'src>> {
-    let arg = args
-        .iter()
-        .find(|a| a.name.as_ref().is_some_and(|n| n.parts_slice() == [name]))
-        .or_else(|| args.get(index).filter(|a| a.name.is_none()))?;
-    match &arg.kind {
-        ArgKind::Value(value) => Some(unwrapped(value)),
         _ => None,
     }
 }
