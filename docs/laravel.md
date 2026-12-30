@@ -33,8 +33,10 @@ Controller counts cover local registrations matched in the web and API
 route files of BookStack and LinkAce. Koel's count covers only its
 Subsonic endpoint map. A controller can serve many routes. For example,
 [one BookStack route](https://github.com/BookStackApp/BookStack/blob/cfeb035548fb944d68902d10fb7038ca744fcdcc/routes/web.php#L173)
-names `ajaxDestroy`, which we could not find declared in that controller.
-The file is reachable. The scan does not verify dispatch to each method.
+names `ajaxDestroy`. The file is reachable, but the
+[controller action](symbols.md#laravel-controller-actions) has status
+`unresolved_relation`. The scan could not follow every parent or trait
+needed to finish looking up that method.
 
 ## What the trace follows
 

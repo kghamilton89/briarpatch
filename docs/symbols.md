@@ -605,7 +605,7 @@ The array is omitted when there are no matches.
 | Registration | Supported form | Limits |
 | --- | --- | --- |
 | `base_path` | A PHP include or require, including `_once` forms, directly loading `base_path('routes/web.php')`. The location points to the include keyword. | Assumes the application base is the scan root. Skips computed paths and competing global or applicable namespaced helpers. The ordinary `file_includes` record stays dynamic. |
-| `group` | `Route::group([], base_path('routes/web.php'))` or `Route::prefix('v1')->middleware('api')->group(base_path('routes/api.php'))`. The location points to `group`. | Requires `Illuminate\Support\Facades\Route`, including an imported alias. Takes positional arguments and the same literal path and helper checks as `base_path`. The direct form needs an array literal. A chain may contain only `prefix` or `middleware`, each with one argument. |
+| `group` | `Route::group([], base_path('routes/web.php'))` or `Route::prefix('v1')->middleware('api')->group(base_path('routes/api.php'))`. The location points to `group`. | Requires `Illuminate\Support\Facades\Route`, including an imported alias. Takes positional arguments and the same literal path and helper checks as `base_path`. The direct form needs an array literal. A chain may contain `prefix`, `middleware` and `domain`, each with one argument. |
 | `web`, `api`, `commands`, `channels` | A named argument of `Application::configure(...)->withRouting(...)` in `bootstrap/app.php`. The location points to the argument value. | Requires `__DIR__` followed by literal path fragments. Skips array values and calls with positional arguments or unpacking. A named `using` argument suppresses only `web` and `api` unless its value is a literal `null`. |
 
 When an application supplies its own routing callback, Laravel still
@@ -619,6 +619,38 @@ Only a reachable source can extend `file_reachability` through
 which leads to `routes/web.php`. Removing that include leaves the
 registration visible but breaks this path. Briarpatch does not boot the
 application or determine which routes run.
+
+### Laravel controller actions
+
+To find routes that refer to a controller method, run
+`briarpatch parse . --symbols` at the Laravel application root and
+inspect `laravel_actions`. For example, put this in `routes/web.php`.
+
+```php
+<?php
+use App\Http\Controllers\InvoiceController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/invoices', [InvoiceController::class, 'index']);
+```
+
+Look for `name` equal to `index`. The path, line and byte column point to
+the opening bracket. The receiver names the controller. When the status
+is `candidate`, `target` and `method` identify the [possible declaration](#method-lookup),
+which may belong to a parent class or trait. A registration can appear
+even if its file has no traced entry path. It cannot prove the method runs.
+
+- Supported calls use positional arguments on the imported or fully
+  qualified Route facade. Use `get`, `post`, `put`, `patch`, `delete`,
+  `options`, `any` or `match`, optionally after `prefix`, `middleware`
+  or `domain`. The direct form also supports `Route::fallback(...)`.
+- A controller class constant alone selects `__invoke`. In a two-item
+  list, a variable controller or computed method leaves the target
+  `dynamic`. A known method name is preserved.
+- Resource routes, string actions, keyed arrays and argument unpacking
+  are outside this check. The array is omitted for incomplete scans,
+  projects without a production requirement on `laravel/framework`
+  and scans without recognised actions.
 
 ### Configured entry points
 

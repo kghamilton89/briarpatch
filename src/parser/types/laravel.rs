@@ -1,5 +1,6 @@
 //! Collect syntax only. Project metadata and competing helper declarations
 //! are available once all files have been scanned.
+mod actions;
 mod policies;
 use super::{
     Collector, Expr, ExprKind, NameContext, NameResolver, Operand, Receiver, Reference,
@@ -82,7 +83,7 @@ impl Collector<'_> {
         });
     }
 
-    pub(super) fn laravel_static_group(&mut self, call: &StaticMethodCallExpr<'_, '_>) {
+    pub(super) fn laravel_static_route(&mut self, call: &StaticMethodCallExpr<'_, '_>) {
         if identifier(call.method, "group")
             && let [attributes, file] = &call.args[..]
             && attributes.name.is_none()
@@ -91,6 +92,10 @@ impl Collector<'_> {
             && self.route_facade(call.class)
         {
             self.group_file(call.method, file);
+        } else if let Some(action) = actions::argument(call.method, &call.args, true)
+            && self.route_facade(call.class)
+        {
+            self.controller_action(action);
         }
     }
 
@@ -134,6 +139,12 @@ impl Collector<'_> {
                 && self.route_builder(call.object)
             {
                 self.group_file(call.method, file);
+            }
+            return;
+        }
+        if let Some(action) = actions::argument(call.method, &call.args, false) {
+            if self.route_builder(call.object) {
+                self.controller_action(action);
             }
             return;
         }
@@ -191,7 +202,7 @@ fn registrar(method: &Expr<'_, '_>, args: &[Arg<'_, '_>]) -> bool {
     let ExprKind::Identifier(id) = &method.kind else {
         return false;
     };
-    matches!(id.as_str(), "prefix" | "middleware")
+    matches!(id.as_str(), "prefix" | "middleware" | "domain")
         && arg.name.is_none()
         && matches!(arg.kind, ArgKind::Value(_))
 }
