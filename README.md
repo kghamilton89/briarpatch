@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Catch tangled PHP before you merge.</strong><br>
-  Flag new complexity in pull requests without having to clean up years of existing code first.
+  Flag overly complex logic, duplicate code and functions that may be unused.
 </p>
 
 <p align="center">

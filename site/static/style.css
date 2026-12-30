@@ -62,10 +62,17 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   place-items: center;
   text-align: center;
   isolation: isolate;
-  padding: 60px 20px max(34svh, 115px);
+  padding: 60px 0 max(34svh, 115px);
 }
-.home main { max-width: 100%; text-shadow: 0 2px 6px #00042c; }
-.brand { display: block; width: min(460px, 51vw, 51svh); height: auto; margin: auto; }
+.home main {
+  min-width: 0;
+  width: 100%;
+  padding-inline: 20px;
+  overflow-x: clip;
+  text-shadow: 0 2px 6px #00042c;
+}
+.brand img { display: block; width: 100%; height: auto; }
+.brand { position: relative; width: min(460px, 51vw, 51svh); margin: auto; }
 .home h1 {
   margin: clamp(16px, 3.2svh, 36px) 0 9px;
   color: var(--cream);
@@ -131,15 +138,17 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   position: absolute;
   top: 24px;
   right: 28px;
-  height: 40px;
-  padding: 0 13px;
-  font-size: 16px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   background: #0a0c29de;
   border-color: #3f4974;
   color: #ebebff;
 }
 .music[aria-pressed=true] { color: var(--mint); }
-.music[aria-pressed=false] .on, .music[aria-pressed=true] .off { display: none; }
+.home .music svg { width: 24px; }
+.music[aria-pressed=false] .speaker { transform: translateX(-4px); }
+.music[aria-pressed=true] .mute { display: none; }
 .sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
 /* Keep the sprites and the scenery in the same 1672 × 941 coordinate system. */
 .valley {
@@ -188,7 +197,7 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   width: 14%;
   height: 24%;
   background: radial-gradient(ellipse, #ffe7a865, #ffca7c20 38%, transparent 70%);
-  animation: glow 5s ease-in-out infinite alternate;
+  animation: glow 7.5s ease-in-out infinite alternate;
 }
 @keyframes glow { from { opacity: .14; } to { opacity: .9; } }
 .moonlight::after {
@@ -200,23 +209,29 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   height: 9%;
   background: #fff3c0;
   clip-path: polygon(40% 0,60% 0,60% 40%,100% 40%,100% 60%,60% 60%,60% 100%,40% 100%,40% 60%,0 60%,0 40%,40% 40%);
-  animation: twinkle 5s steps(5) infinite alternate;
+  animation: twinkle 7.5s steps(5) infinite alternate;
 }
 @keyframes twinkle { 0%, 74% { transform: scale(0); } 95%, 100% { transform: scale(1); } }
-.home .breeze { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; }
-.breeze path {
-  stroke: #b7eeff;
-  stroke-width: 2;
-  stroke-dasharray: 100 650;
-  opacity: 0;
-  animation: gust 14s linear infinite;
+.brand::before, .brand::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  top: 62%;
+  transform: translateY(-50%);
+  width: clamp(180px, 50vw - 50%, 480px);
+  aspect-ratio: 120 / 32;
+  background: url(gust.png) 0 center / 3300% 100% no-repeat;
+  image-rendering: pixelated;
+  opacity: .8;
+  animation: gust 7.5s steps(32) infinite;
 }
-.breeze path:nth-child(2) { animation-delay: .32s; }
-.breeze path:last-child { animation-delay: 7s; }
+/* Tuck the inner edge under the wordmark and carry the same gust out the far side. */
+.brand::before { right: calc(100% - 9px); }
+.brand::after { top: 45%; left: calc(100% - 9px); animation-delay: 1.65s; }
 @keyframes gust {
-  0% { stroke-dashoffset: 100; }
-  4%, 9% { opacity: .36; }
-  15%, 100% { stroke-dashoffset: -540; opacity: 0; }
+  0% { background-position-x: 0%; }
+  32%, 100% { background-position-x: 100%; }
 }
 .sky i {
   position: absolute;
@@ -224,7 +239,7 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   width: 3px;
   height: 3px;
   box-shadow: 0 0 7px 3px #ffd65f8f;
-  animation: drift 6s ease-in-out infinite alternate;
+  animation: drift 7.5s ease-in-out infinite alternate;
 }
 .sky i:nth-child(1) { left: 18%; bottom: 28%; }
 .sky i:nth-child(2) { left: 12%; bottom: 19%; animation-delay: -2s; }
@@ -257,14 +272,14 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
     height: 80px;
     background: url(valley.webp) -110px -38px / 836px auto no-repeat;
     mask-image: radial-gradient(black 42%, transparent 70%);
-    animation: moon 5s ease-in-out infinite alternate;
+    animation: moon 7.5s ease-in-out infinite alternate;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sky::before, .sky i, .moonlight, .moonlight::after, .breeze path { animation: none; }
+  .sky::before, .sky i, .moonlight, .moonlight::after, .brand::before, .brand::after { animation: none; }
 }
 @media (max-width: 660px) {
-  .home { padding-inline: 16px; }
+  .home main { padding-inline: 16px; }
   .music { top: 14px; right: 15px; }
   .brand { width: min(77vw, 350px); }
   .home h1 { font-size: clamp(22px, 6vw, 29px); }
@@ -282,11 +297,15 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   .install code { letter-spacing: -.055em; }
 }
 @media (max-height: 600px) and (orientation: landscape) {
-  .home { padding: 26px 15px 100px; }
-  .brand { width: 230px; }
-  .home h1 { margin-top: 13px; }
-  .controls { margin-top: 12px; }
-  .setup { margin-bottom: 10px; }
+  .home { padding: 12px 0 max(34svh, 126px); }
+  .brand { width: min(230px, 49svh); }
+  .home h1 { margin: 8px 0 5px; font-size: 20px; }
+  .home p { font-size: 14px; line-height: 1.3; }
+  .controls { margin-top: 9px; }
+  .install { padding-block: 0; }
+  .setup { margin: 4px auto 8px; }
+  .key { height: 38px; }
+  .music { top: 10px; right: 12px; }
 }
 
 /* Documentation */

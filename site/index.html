@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#03051e">
   <title>Briarpatch · Catch tangled PHP before you merge</title>
-  <meta name="description" content="Catch tangled PHP before you merge. Spot complex functions, duplicate code and possibly unused functions locally or in GitHub Actions.">
+  <meta name="description" content="Catch tangled PHP before you merge. Flag overly complex logic, duplicate code and functions that may be unused.">
   <link rel="icon" href="static/mark.svg">
   <link rel="preload" href="static/valley.webp" as="image">
   <link rel="stylesheet" href="static/style.css">
@@ -17,28 +17,23 @@
     <i></i><i></i><i></i><i></i><i></i><i></i>
     <div class="valley">
       <div class="moonlight"></div>
-      <svg class="breeze" viewBox="0 0 1672 941" preserveAspectRatio="none">
-        <path d="M75 484q85 10 159 -17t121 -3c40 15 36 -20 17 -16s-8 39 85 23"/>
-        <path d="M131 501q58 5 152 -24"/>
-        <path d="M1260 577q42 -4 121 -26t134 -3"/>
-      </svg>
       <div class="rabbit"></div>
       <div class="brambles"></div>
     </div>
   </div>
-  <audio loop preload="none" src="static/firefly.mp3"></audio>
+  <audio loop preload="none" src="static/moonlit-wood.mp3"></audio>
   <button class="music" hidden type="button" aria-pressed="false" aria-label="Music">
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M1 7h4V5h2V3h3v14H7v-2H5v-2H1z"/>
-      <path class="off" d="M12 7h2v2h2V7h2v2h-2v2h2v2h-2v-2h-2v2h-2v-2h2V9h-2z"/>
-      <path class="on" d="M12 7h2v6h-2zm3-3h2v2h-2zm2 2h2v8h-2zm-2 8h2v2h-2z"/>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path class="speaker" d="M6 9h4V7h2V5h2V3h3v18h-3v-2h-2v-2h-2v-2H6z"/>
+      <path class="mute" d="M15 8h3v3h3V8h3v3h-3v3h3v3h-3v-3h-3v3h-3v-3h3v-3h-3z"/>
     </svg>
-    <span>Music off</span>
   </button>
   <main>
-    <img class="brand" alt="Briarpatch" src="static/briarpatch-dark.svg" width="586" height="142">
+    <div class="brand">
+      <img alt="Briarpatch" src="static/briarpatch-dark.svg" width="586" height="142">
+    </div>
     <h1>Catch tangled PHP before you merge.</h1>
-    <p>Flag new complexity in pull requests without having to clean up years of existing code first.</p>
+    <p>Flag overly complex logic, duplicate code and functions that may be unused.</p>
     <div class="controls">
       <div class="install"><code>$command</code></div>
       <a class="setup" href="docs/homebrew/">Homebrew preview · Setup required ↗</a>

@@ -6,9 +6,10 @@ if (music) {
   music.onclick = async () => {
     if (track.paused) {
       try {
+        if (track.error) track.load();
         await track.play();
       } catch {
-        music.querySelector("span").textContent = "Retry music";
+        music.title = "Retry music";
         document.querySelector('[role="status"]').textContent = "Could not play music.";
       }
     } else {
@@ -17,9 +18,10 @@ if (music) {
   };
   function updateMusic() {
     music.setAttribute("aria-pressed", String(!track.paused));
-    music.querySelector("span").textContent = track.paused ? "Music off" : "Music on";
+    music.title = track.error ? "Retry music" : track.paused ? "Play music" : "Pause music";
   }
   track.onplaying = track.onpause = updateMusic;
+  updateMusic();
 }
 
 const menu = document.querySelector(".menu");
