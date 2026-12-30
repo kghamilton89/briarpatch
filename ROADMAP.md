@@ -35,6 +35,8 @@ while still failing incomplete scans.
   Controlled changes exposed four missed links when a local variable
   was assigned inside a branch or loop. [Following those assignments](research/callback-holdout.md#follow-up-after-tracing-assignments-inside-blocks)
   recovered all four links and left all seven data-only controls clear.
+  [Reviewing the seven original candidates](research/callback-holdout.md#reviewing-the-seven-candidates)
+  found six likely unused methods and one called through a test wrapper.
 - The [named function study](research/file-paths.md#named-functions-in-included-files)
   surfaced all five deliberate naming mistakes. The report shows where
   other files load a candidate's file.
