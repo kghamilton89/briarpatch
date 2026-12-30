@@ -31,11 +31,7 @@ impl Collector<'_> {
         // Only seed local assignments in methods. A closure may already
         // have captured a variable by reference.
         if let Body::Method(block) = body {
-            for stmt in block.stmts.iter() {
-                if let Some((name, binding)) = local_binding(stmt, review_closures) {
-                    uses.bindings.insert(name.to_owned(), binding);
-                }
-            }
+            uses.seed_locals(block, review_closures);
         }
         for param in params {
             let Some(name) = param.name.as_str() else {
@@ -112,10 +108,9 @@ const NON_LOCALS: &[&str] = &[
     "php_errormsg",
 ];
 
-// Called only for top-level statements. A conditional assignment may
-// leave an earlier callable in place on another path.
 fn local_binding<'a>(
     stmt: &'a Stmt<'_, '_>,
+    block_end: u32,
     review_closures: bool,
 ) -> Option<(&'a str, Binding<'a>)> {
     let StmtKind::Expression(expr) = &stmt.kind else {
@@ -138,6 +133,7 @@ fn local_binding<'a>(
         }
         _ if callback_literal(value) => Binding::Callback {
             start,
+            block_end,
             value,
             calls: Vec::new(),
             fallback: None,
@@ -160,6 +156,7 @@ fn callback_literal(value: &Expr<'_, '_>) -> bool {
 enum Binding<'a> {
     Callback {
         start: u32,
+        block_end: u32,
         value: &'a Expr<'a, 'a>,
         calls: Vec<u32>,
         fallback: Option<String>,
@@ -189,7 +186,45 @@ struct Uses<'a> {
     depth: usize,
 }
 
-impl Uses<'_> {
+impl<'a> Uses<'a> {
+    // Collect candidates before checking the whole method for conflicting
+    // uses, including aliases made before the block. Only seed assignments
+    // directly in a statement list, never a bare single-statement branch.
+    fn seed_locals(&mut self, method: &'a Block<'_, '_>, review_closures: bool) {
+        let mut pending = Vec::new();
+        self.seed_block(method, review_closures, &mut pending);
+        while let Some(stmt) = pending.pop() {
+            match &stmt.kind {
+                StmtKind::Block(block) => self.seed_block(block, false, &mut pending),
+                StmtKind::If(branch) => {
+                    pending.push(branch.then_branch);
+                    pending.extend(branch.elseif_branches.iter().map(|b| &b.body));
+                    pending.extend(branch.else_branch);
+                }
+                StmtKind::While(loop_stmt) => pending.push(loop_stmt.body),
+                StmtKind::DoWhile(loop_stmt) => pending.push(loop_stmt.body),
+                StmtKind::For(loop_stmt) => pending.push(loop_stmt.body),
+                StmtKind::Foreach(loop_stmt) => pending.push(loop_stmt.body),
+                _ => {}
+            }
+        }
+    }
+
+    fn seed_block(
+        &mut self,
+        block: &'a Block<'a, 'a>,
+        review_closures: bool,
+        pending: &mut Vec<&'a Stmt<'a, 'a>>,
+    ) {
+        for stmt in block.stmts.iter() {
+            if let Some((name, binding)) = local_binding(stmt, block.span.end, review_closures) {
+                self.bindings.insert(name.to_owned(), binding);
+            } else if !matches!(stmt.kind, StmtKind::Expression(_)) {
+                pending.push(stmt);
+            }
+        }
+    }
+
     fn record_receiver(&mut self, object: &Expr<'_, '_>) -> bool {
         let object = unwrapped(object);
         if let ExprKind::Variable(var) = &object.kind
@@ -218,6 +253,7 @@ impl Uses<'_> {
         };
         let Binding::Callback {
             start,
+            block_end,
             calls,
             fallback,
             ..
@@ -225,9 +261,13 @@ impl Uses<'_> {
         else {
             return None;
         };
+        // A call outside the block could run even if the assignment was skipped.
+        if expr.span.start <= *start || expr.span.start >= *block_end {
+            return None;
+        }
         // A local replacement might take the variable by reference. Only
         // share evidence across sites dropped by the same shadowing check.
-        if expr.span.start <= *start || (!calls.is_empty() && *fallback != local) {
+        if !calls.is_empty() && *fallback != local {
             return None;
         }
         *fallback = local;

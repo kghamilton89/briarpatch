@@ -95,11 +95,22 @@ uncertain. The changes exercise source analysis only. The generated
 closures needn't reproduce the application's behaviour.
 
 All four missed local links had assignments inside a branch or loop.
-The [local rule](../docs/symbols.md#string-and-array-callbacks) only follows
-assignments at the top level of a method. One Nextcloud method still
-had a path through a second use. A useful next test is to find natural
-examples where the assignment and call share a block and check for
-reassignment, aliasing and repeated iterations before widening the rule.
+At `ad2e18b` the local rule only followed assignments at the top level
+of a method. One Nextcloud method still had a path through a second use.
+
+## Follow-up after tracing assignments inside blocks
+
+The [local rule](../docs/symbols.md#string-and-array-callbacks) now links
+**seven of seven** controlled local calls, up from three. Two calls in
+Roundcube and one in Matomo gained links inside branches. Nextcloud
+gained one in a loop. The five methods now all have paths, up from three.
+Data-only controls still produced zero links.
+
+Replaying the unchanged trees gave identical callback records and private
+candidate lists. These results establish coverage of the controlled cases
+only. They give no estimate of the frequency of this pattern. The
+[earlier rename study](linked.md) still traced all 64 original methods
+and flagged 40 after renaming.
 
 ## Reproduce
 
@@ -127,3 +138,7 @@ while read -r sample repo revision source digest; do
 done < research/calibration/holdout.txt
 python3.12 -B research/calibration/holdout.py "$study" "$study/$before/build/release/briarpatch" "$study/$after/build/release/briarpatch"
 ```
+
+To repeat the follow-up, build this checkout with `cargo build --locked --release`.
+Keep the same archives and run
+`python3.12 -B research/calibration/holdout.py "$study" "$study/$after/build/release/briarpatch" target/release/briarpatch`.
