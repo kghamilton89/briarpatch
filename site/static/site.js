@@ -1,27 +1,44 @@
 const music = document.querySelector(".music");
-if (music) {
-  const track = document.querySelector("audio");
+if (music && window.AudioContext) {
+  let context;
   music.hidden = false;
-  track.volume = 0.35;
+  music.title = "Play music";
+
+  // Decode once. The audio thread loops the samples without restarting a media element.
+  async function startLoop() {
+    context = new AudioContext();
+    await context.resume();
+    const response = await fetch(music.dataset.track);
+    if (!response.ok) throw new Error("Music unavailable");
+    const source = context.createBufferSource();
+    source.buffer = await context.decodeAudioData(await response.arrayBuffer());
+    source.loop = true;
+    const gain = context.createGain();
+    gain.gain.value = 0.35;
+    source.connect(gain).connect(context.destination);
+    source.start();
+  }
+
   music.onclick = async () => {
-    if (track.paused) {
-      try {
-        if (track.error) track.load();
-        await track.play();
-      } catch {
-        music.title = "Retry music";
-        document.querySelector('[role="status"]').textContent = "Could not play music.";
-      }
-    } else {
-      track.pause();
+    if (music.hasAttribute("aria-busy")) return;
+    music.setAttribute("aria-busy", "true");
+    try {
+      if (!context) await startLoop();
+      else if (context.state === "running") await context.suspend();
+      else await context.resume();
+      const playing = context.state === "running";
+      music.setAttribute("aria-pressed", String(playing));
+      music.title = playing ? "Pause music" : "Play music";
+    } catch {
+      context?.close();
+      context = null;
+      music.setAttribute("aria-pressed", "false");
+      music.title = "Retry music";
+      document.querySelector('[role="status"]').textContent = "Could not play music.";
+    } finally {
+      music.removeAttribute("aria-busy");
     }
   };
-  function updateMusic() {
-    music.setAttribute("aria-pressed", String(!track.paused));
-    music.title = track.error ? "Retry music" : track.paused ? "Play music" : "Pause music";
-  }
-  track.onplaying = track.onpause = updateMusic;
-  updateMusic();
 }
 
 const menu = document.querySelector(".menu");

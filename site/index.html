@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; worker-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#03051e">
@@ -17,14 +17,33 @@
 <body class="home">
   <div class="sky" aria-hidden="true">
     <i></i><i></i><i></i><i></i><i></i><i></i>
+    <svg class="stars portrait-stars" viewBox="0 0 180 56">
+      <path d="M14 37h2v4h4v2h-4v4h-2v-4h-4v-2h4z"/>
+      <path d="M88 13h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/>
+      <path d="M153 31h2v2h2v2h-2v2h-2v-2h-2v-2h2z"/>
+    </svg>
     <div class="valley">
       <div class="moonlight"></div>
+      <div class="smoke"></div>
+      <svg class="valley-lights" viewBox="0 0 1672 941" preserveAspectRatio="none">
+        <g class="stars">
+          <path d="M211 66h3v8h8v3h-8v9h-3v-9h-8v-3h8z"/>
+          <path d="M1363 25h3v8h8v3h-8v8h-3v-8h-8v-3h8z"/>
+          <path d="M1449 125h2v6h6v3h-6v6h-2v-6h-6v-3h6z"/>
+          <path d="M279 314h2v5h5v2h-5v5h-2v-5h-5v-2h5z"/>
+        </g>
+        <g class="windows">
+          <path d="M458 711h10v10h-10zM472 711h10v10h-10z"/>
+          <path d="M645 756h11v9h-11zM663 755h14v11h-14z"/>
+          <path d="M1074 767h9v11h-9zM1087 767h9v11h-9z"/>
+          <path d="M1186 727h12v10h-12z"/>
+        </g>
+      </svg>
       <div class="rabbit"></div>
       <div class="brambles"></div>
     </div>
   </div>
-  <audio loop preload="none" src="static/moonlit-wood.mp3"></audio>
-  <button class="music" hidden type="button" aria-pressed="false" aria-label="Music">
+  <button class="music" data-track="static/night-trail.mp3" hidden type="button" aria-pressed="false" aria-label="Music">
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path class="speaker" d="M6 9h4V7h2V5h2V3h3v18h-3v-2h-2v-2h-2v-2H6z"/>
       <path class="mute" d="M15 8h3v3h3V8h3v3h-3v3h3v3h-3v-3h-3v3h-3v-3h3v-3h-3z"/>
