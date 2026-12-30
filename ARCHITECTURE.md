@@ -302,8 +302,16 @@ across a whole callable before recording any receiver. Keep the expanded
 type at each direct receiver offset. Nested functions, closures and arrows
 run their own check. A write on a later loop iteration or a possible
 by-reference argument invalidates the parameter throughout the body.
-Use the normal method lookup on the declared type. Keep a possible private
-name hint in the calling class because an actual argument can be a subclass.
+During the [class prepass](src/parser/types/classes.rs), index typed
+instance properties and promoted constructor parameters by file-local
+owner and case-sensitive property name. This covers calls before the
+declaration. Only read the index for a direct property on an available
+`$this`. Nested classes have distinct owners. Leave inherited properties
+and hooks unresolved.
+
+Use normal method lookup on the declared parameter or property type.
+Keep a possible private name hint in the calling class because the
+actual object can be a subclass.
 
 ### Function calls and first-class callable references
 

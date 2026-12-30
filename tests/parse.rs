@@ -778,6 +778,117 @@ trait Shared { function check() { $this->run(); } }
 }
 
 #[test]
+fn property_receivers_use_the_declaring_class_and_support_promotion() {
+    let root = std::env::temp_dir().join(format!("briarpatch-properties-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("calls.php"),
+        r"<?php
+namespace App;
+use Lib\Invoice as Bill;
+class Service {
+    function run() {
+        $this->bill->send();
+        $later = $this->bill->send(...);
+        $arrow = fn() => $this->backup?->send();
+        call_user_func([$this->bill, 'printBill']);
+        $nested = new class { function run() { $this->bill->send(); } };
+        ($this?->bill)->send()->next();
+    }
+    private function send() {}
+    private ?Bill $backup;
+    function __construct(private readonly Bill $bill) {}
+}
+class Other {
+    private Task $bill;
+    function run() { $this->bill->send(); }
+}
+class Task { function send() {} }
+namespace Lib;
+class Invoice { function send() {} function printBill() {} }
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php if (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let calls = report["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 6);
+    for site in [
+        &calls[0],
+        &calls[1],
+        &calls[3],
+        &report["callable_references"][0],
+    ] {
+        assert_eq!(site["receiver"]["kind"], "property");
+        assert_eq!(site["receiver"]["name"], r"Lib\Invoice");
+        assert_eq!(site["target"], 4);
+        assert_eq!(site["method"], 0);
+    }
+    let callback = &report["callback_arguments"][0];
+    assert_eq!(callback["receiver"]["kind"], "property");
+    assert_eq!(callback["target"], 4);
+    assert_eq!(callback["method"], 1);
+    assert_eq!(calls[0]["line"], 6);
+    assert_eq!(calls[0]["column"], 22);
+    assert_eq!(calls[1]["operator"], "?->");
+    assert_eq!(calls[2]["status"], "dynamic");
+    assert_eq!(calls[4]["status"], "dynamic");
+    assert_eq!(calls[5]["target"], 3);
+    assert_eq!(
+        report["symbols"][0]["methods"][1]["private_review"]["reason"],
+        "possible_name"
+    );
+    assert_eq!(partial["instance_calls"][0]["status"], "incomplete");
+    assert!(partial["instance_calls"][0].get("target").is_none());
+}
+
+#[test]
+fn property_receivers_require_an_instance_and_a_single_local_type() {
+    let root = std::env::temp_dir().join(format!("briarpatch-property-scope-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("cases.php"),
+        r"<?php
+class Job { function run() {} }
+class Base { protected Job $inherited; }
+class Service extends Base {
+    private Job $job;
+    private static Job $shared;
+    private Job|Other $union;
+    private Job $hooked { get => new Job(); }
+    function __construct(Job $ordinary, private Job &$alias) {}
+    function check($other, $name) {
+        $other->job->run();
+        $this->Job->run();
+        $this->$name->run();
+        $this->nested->job->run();
+        $this->shared->run();
+        $this->union->run();
+        $this->hooked->run();
+        $this->ordinary->run();
+        $this->alias->run();
+        $this->inherited->run();
+        $closure = static fn() => $this->job->run();
+    }
+    static function test() { $this->job->run(); }
+}
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = report["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 12);
+    for call in calls {
+        assert_eq!(call["status"], "dynamic", "{call}");
+        assert!(call.get("target").is_none());
+    }
+}
+
+#[test]
 fn parameter_receivers_keep_declared_types_local_to_each_callable() {
     let root = std::env::temp_dir().join(format!("briarpatch-parameter-sites-{}", process::id()));
     fs::create_dir(&root).unwrap();

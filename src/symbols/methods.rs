@@ -61,6 +61,7 @@ pub struct Call {
 pub enum Receiver {
     Named { name: String },
     Parameter { name: String },
+    Property { name: String },
     Current { scope: Option<String> },
     This { scope: Option<String> },
     Parent { scope: Option<String> },
@@ -110,7 +111,9 @@ impl Receiver {
             return Lookup::Dynamic;
         };
         let scope = match self {
-            Receiver::Named { name } | Receiver::Parameter { name } => name,
+            Receiver::Named { name }
+            | Receiver::Parameter { name }
+            | Receiver::Property { name } => name,
             Receiver::Current { scope } | Receiver::This { scope } | Receiver::Parent { scope } => {
                 let Some(scope) = scope else {
                     return Lookup::UnknownScope;

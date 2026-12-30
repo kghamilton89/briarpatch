@@ -71,17 +71,10 @@ impl Collector<'_> {
     }
 
     fn parameter_binding(&self, param: &Param<'_, '_>, review_closures: bool) -> Option<Binding> {
-        let hint = &param.type_hint.as_ref()?.kind;
-        let kind = match hint {
-            TypeHintKind::Nullable(inner) => &inner.kind,
-            kind => kind,
-        };
-        let TypeHintKind::Named(ty) = kind else {
-            return None;
-        };
-        let class = self.type_name(ty)?;
+        let hint = param.type_hint.as_ref()?;
+        let class = self.declared_type(hint)?;
         if class.eq_ignore_ascii_case("Closure") {
-            return (review_closures && matches!(hint, TypeHintKind::Named(_)))
+            return (review_closures && matches!(hint.kind, TypeHintKind::Named(_)))
                 .then(|| Binding::closure(param.name.span.start));
         }
         Some(Binding::Parameter {

@@ -211,7 +211,15 @@ The scanner has no evidence here about the type of `$invoice`.
   Reassignment anywhere in the body, passing the variable as an argument
   or capturing it by reference can invalidate the type. The check leaves
   those calls dynamic. Nested functions use their own parameter declarations.
-- Other variables, properties and factory results stay dynamic. For
+- For `$this->bill->send()`, Briarpatch checks the enclosing named class
+  for a property such as `private Invoice $bill` or a constructor parameter
+  such as `private readonly Invoice $bill`. The receiver has kind `property`
+  and the expanded type name. A single named type can be nullable.
+  Property names are case-sensitive.
+- The property must be declared directly in the class and accessed through
+  `$this` in an instance context. Inherited properties, hooks, static properties,
+  by-reference promotion and computed property names stay dynamic.
+- Other variables, nested properties and factory results stay dynamic. For
   `$item->service()->run()`, the parameter type only applies to `service`.
   A computed method name is reported as null.
 - A candidate describes a possible declaration. Subclasses can override
@@ -296,7 +304,8 @@ so `'valid'` alone would look for a global function. The assignment to
 - `namespace_candidate` records a possible local function PHP checks before
   falling back to the builtin. A complete scan skips this interpretation
   when it finds a declaration of that local function.
-- Supported values include `'ClassName::method'` and `[$this, 'method']`.
+- Supported values include `'ClassName::method'`, `[$this, 'method']`
+  and `[$this->bill, 'send']` for a [typed property](#instance-calls).
   In a two-item array the receiver goes at index 0 and the method at
   index 1. Literal keys work in either order, including numeric strings
   such as `[1 => 'save', '0' => $this]`. An unknown receiver stays dynamic.
