@@ -297,6 +297,14 @@ outer method's instance. Restore both values after nested expressions and
 declarations. Only use the immediate receiver for each lookup. A method
 returning an object can change the type halfway through a call chain.
 
+The [binding visitor](src/parser/types/bindings.rs) checks parameter uses
+across a whole callable before recording any receiver. Keep the expanded
+type at each direct receiver offset. Nested functions, closures and arrows
+run their own check. A write on a later loop iteration or a possible
+by-reference argument invalidates the parameter throughout the body.
+Use the normal method lookup on the declared type. Keep a possible private
+name hint in the calling class because an actual argument can be a subclass.
+
 ### Function calls and first-class callable references
 
 Expand each function name once at the call site. Use the same ordered names
@@ -391,7 +399,7 @@ A call with no fixed part, or more than 32 such patterns in one class or
 trait, restores uncertainty for all names in that scope. This bounds
 comparisons for generated code. The name matcher does not follow assignments.
 
-A [bounded pass](src/parser/types/closures.rs) recognises by-value,
+A [bounded pass](src/parser/types/bindings.rs) recognises by-value,
 non-variadic `\Closure` parameters and local closures or arrows assigned
 directly at method top level. Only record direct calls after the binding.
 Check the entire method for other uses before trusting any call. A later

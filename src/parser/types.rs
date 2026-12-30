@@ -1,6 +1,6 @@
+mod bindings;
 mod callbacks;
 mod classes;
-mod closures;
 mod laravel;
 mod reflection;
 
@@ -11,6 +11,7 @@ use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
 use crate::symbols::{ClassUse, Declaration, Kind, Link, Relation, Resolution, private::Hints};
+use bindings::Body;
 use php_ast::{
     BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind, EnumMember,
     EnumMemberKind, Expr, ExprKind, Ident, IncludeKind, MagicConstKind, MethodDecl, Name, Program,
@@ -19,7 +20,10 @@ use php_ast::{
     visitor::{self, Visitor},
 };
 use php_rs_parser::source_map::SourceMap;
-use std::{collections::HashSet, ops::ControlFlow};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::ControlFlow,
+};
 
 type Walk = ControlFlow<Diagnostic>;
 
@@ -36,6 +40,7 @@ pub(super) fn collect(
         scope: Scope::default(),
         depth: 0,
         closure_calls: HashSet::new(),
+        parameter_receivers: HashMap::new(),
     };
     if let ControlFlow::Break(error) = collector.visit_program(program) {
         return Err(error);
@@ -73,8 +78,9 @@ struct Collector<'a> {
     parsed: Parsed,
     scope: Scope,
     depth: usize,
-    // File-local offsets of direct calls to unchanged Closure parameters.
+    // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
+    parameter_receivers: HashMap<u32, String>,
 }
 
 fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'arena, 'src> {
@@ -247,8 +253,8 @@ impl Collector<'_> {
         } else if name.eq_ignore_ascii_case("commands") && !method.modifiers.is_static {
             self.parsed.types[owner].command_load = self.command_load(method);
         }
-        if self.parsed.types[owner].hints.tracks_names() {
-            self.collect_closure_calls(method);
+        if let Some(body) = method.body {
+            self.collect_bindings(&method.params, Body::Method(body));
         }
         let (line, column) = self
             .map
@@ -277,7 +283,8 @@ impl Collector<'_> {
     }
 
     fn instance_receiver(&self, object: &Expr<'_, '_>) -> Receiver {
-        match &unwrapped(object).kind {
+        let object = unwrapped(object);
+        match &object.kind {
             ExprKind::Variable(var) if var.as_str() == "this" => {
                 let scope = self
                     .scope
@@ -286,6 +293,12 @@ impl Collector<'_> {
                     .and_then(|i| self.parsed.types[i].name.clone());
                 Receiver::This { scope }
             }
+            ExprKind::Variable(_) => self
+                .parameter_receivers
+                .get(&object.span.start)
+                .map_or(Receiver::Dynamic, |name| Receiver::Parameter {
+                    name: name.clone(),
+                }),
             ExprKind::New(new) => match self.receiver(new.class) {
                 // A new parent object is not a parent:: call on the child.
                 Receiver::Parent { .. } => Receiver::Dynamic,
@@ -362,10 +375,14 @@ impl Collector<'_> {
         } else if self.in_trait()
             || matches!(
                 receiver,
-                Receiver::Dynamic | Receiver::LateStatic | Receiver::This { scope: None }
+                Receiver::Dynamic
+                    | Receiver::Parameter { .. }
+                    | Receiver::LateStatic
+                    | Receiver::This { scope: None }
             )
         {
-            // Trait calls have no single consuming class at parse time.
+            // A typed parameter can hold a subclass. Keep the name hint
+            // even when lookup on its declared type finds a candidate.
             self.possible_use(name.as_deref());
         }
         Call {
@@ -455,6 +472,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         match &stmt.kind {
             StmtKind::Function(function) => {
                 self.scope = Scope::default();
+                self.collect_bindings(&function.params, Body::Block(function.body));
                 if let Some(name) = function.name.as_str() {
                     let (line, column) = self
                         .map
@@ -535,8 +553,14 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 self.parsed.references.push(reference);
             }
             ExprKind::AnonymousClass(class) => self.class(class, expr.span),
-            ExprKind::Closure(closure) if closure.is_static => self.scope.has_this = false,
-            ExprKind::ArrowFunction(arrow) if arrow.is_static => self.scope.has_this = false,
+            ExprKind::Closure(closure) => {
+                self.scope.has_this &= !closure.is_static;
+                self.collect_bindings(&closure.params, Body::Block(closure.body));
+            }
+            ExprKind::ArrowFunction(arrow) => {
+                self.scope.has_this &= !arrow.is_static;
+                self.collect_bindings(&arrow.params, Body::Arrow(arrow.body));
+            }
             ExprKind::Array(items) if items.len() == 2 && self.scope.owner.is_some() => {
                 if self.computed_local_callback(items) {
                     self.possible_use(None);

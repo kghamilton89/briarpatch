@@ -1,70 +1,114 @@
-//! Trust a Closure parameter or an unconditional local closure assignment
-//! only when every other use is a direct invocation. Check the whole method
-//! for writes that could reach earlier calls on the next loop iteration.
-use super::{Collector, Expr, ExprKind, MethodDecl, NameContext, NameResolver, ResolvedName};
+//! Collect call sites only for bindings that survive a whole-body check.
+//! A later write could reach an earlier invocation through a loop.
+use super::{Collector, Expr, ExprKind, NameContext, NameResolver, ResolvedName, unwrapped};
 use php_ast::{
-    AssignOp, CatchClause, Stmt, StmtKind, TypeHintKind,
+    AssignOp, Block, CallableCreateKind, CatchClause, Param, Stmt, StmtKind, TypeHintKind,
     visitor::{self, Visitor},
 };
 use std::{collections::HashMap, ops::ControlFlow};
 
+pub(super) enum Body<'arena, 'src> {
+    Method(&'arena Block<'arena, 'src>),
+    Block(&'arena Block<'arena, 'src>),
+    Arrow(&'arena Expr<'arena, 'src>),
+}
+
 impl Collector<'_> {
-    pub(super) fn collect_closure_calls(&mut self, method: &MethodDecl<'_, '_>) {
-        let Some(body) = method.body else { return };
-        let mut uses = ClosureUses {
+    pub(super) fn collect_bindings(&mut self, params: &[Param<'_, '_>], body: Body<'_, '_>) {
+        let mut uses = Uses {
             names: &self.names,
             bindings: HashMap::new(),
             depth: 0,
         };
-        for stmt in body.stmts.iter() {
-            if let Some((name, start)) = local_closure(stmt) {
-                uses.bindings.insert(name.to_owned(), Binding::new(start));
+        // A closure can capture a local by reference. Only trust local
+        // closure assignments in the method scope used for private review.
+        let review_closures = matches!(body, Body::Method(_))
+            && self
+                .scope
+                .owner
+                .is_some_and(|i| self.parsed.types[i].hints.tracks_names());
+        if review_closures && let Body::Method(block) = body {
+            for stmt in block.stmts.iter() {
+                if let Some((name, start)) = local_closure(stmt) {
+                    uses.bindings
+                        .insert(name.to_owned(), Binding::closure(start));
+                }
             }
         }
-        for param in method.params.iter() {
+        for param in params {
             let Some(name) = param.name.as_str() else {
                 continue;
             };
-            // A parameter may already hold a callback or alias another variable.
+            // A parameter may already alias another variable.
             uses.bindings.remove(name);
             if !param.by_ref
                 && !param.variadic
-                && let Some(TypeHintKind::Named(ty)) = param.type_hint.as_ref().map(|t| &t.kind)
-                && self
-                    .type_name(ty)
-                    .is_some_and(|name| name.eq_ignore_ascii_case("Closure"))
+                && !NON_LOCALS.contains(&name)
+                && let Some(binding) = self.parameter_binding(param, review_closures)
             {
-                uses.bindings
-                    .insert(name.to_owned(), Binding::new(param.name.span.start));
+                uses.bindings.insert(name.to_owned(), binding);
             }
         }
-        if !uses.bindings.is_empty() && uses.visit_block(body).is_continue() {
-            self.closure_calls.extend(
-                uses.bindings
-                    .into_values()
-                    .flat_map(|binding| binding.calls),
-            );
+        if uses.bindings.is_empty() {
+            return;
+        }
+        let result = match body {
+            Body::Method(block) | Body::Block(block) => uses.visit_block(block),
+            Body::Arrow(expr) => uses.visit_expr(expr),
+        };
+        if result.is_break() {
+            return;
+        }
+        for binding in uses.bindings.into_values() {
+            match binding {
+                Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
+                Binding::Parameter { class, receivers } => {
+                    self.parameter_receivers
+                        .extend(receivers.into_iter().map(|pos| (pos, class.clone())));
+                }
+            }
         }
     }
+
+    fn parameter_binding(&self, param: &Param<'_, '_>, review_closures: bool) -> Option<Binding> {
+        let hint = &param.type_hint.as_ref()?.kind;
+        let kind = match hint {
+            TypeHintKind::Nullable(inner) => &inner.kind,
+            kind => kind,
+        };
+        let TypeHintKind::Named(ty) = kind else {
+            return None;
+        };
+        let class = self.type_name(ty)?;
+        if class.eq_ignore_ascii_case("Closure") {
+            return (review_closures && matches!(hint, TypeHintKind::Named(_)))
+                .then(|| Binding::closure(param.name.span.start));
+        }
+        Some(Binding::Parameter {
+            class,
+            receivers: Vec::new(),
+        })
+    }
 }
+
+const NON_LOCALS: &[&str] = &[
+    "this",
+    "GLOBALS",
+    "_SERVER",
+    "_GET",
+    "_POST",
+    "_FILES",
+    "_COOKIE",
+    "_SESSION",
+    "_REQUEST",
+    "_ENV",
+    "http_response_header",
+    "php_errormsg",
+];
 
 // Called only for top-level statements. A conditional assignment may
 // leave an earlier callable in place on another path.
 fn local_closure<'a>(stmt: &'a Stmt<'_, '_>) -> Option<(&'a str, u32)> {
-    const NON_LOCALS: &[&str] = &[
-        "this",
-        "GLOBALS",
-        "_SERVER",
-        "_GET",
-        "_POST",
-        "_FILES",
-        "_COOKIE",
-        "_SESSION",
-        "_REQUEST",
-        "_ENV",
-        "http_response_header",
-        "php_errormsg",
-    ];
     if let StmtKind::Expression(expr) = &stmt.kind
         && let ExprKind::Assign(assign) = &expr.kind
         && assign.op == AssignOp::Assign
@@ -81,34 +125,45 @@ fn local_closure<'a>(stmt: &'a Stmt<'_, '_>) -> Option<(&'a str, u32)> {
     None
 }
 
-struct Binding {
-    start: u32,
-    calls: Vec<u32>,
+enum Binding {
+    Closure { start: u32, calls: Vec<u32> },
+    Parameter { class: String, receivers: Vec<u32> },
 }
 
 impl Binding {
-    fn new(start: u32) -> Self {
-        Self {
+    fn closure(start: u32) -> Self {
+        Self::Closure {
             start,
             calls: Vec::new(),
         }
     }
 }
 
-struct ClosureUses<'a> {
+struct Uses<'a> {
     names: &'a NameResolver,
     bindings: HashMap<String, Binding>,
     depth: usize,
 }
 
-impl ClosureUses<'_> {
+impl Uses<'_> {
+    fn record_receiver(&mut self, object: &Expr<'_, '_>) -> bool {
+        let object = unwrapped(object);
+        if let ExprKind::Variable(var) = &object.kind
+            && let Some(Binding::Parameter { receivers, .. }) = self.bindings.get_mut(var.as_str())
+        {
+            receivers.push(object.span.start);
+            return true;
+        }
+        false
+    }
+
     fn callee(&mut self, callee: &Expr<'_, '_>) -> ControlFlow<()> {
         match &callee.kind {
             ExprKind::Variable(var) => {
-                if let Some(binding) = self.bindings.get_mut(var.as_str())
-                    && callee.span.start > binding.start
+                if let Some(Binding::Closure { start, calls }) = self.bindings.get_mut(var.as_str())
+                    && callee.span.start > *start
                 {
-                    binding.calls.push(callee.span.start);
+                    calls.push(callee.span.start);
                 }
             }
             ExprKind::Name(name) => {
@@ -127,7 +182,7 @@ impl ClosureUses<'_> {
     }
 }
 
-impl<'arena, 'src> Visitor<'arena, 'src> for ClosureUses<'_> {
+impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
     type Break = ();
 
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> ControlFlow<()> {
@@ -163,6 +218,20 @@ impl<'arena, 'src> Visitor<'arena, 'src> for ClosureUses<'_> {
         }
         self.depth += 1;
         match &expr.kind {
+            ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call)
+                if self.record_receiver(call.object) =>
+            {
+                self.visit_expr(call.method)?;
+                for arg in call.args.iter() {
+                    self.visit_arg(arg)?;
+                }
+            }
+            ExprKind::CallableCreate(call)
+                if let CallableCreateKind::Method { object, method } = &call.kind
+                    && self.record_receiver(object) =>
+            {
+                self.visit_expr(method)?;
+            }
             ExprKind::FunctionCall(call) => {
                 self.callee(call.name)?;
                 for arg in call.args.iter() {
@@ -171,8 +240,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for ClosureUses<'_> {
             }
             ExprKind::Variable(var) => {
                 // Even a seemingly harmless argument could be passed by reference.
-                if let Some(binding) = self.bindings.get(var.as_str())
-                    && binding.start != expr.span.start
+                if !matches!(self.bindings.get(var.as_str()), Some(Binding::Closure { start, .. }) if *start == expr.span.start)
                 {
                     self.bindings.remove(var.as_str());
                 }

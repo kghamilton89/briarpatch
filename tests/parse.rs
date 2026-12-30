@@ -778,6 +778,104 @@ trait Shared { function check() { $this->run(); } }
 }
 
 #[test]
+fn parameter_receivers_keep_declared_types_local_to_each_callable() {
+    let root = std::env::temp_dir().join(format!("briarpatch-parameter-sites-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("calls.php"),
+        r"<?php
+namespace App;
+use Lib\Invoice as Bill;
+class Service {
+    function run(?Bill $item) {
+        $item?->send();
+        $later = $item->send(...);
+        $arrow = fn(Other $item) => $item->send();
+        $closure = function ($item) { $item->other(); };
+        ($item)->send()->other();
+    }
+    private function send() {}
+}
+class Other { function send() {} }
+function notify(Bill $item) { $item->send(); }
+$callback = function (Bill $item) { $item->send(); };
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("types.php"),
+        r"<?php namespace Lib;
+class Base { function send() {} }
+class Invoice extends Base {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php if (").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let calls = report["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 7);
+    for site in [
+        &calls[0],
+        &calls[3],
+        &calls[5],
+        &calls[6],
+        &report["callable_references"][0],
+    ] {
+        assert_eq!(site["receiver"]["kind"], "parameter");
+        assert_eq!(site["receiver"]["name"], r"Lib\Invoice");
+        assert_eq!(site["target"], 2); // Lib\Base declares the method.
+        assert_eq!(site["method"], 0);
+    }
+    assert_eq!(calls[0]["operator"], "?->");
+    assert_eq!(calls[1]["target"], 1); // The arrow shadows the parameter.
+    assert_eq!(calls[2]["status"], "dynamic");
+    assert_eq!(calls[4]["status"], "dynamic");
+    assert_eq!(
+        report["symbols"][0]["methods"][1]["private_review"]["reason"],
+        "possible_name"
+    );
+    assert_eq!(partial["instance_calls"][0]["status"], "incomplete");
+    assert!(partial["instance_calls"][0].get("target").is_none());
+}
+
+#[test]
+fn parameter_receivers_with_uncertain_bindings_stay_dynamic() {
+    let root = std::env::temp_dir().join(format!("briarpatch-parameter-writes-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut source = String::from("<?php class Job { function run() {} }");
+    let cases = [
+        ("Job &$j", "$j->run();"),
+        ("Job ...$j", "$j->run();"),
+        ("Job|Other $j", "$j->run();"),
+        (
+            "Job $j",
+            "do { $j->run(); $j = nextJob(); } while ($again);",
+        ),
+        ("Job $j", "update($j); $j->run();"),
+        ("Job $j", "$j->run($j);"),
+        ("Job $j", "$j->run($j = nextJob());"),
+        ("Job $j", "extract($data); $j->run();"),
+        ("Job $j", "try {} catch (Error $j) {} $j->run();"),
+        ("Job $j", "$change = function () use (&$j) {}; $j->run();"),
+        ("Job $j", "return fn() => $j->run();"),
+    ];
+    for (i, (param, body)) in cases.iter().enumerate() {
+        source.push_str(&format!("\nfunction work{i}({param}) {{ {body} }}"));
+    }
+    fs::write(root.join("cases.php"), source).unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let calls = report["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), cases.len());
+    for (call, (_, body)) in calls.iter().zip(cases) {
+        assert_eq!(call["status"], "dynamic", "{body}");
+        assert!(call.get("target").is_none());
+    }
+}
+
+#[test]
 fn callable_creation_uses_method_lookup_without_counting_invocations() {
     let root = std::env::temp_dir().join(format!("briarpatch-method-refs-{}", process::id()));
     fs::create_dir(&root).unwrap();
