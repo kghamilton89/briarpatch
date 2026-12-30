@@ -907,6 +907,17 @@ immediate private callers in the same class's `methods` array. The list
 includes callable creation and callback arguments. An entry path shows
 a possible use even when a closure is never invoked.
 
+If a method loads a PHP template with a [matched include](#file-includes),
+a call such as `self::tabs()` in the template counts as a possible call
+from that method. This also covers `self::tabs(...)` and nested includes.
+Each class that loads the template gets its own review. The template's
+call still shows `unknown_scope` in isolation because the file can be
+shared. A private caller with no entry path stays isolated.
+
+This check covers literal `self::` method names in the including class.
+It does not infer a class from dynamic paths, trait imports, `$this` or
+`static::` in a template.
+
 Most hints are local to the declaring class. Bound closures and
 [reflection lookups](#reflection) can also come from another file. Check
 for names built at runtime, framework hooks and uses outside the scan

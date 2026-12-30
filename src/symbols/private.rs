@@ -1,7 +1,10 @@
 //! A reference is evidence of a possible use, never proof of reachability.
+mod templates;
+
 use super::{
     Declaration, Kind, Link, Resolution, Site, Symbol, TypeIndex,
     callables::{CallbackValue, Evidence, Reference},
+    includes,
     methods::{Call, Lookup, Method, Visibility},
 };
 use serde::Serialize;
@@ -177,7 +180,7 @@ impl Hints {
 }
 
 // A file-local declaration position survives sorting and nested classes.
-// A reference from another file always crosses the class boundary.
+// Included templates use the position of the method that loads them.
 struct Edge {
     caller: Option<(u32, u32)>,
     target: usize,
@@ -188,6 +191,7 @@ pub(super) fn review(
     types: &TypeIndex,
     calls: &[Site<Call>],
     evidence: &Evidence,
+    includes: &[Site<includes::Link>],
 ) {
     // A lookup can inspect a method without invoking it. Apply the hint
     // to the inspected class, even if the lookup is in a different file.
@@ -203,6 +207,7 @@ pub(super) fn review(
             .reflect(site.item.name.as_deref());
     }
 
+    let mut templates = templates::Templates::new(includes);
     let mut incoming = HashMap::<usize, Vec<Edge>>::new();
     let mut record = |path: &str, caller: Option<(u32, u32)>, lookup: Lookup| {
         let Lookup::Candidate(candidate) = lookup else {
@@ -217,10 +222,12 @@ pub(super) fn review(
         }
     };
     for site in calls {
+        templates.observe(&site.path, &site.item);
         record(&site.path, site.item.caller, site.item.lookup);
     }
     for site in &evidence.callable_references {
         if let Reference::ScopedMethod(call) | Reference::InstanceMethod(call) = &site.item {
+            templates.observe(&site.path, call);
             record(&site.path, call.caller, call.lookup);
         }
     }
@@ -258,7 +265,10 @@ pub(super) fn review(
         let key = name.to_ascii_lowercase();
         let ambiguous = types[&key].len() > 1;
         let bound = evidence.hints.bound_scopes.get(&key);
-        let edges = incoming.remove(&index).unwrap_or_default();
+        let mut edges = incoming.remove(&index).unwrap_or_default();
+        if !ambiguous {
+            templates.add_edges(&symbols[index], &mut edges);
+        }
         let nodes = private_graph(ty, symbols, ambiguous, bound, edges);
         review_class(&mut symbols[index].declaration, nodes);
     }
