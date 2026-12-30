@@ -86,6 +86,79 @@ fn symbols(root: &Path, code: i32) -> serde_json::Value {
 }
 
 #[test]
+fn raw_php_names_link_across_files_without_aliasing_unicode_or_paths() {
+    let root = std::env::temp_dir().join(format!("briarpatch-bytes-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("a.php"), b"<?php class \xa9 {} class \xaa {}").unwrap();
+    fs::write(root.join("⟦A9⟧.php"), "<?php class © {} class ⟦A9⟧ {}").unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{"autoload":{"psr-4":{"":""}},"autoload-dev":{"psr-4":{"App\\":"src/"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("run"),
+        [
+            b"#!/usr/bin/env php\n<?php new \xa9(); new \xaa(); ".as_slice(),
+            "new ©(); new ⟦A9⟧();\n".as_bytes(),
+            b"require __DIR__ . '/\xa9.php';\n",
+            "require __DIR__ . '/⟦A9⟧.php';".as_bytes(),
+            b"new App\\\xa9();",
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let refs = &report["class_references"];
+    for (i, name) in ["⟦A9⟧", "⟦AA⟧", "©", "⟦⟦A9⟧"].iter().enumerate() {
+        assert_eq!(refs[i]["status"], "unique");
+        let target = refs[i]["target"].as_u64().unwrap() as usize;
+        assert_eq!(report["symbols"][target]["name"], *name);
+    }
+    assert_eq!(refs[1]["column"], 20);
+    assert_eq!(refs[3]["column"], 39);
+    assert_eq!(report["file_includes"][0]["status"], "dynamic");
+    assert_eq!(report["file_includes"][1]["target"], "⟦A9⟧.php");
+    assert_eq!(
+        report["psr4"]["⟦A9⟧"]["production"]["status"],
+        "unsupported_path"
+    );
+    assert_eq!(report["psr4"]["⟦⟦A9⟧"]["production"]["status"], "matched");
+    assert_eq!(
+        report["psr4"][r"App\⟦A9⟧"]["development"]["prefix"],
+        "App\\"
+    );
+}
+
+#[test]
+fn string_escapes_link_to_byte_names_without_hiding_unrelated_methods() {
+    let root = std::env::temp_dir().join(format!("briarpatch-escaped-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("calls.php"),
+        b"<?php class Worker {
+            private function \xa9() {}
+            private function \xab() {}
+            public function run() { call_user_func([$this, \"\\xA9\"]); }
+        }
+        function \xaa() {}
+        call_user_func(\"\\xAA\");",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let methods = &report["symbols"][0]["methods"];
+    assert_eq!(methods[0]["private_review"]["reachability"], "entry_path");
+    assert_eq!(methods[1]["private_review"]["status"], "no_reference_found");
+    assert_eq!(
+        report["functions"][0]["function_review"]["status"],
+        "referenced"
+    );
+}
+
+#[test]
 fn symbols_link_forward_references_and_keep_imports_and_trait_owners_local() {
     let root = std::env::temp_dir().join(format!("briarpatch-types-{}", process::id()));
     fs::create_dir(&root).unwrap();

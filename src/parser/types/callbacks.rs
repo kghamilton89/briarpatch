@@ -2,7 +2,7 @@
 //! string elsewhere can be ordinary data.
 use super::{
     Collector, Expr, ExprKind, FunctionName, Lookup, Operator, Receiver, Reference, Resolution,
-    unwrapped,
+    literal_name, unwrapped,
 };
 use crate::symbols::callables::{Callback, CallbackValue, Form};
 use php_ast::{Arg, ArgKind, ArrayElement, ArrayElementKind, FunctionCallExpr};
@@ -131,7 +131,9 @@ impl Collector<'_> {
         let (owner, method) = (owner.value(), method.value());
         let receiver = self.callback_receiver(unwrapped(owner))?;
         let value = match &unwrapped(method).kind {
-            ExprKind::String(method) => method_callback(receiver, method.to_str()?)?,
+            ExprKind::String(method) => {
+                method_callback(receiver, &literal_name(method.as_bytes()))?
+            }
             ExprKind::Array(_) => return None,
             kind if skip_callback(kind) => return None,
             _ => CallbackValue::Method {
@@ -146,11 +148,11 @@ impl Collector<'_> {
     fn callback_value(&self, expr: &Expr<'_, '_>) -> Option<(Form, CallbackValue)> {
         match &unwrapped(expr).kind {
             ExprKind::String(text) => {
-                let text = text.to_str()?;
+                let text = literal_name(text.as_bytes());
                 let value = match text.split_once("::") {
                     Some((class, method)) => method_callback(class_string(class)?, method)?,
                     None => CallbackValue::Function(FunctionName {
-                        name: qualified_literal(text)?.to_owned(),
+                        name: qualified_literal(&text)?.to_owned(),
                         resolution: Resolution::Incomplete,
                     }),
                 };
@@ -164,7 +166,7 @@ impl Collector<'_> {
 
     pub(super) fn callback_receiver(&self, owner: &Expr<'_, '_>) -> Option<Receiver> {
         match &owner.kind {
-            ExprKind::String(class) => class_string(class.to_str()?),
+            ExprKind::String(class) => class_string(&literal_name(class.as_bytes())),
             ExprKind::ClassConstAccess(access) => match &access.member.kind {
                 ExprKind::Identifier(id) if id.as_str().eq_ignore_ascii_case("class") => {
                     Some(self.receiver(access.class))

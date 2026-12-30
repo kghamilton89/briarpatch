@@ -1,6 +1,6 @@
 //! Keep reflection lookups separate from calls. PHP can use the same
 //! object to inspect metadata or invoke the method much later.
-use super::{Collector, Expr, ExprKind, Receiver, callbacks, unwrapped};
+use super::{Collector, Expr, ExprKind, Receiver, callbacks, literal_name, unwrapped};
 use crate::symbols::callables::Reflection;
 use php_ast::{Arg, ArgKind, BinaryOp};
 
@@ -16,8 +16,8 @@ impl Collector<'_> {
                 }
                 if let [arg] = &new.args[..]
                     && let ArgKind::Value(value) = &arg.kind
-                    && let Some((class, name)) =
-                        literal(unwrapped(value)).and_then(|s| s.split_once("::"))
+                    && let Some(value) = literal(unwrapped(value))
+                    && let Some((class, name)) = value.split_once("::")
                 {
                     // The single-string form uses the runtime class name.
                     return Some(self.reflection_site(
@@ -71,7 +71,7 @@ impl Collector<'_> {
             Receiver::This { scope } | Receiver::Current { scope } => scope?,
             _ => return None,
         };
-        Some(self.reflection_site(expr, class, method.and_then(literal)))
+        Some(self.reflection_site(expr, class, method.and_then(literal).as_deref()))
     }
 
     fn excludes_private(&self, filter: &Expr<'_, '_>) -> bool {
@@ -112,9 +112,9 @@ impl Collector<'_> {
     }
 }
 
-fn literal<'a>(expr: &'a Expr<'_, '_>) -> Option<&'a str> {
+fn literal<'a>(expr: &'a Expr<'_, '_>) -> Option<std::borrow::Cow<'a, str>> {
     match &expr.kind {
-        ExprKind::String(text) => text.to_str(),
+        ExprKind::String(text) => Some(literal_name(text.as_bytes())),
         _ => None,
     }
 }

@@ -150,11 +150,19 @@ impl Files<'_> {
         let mut missing = Selection::Unmapped;
         let prefixes = name.rmatch_indices('\\').map(|(i, _)| i + 1).chain([0]);
         for split in prefixes {
-            let prefix = &name[..split];
+            let Some(prefix) = crate::parser::original_utf8(&name[..split]) else {
+                continue;
+            };
+            let prefix = prefix.as_ref();
             let Some(dirs) = mappings.get(prefix) else {
                 continue;
             };
-            let suffix = name[split..].replace('\\', "/");
+            let Some(suffix) = crate::parser::original_utf8(&name[split..]) else {
+                return Selection::UnsupportedPath {
+                    prefix: prefix.into(),
+                };
+            };
+            let suffix = suffix.replace('\\', "/");
             for dir in dirs {
                 let Directory::Local(dir) = dir else {
                     return Selection::UnsupportedPath {

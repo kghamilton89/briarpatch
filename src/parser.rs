@@ -1,12 +1,15 @@
 mod branches;
 mod cognitive;
+mod source;
 mod tokens;
 mod types;
 
 use crate::duplication::Token;
 use crate::engine::{Config, Finding};
 use php_ast::{Span, resolve::NameResolver};
-use php_rs_parser::{ParseOptions, ParserContext, PhpVersion, source_map::SourceMap};
+use php_rs_parser::{ParseOptions, ParserContext, PhpVersion};
+use source::SourceMap;
+pub(crate) use source::original_utf8;
 use std::ops::ControlFlow;
 use tokens::Dictionary;
 
@@ -78,7 +81,7 @@ pub struct Parser<'a> {
 }
 
 pub struct Diagnostic {
-    /// One-based line and UTF-8 byte column, when the parser supplied a span.
+    /// One-based line and original byte column, when the parser supplied a span.
     pub location: Option<(u32, u32)>,
     pub message: String,
 }
@@ -93,15 +96,18 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub fn parse(&mut self, source: &str) -> Result<Parsed, Diagnostic> {
+    pub fn parse(&mut self, bytes: &[u8]) -> Result<Parsed, Diagnostic> {
+        let (source, expansions) = source::prepare(bytes)?;
+        let source = source.as_ref();
         // Recovery can produce a complete-looking tree even for broken input.
         // Keep the first cause per file and discard the tree before the next parse.
         let result = self.context.reparse(source);
+        let map = SourceMap {
+            parser: result.source_map,
+            expansions,
+        };
         if let Some(error) = result.errors.first() {
-            let location = result
-                .source_map
-                .offset_to_line_col(error.span().start)
-                .to_one_based();
+            let location = map.offset_to_line_col(error.span().start).to_one_based();
             return Err(Diagnostic {
                 location: Some(location),
                 message: error.to_string(),
@@ -116,20 +122,14 @@ impl<'a> Parser<'a> {
         let (config, declarations) = match &mut self.analysis {
             Analysis::Parse => return Ok(Parsed::default()),
             Analysis::Symbols(hints) => {
-                return types::collect(&result.program, &result.source_map, hints);
+                return types::collect(&result.program, &map, hints);
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
-        let (findings, ranges) = branches::check(
-            &result.program,
-            &result.source_map,
-            config,
-            source,
-            declarations,
-        )?;
+        let (findings, ranges) =
+            branches::check(&result.program, &map, config, source, declarations)?;
         let tokens = if config.max_duplicate_tokens.is_some() {
-            self.dictionary
-                .tokenize(source, &result.source_map, ranges)?
+            self.dictionary.tokenize(source, &map, ranges)?
         } else {
             Vec::new()
         };

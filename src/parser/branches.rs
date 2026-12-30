@@ -1,3 +1,4 @@
+use super::SourceMap;
 use super::{
     Declarations, Diagnostic,
     cognitive::{self, Target},
@@ -10,7 +11,6 @@ use php_ast::{
     resolve::NameResolver,
     visitor::{self, Visitor},
 };
-use php_rs_parser::source_map::SourceMap;
 use std::ops::ControlFlow;
 
 type Walk = ControlFlow<Diagnostic>;

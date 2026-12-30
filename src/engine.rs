@@ -142,7 +142,7 @@ impl Config {
     }
 }
 
-/// One-based line and UTF-8 byte column.
+/// One-based line and original byte column.
 pub type Location = (u32, u32);
 
 pub struct Finding {

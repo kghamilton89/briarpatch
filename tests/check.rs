@@ -138,6 +138,30 @@ function canPublish(bool $verified, bool $blocked): bool
 }
 
 #[test]
+fn non_utf8_php_preserves_byte_columns_for_checks_copies_and_errors() {
+    let project = Project::new("source-bytes");
+    project.write(
+        "briarpatch.toml",
+        "max_cognitive_complexity = 0\nmax_duplicate_tokens = 2",
+    );
+    let file = project.0.join("example.php");
+    fs::write(&file, b"<?php class \xa9 { function test() { if (true) {} } }\r\n/*\xff\xaa*/ function f() { if (true) {} }").unwrap();
+    let report = project.json(1);
+    let findings = &report["findings"];
+    assert_eq!(findings[0]["column"], 26);
+    assert_eq!(findings[0]["evidence"][0]["column"], 35);
+    assert_eq!(findings[1]["line"], 2);
+    assert_eq!(findings[1]["column"], 17);
+    assert_eq!(findings[2]["rule"], "duplication");
+    assert_eq!(findings[2]["evidence"][1]["end_column"], 37);
+
+    fs::write(&file, b"<?php /*\xa9*/ echo ;").unwrap();
+    assert_eq!(project.json(2)["errors"][0]["column"], 18);
+    fs::write(&file, b"<?php __halt_compiler();\0\xff").unwrap();
+    assert_eq!(project.json(2)["parsed"], 0);
+}
+
+#[test]
 fn json_explains_incomplete_checks_before_any_file_is_parsed() {
     let project = Project::new("empty");
     let missing = project.json(2);

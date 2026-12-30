@@ -1,5 +1,5 @@
 //! Keep explicit controller registrations separate from PHP call sites.
-use super::super::callbacks;
+use super::super::{callbacks, literal_name};
 use super::{Arg, ArgKind, Collector, Expr, ExprKind, Receiver, unwrapped};
 use crate::symbols::{laravel::Action, methods::Lookup};
 use php_ast::ArrayElementKind;
@@ -39,12 +39,15 @@ impl Collector<'_> {
                     return;
                 }
                 let name = match &unwrapped(method.value()).kind {
-                    ExprKind::String(text) => text.to_str().filter(|s| callbacks::identifier(s)),
+                    ExprKind::String(text) => {
+                        let name = literal_name(text.as_bytes());
+                        callbacks::identifier(&name).then(|| name.into_owned())
+                    }
                     _ => None,
                 };
                 (unwrapped(owner.value()), name)
             }
-            ExprKind::ClassConstAccess(_) => (action, Some("__invoke")),
+            ExprKind::ClassConstAccess(_) => (action, Some("__invoke".to_owned())),
             _ => return,
         };
         // A variable in the array can still supply a controller. Preserve
@@ -67,7 +70,7 @@ impl Collector<'_> {
             line,
             column,
             receiver,
-            name: name.map(str::to_owned),
+            name,
             lookup: Lookup::Incomplete,
         });
     }
