@@ -30,6 +30,10 @@ while still failing incomplete scans.
   raised it to 40 with all 64 originals still clear. [Tracing callback
   tables](research/linked.md#follow-up-after-tracing-callback-tables)
   explained all 64 original uses and left the rename result at 40.
+- A [callback study on ten more projects](research/callback-holdout.md)
+  found no change to the private review lists across 9,233 files.
+  Controlled changes exposed four missed links when a local variable
+  was assigned inside a branch or loop.
 - The [named function study](research/file-paths.md#named-functions-in-included-files)
   surfaced all five deliberate naming mistakes. The report shows where
   other files load a candidate's file.
