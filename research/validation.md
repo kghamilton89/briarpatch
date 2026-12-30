@@ -35,3 +35,113 @@ Reserve other projects for a fresh test after this round.
   calibration trees for context.
 - Inspect unmodified private candidates and a sample of named functions
   for missed references. A warning count alone cannot establish accuracy.
+
+## Results
+
+The eight new projects that completed surfaced **556 of 672** planted
+unused private methods (82.7%). The same test on the three original
+projects surfaced **247 of 300** (82.3%). This gives some evidence that
+the private method rules transfer to other codebases. Performance varied
+widely by project, and the same synthetic calls appear throughout.
+These percentages cannot predict how many real findings are correct.
+
+The last two columns count review candidates in the original files before
+inserting any probes. A dash means the scan was incomplete.
+
+| Project | Parsed / selected PHP files | Planted unused surfaced | Private candidates | Function candidates |
+| --- | ---: | ---: | ---: | ---: |
+| Symfony | 5,061 / 5,062 | — | — | — |
+| WordPress | 1,051 / 1,051 | 88/100 | 2 | 661 |
+| Drupal | 4,877 / 4,877 | 91/100 | 0 | 356 |
+| Magento | 10,496 / 10,496 | 100/100 | 0 | 0 |
+| CakePHP | 645 / 645 | 79/100 | 0 | 3 |
+| PHPUnit (returning project) | 841 / 841 | 99/100 | 0 | 0 |
+| Monolog | 119 / 119 | 86/100 | 0 | 0 |
+| Guzzle | 41 / 41 | 21/32 | 0 | 9 |
+| PHPStan | 1,327 / 1,327 | 87/100 | 0 | 0 |
+| Adminer | 95 / 95 | 4/40 | 0 | 5 |
+| **Ten snapshots** | **24,553 / 24,554** | **655/772** | **2** | **1,034** |
+
+The original samples scored 86/100 for BookStack, 75/100 for Laravel
+and 86/100 for Composer. Laravel excluded 52 Blade templates as expected.
+All 900 connected probes on these three projects stayed off the review list.
+
+### When the analyser held back
+
+Across the nine complete validation scans, 117 isolated methods stayed
+off the list. Dynamic calls accounted for 64, ambiguous declarations for
+37 and trait use for 16. Adminer alone had 35 ambiguous cases. Several
+database drivers define classes with the same names, such as `Min_DB`.
+
+None of the 2,316 connected probes appeared on the review list.
+For direct calls and literal callbacks the analyser found an entry path
+in 735 of 772 cases each and withheld 37 ambiguous cases each. It marked
+all 772 computed calls uncertain. Recognising uncertainty avoids a false
+alarm but leaves the actual call unresolved.
+
+Of 21 preselected references, 14 private calls had entry paths, two
+function calls had recognised links and two WordPress hooks were uncertain.
+The remaining three references were in Symfony, including the only public
+method control. This run gives no evidence for enabling unused public
+method warnings.
+
+### Coverage and repeatability
+
+- PHP 8.5.11 accepted Symfony's [ValueWrapper.php](https://github.com/symfony/symfony/blob/25f2d564c9b8e93f1bfc1afa59c373e0409b599c/src/Symfony/Component/Cache/Traits/ValueWrapper.php#L19)
+  with `php -n -l`. Its class name contains byte `0xA9` on line 19.
+  Briarpatch requires UTF-8 and returned exit code 2 in both modes.
+- The extension inventory found 134 more files in Drupal and 952 in
+  Magento with PHP opening tags. The scanner skips extensions such as
+  `.module` and `.phtml`. These files sit outside the PHP totals above.
+  An opening tag alone cannot establish that the file is a standalone
+  PHP program.
+- Repeated symbol output matched byte for byte. Enforced and advisory
+  checks returned identical JSON, with the expected exit codes. This
+  checks consistency only. We did not independently score the accuracy
+  of complexity or duplication findings.
+
+### Follow-up on real declarations
+
+We inspected these examples after seeing the results. They show where the
+simple connected controls missed problems.
+
+- **WordPress** builds callback names from [registered AJAX actions](https://github.com/WordPress/WordPress/blob/7a06b8b559b6979e66c3d52307c29fc036d262b4/wp-admin/admin-ajax.php#L47-L167).
+  Of 92 matching declarations in [ajax-actions.php](https://github.com/WordPress/WordPress/blob/7a06b8b559b6979e66c3d52307c29fc036d262b4/wp-admin/includes/ajax-actions.php#L83),
+  86 were incorrectly listed for review, four were uncertain and two
+  were referenced. Registration is evidence of a possible caller.
+  The two private candidates, `_dispatch_request` and
+  `_check_headers_property_has_correct_type`, had no other exact-name
+  references in the selection. Their removal would need separate review.
+- **Drupal** had 294 candidates in `.api.php` examples, 61 in
+  `.post_update.php` files and one in theme settings. The
+  [update registry](https://github.com/drupal/drupal/blob/338d58439d5b59d92ac9519ad81ffd916b673841/core/lib/Drupal/Core/Update/UpdateRegistry.php#L83-L111)
+  constructs names and enumerates functions at runtime. We have no
+  individual verdict for all 356.
+- **CakePHP and Guzzle** lost important context when we selected source
+  directories alone. Restoring just the pinned root `composer.json`
+  moved all three and all nine candidates respectively to uncertain.
+  Keep autoload metadata when assessing real projects.
+
+These snapshots can now serve as regression cases. Use fresh projects and
+independently verified callers or historical removals for the next estimate.
+
+## Reproduce
+
+From the repository root with Python 3.12, build the frozen revision in
+a separate directory. Keep the validation script from this branch. The
+last three archive rows are the original calibration projects. The script
+works offline once the binary and archives are available.
+
+```sh
+set -eu
+mkdir -p target/validation/source
+git archive 659e6cff3dd432d19a617f69aabfbbb260406968 | tar -x -C target/validation/source
+cargo build --release --locked --manifest-path target/validation/source/Cargo.toml \
+  --target-dir target/validation/build
+while read -r name repo revision roots; do
+  curl -fsSL "https://codeload.github.com/$repo/tar.gz/$revision" \
+    -o "target/validation/$name.tar.gz"
+done < research/calibration/validation.txt
+python3.12 -B research/calibration/validation.py target/validation \
+  --binary target/validation/build/release/briarpatch
+```

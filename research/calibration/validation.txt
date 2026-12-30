@@ -8,3 +8,6 @@ monolog Seldaek/monolog 10d85740180ecba7896c87e06a166e0c95a0e3b6 src
 guzzle guzzle/guzzle 7b2f29fe81dc4da0ca0ea7d42107a0845946ea77 src
 phpstan phpstan/phpstan-src 068be33ffe572a64647d369e7b63115b58ef1d40 src
 adminer vrana/adminer 1f173e18bdf0be29182e0d67989df56eadea4754 adminer
+bookstack BookStackApp/BookStack e3198608d9f6c797ab31fec8b3fa38821ed45f33 app
+laravel laravel/framework bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97 src
+composer composer/composer 3e38919bc9a2c3c026f2151b5e56d04084ce8f0b src
