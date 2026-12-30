@@ -10,6 +10,8 @@ pub struct Config {
     pub max_function_lines: Option<u32>,
     pub max_duplicate_tokens: Option<u32>,
     pub max_parameters: Option<u32>,
+    #[serde(default)]
+    pub ignore_promoted_constructor_parameters: bool,
     pub max_nesting: Option<u32>,
     pub max_cyclomatic_complexity: Option<u32>,
     #[serde(default)]
@@ -181,6 +183,7 @@ impl Decision {
 pub struct Metrics {
     pub last_line: u32,
     pub parameters: usize,
+    pub simple_promoted_constructor: bool,
     pub cognitive: Vec<Decision>,
     pub paths: Vec<Branch>,
     pub deepest: Option<(u32, Location)>,
@@ -221,12 +224,14 @@ pub fn check_function(
             last: metrics.last_line,
         },
     );
-    check(
-        "parameters",
-        config.max_parameters,
-        metrics.parameters as u64,
-        Evidence::Parameters,
-    );
+    if !(config.ignore_promoted_constructor_parameters && metrics.simple_promoted_constructor) {
+        check(
+            "parameters",
+            config.max_parameters,
+            metrics.parameters as u64,
+            Evidence::Parameters,
+        );
+    }
     if let Some((depth, deepest)) = metrics.deepest {
         check(
             "nesting",

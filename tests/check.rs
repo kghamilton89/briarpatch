@@ -263,6 +263,53 @@ max_cyclomatic_complexity = 2",
 }
 
 #[test]
+fn parameter_opt_out_covers_only_empty_fully_promoted_constructors() {
+    let project = Project::new("promoted");
+    let source = r"<?php
+class Point extends BasePoint {
+    function __Construct(
+        public readonly int $x,
+        private int $y = 0,
+    ) { /* only data */ }
+}";
+    project.write("Data.php", source);
+    project.write("briarpatch.toml", "max_parameters = 1");
+    assert_eq!(project.json(1)["findings"][0]["score"], 2);
+    project.baseline(0);
+
+    let config = "max_parameters = 1\nignore_promoted_constructor_parameters = true";
+    project.write("briarpatch.toml", config);
+    project.check(0);
+    assert_eq!(
+        project.against_baseline(0)["baseline"]["stale"][0]["rule"],
+        "parameters"
+    );
+
+    project.write(
+        "briarpatch.toml",
+        &format!("{config}\nmax_function_lines = 2"),
+    );
+    let report = project.json(1);
+    assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(report["findings"][0]["rule"], "function-lines");
+
+    project.write("briarpatch.toml", config);
+    for changed in [
+        source.replace("/* only data */", "parent::__construct();"),
+        source.replace("private int", "int"),
+        source.replace("private int $y = 0", "private int &$y"),
+        source.replace(
+            "private int $y = 0",
+            "public int $y { set => abs($value); }",
+        ),
+    ] {
+        project.write("Data.php", &changed);
+        let report = project.json(1);
+        assert_eq!(report["findings"][0]["score"], 2, "{changed}");
+    }
+}
+
+#[test]
 fn path_evidence_counts_alternatives_and_short_circuits_once() {
     let project = Project::new("paths");
     project.write("briarpatch.toml", "max_cyclomatic_complexity = 10");

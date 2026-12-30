@@ -159,7 +159,16 @@ impl Branches<'_> {
             method.params.len(),
             self.needs_names()
                 .then(|| Target::Method(method.name.or_error().to_owned())),
-            |v| v.visit_block(body),
+            |v| {
+                let metrics = &mut v.current.as_mut().unwrap().metrics;
+                metrics.simple_promoted_constructor = body.stmts.is_empty()
+                    && method.name.or_error().eq_ignore_ascii_case("__construct")
+                    && method
+                        .params
+                        .iter()
+                        .all(|p| !p.modifiers.is_empty() && !p.by_ref && p.hooks.is_empty());
+                v.visit_block(body)
+            },
         )
     }
 
