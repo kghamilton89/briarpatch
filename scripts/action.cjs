@@ -73,9 +73,53 @@ function publish(report, file, prefix, advisory) {
   ].join('\n'));
 }
 
+function writeReviewSummary(file) {
+  // Indent each line as literal code so project filenames cannot add Markdown.
+  const limit = 64 * 1024;
+  const buffer = Buffer.alloc(limit + 1);
+  const fd = fs.openSync(file, 'r');
+  let length;
+  try {
+    length = fs.readSync(fd, buffer);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const text = buffer.toString('utf8', 0, Math.min(length, limit)).trimEnd();
+  const note = length > limit ? '\n\nPreview shortened. The review-report output points to the full file.' : '';
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+    '## Briarpatch dead code review\n\n    ' + text.replaceAll('\n', '\n    ') + note + '\n');
+}
+
+function scan(binary, args, file) {
+  // Review diagnostics can contain project-controlled text. Keep them
+  // with the review, away from the runner's workflow command channel.
+  const fd = fs.openSync(file, 'wx');
+  let result;
+  try {
+    const stderr = args[0] === 'review' ? fd : 'pipe';
+    result = spawnSync(binary, args, { cwd: source, stdio: ['ignore', fd, stderr] });
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (result.error) throw result.error;
+  const allowed = args[0] === 'review' ? [0, 2] : [0, 1, 2];
+  if (!allowed.includes(result.status)) throw new Error('Briarpatch ' + args[0] + ' stopped unexpectedly');
+  return result.status;
+}
+
+function review(binary, root, temp) {
+  const file = path.join(temp, 'review.txt');
+  const status = scan(binary, ['review', root], file);
+  fs.appendFileSync(process.env.GITHUB_OUTPUT,
+    'review-status=' + (status === 0 ? 'complete' : 'incomplete') + '\nreview-report=' + file + '\n');
+  writeReviewSummary(file);
+  if (status === 2) throw new Error('Dead code review incomplete. See the job summary.');
+}
+
 function run() {
   const { root, prefix } = projectDirectory();
   const advisory = enabled('REPORT-ONLY');
+  const includeReview = enabled('REVIEW');
   const args = ['check', root, '--format', 'json'];
   if (advisory) args.push('--report-only');
   if (enabled('BASELINE')) args.push('--baseline');
@@ -83,18 +127,11 @@ function run() {
   const binary = build();
   const temp = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'briarpatch-'));
   const file = path.join(temp, 'report.json');
-  const fd = fs.openSync(file, 'wx');
-  let result;
-  try {
-    result = spawnSync(binary, args, { cwd: source, stdio: ['ignore', fd, 'pipe'] });
-  } finally {
-    fs.closeSync(fd);
-  }
-  if (result.error) throw result.error;
-  if (![0, 1, 2].includes(result.status)) throw new Error('Briarpatch stopped unexpectedly');
+  const status = scan(binary, args, file);
   const report = JSON.parse(fs.readFileSync(file, 'utf8'));
   publish(report, file, prefix, advisory);
-  return result.status;
+  if (includeReview && status !== 2) review(binary, root, temp);
+  return status;
 }
 
 try {

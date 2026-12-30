@@ -52,6 +52,7 @@ You can also [record exceptions](#reviewed-exceptions) for specific decisions.
 | `path` | `.` | Select a directory inside the checkout, such as `apps/api`. Its root must contain `briarpatch.toml`. |
 | `report-only` | `false` | Set to `true` to show violations as warnings. Incomplete scans still fail. |
 | `baseline` | `false` | Set to `true` to compare against `briarpatch.baseline.json` in the project directory. A missing baseline fails the check. |
+| `review` | `false` | Add a [dead code review](#dead-code-review) to the job summary. Requires a revision newer than the beta.1 example above. |
 
 For example, to try a baseline in a subdirectory without blocking merges
 on violations, use this step after checkout.
@@ -144,8 +145,30 @@ when the team is ready to enforce the configured limits.
 
 ## Dead code review
 
-To see possible unused functions and private methods in the job log, add
-this optional step after the [manual build](#manual-build). Keep the existing check step.
+To see possibly unused functions and private methods in the **job summary**,
+pin a commit that lists `review` in [action.yml](../action.yml). The
+beta.1 pin above predates this input. Add the option under `with` in
+your existing Briarpatch step.
+
+```yaml
+        with:
+          report-only: 'true'
+          review: 'true'
+```
+
+This runs `briarpatch review` on the same project after a complete
+check. It reuses the build and scans the project a second time.
+Candidates never fail the job. An incomplete review fails it even in
+report-only mode. An incomplete check skips the review.
+
+The summary previews up to 64 KiB. Later steps can read the full text
+file on the runner at `steps.health.outputs.review-report` and the
+outcome at `steps.health.outputs.review-status` (`complete` or
+`incomplete`). Both outputs are empty when skipped. The original
+`status`, counts and JSON report describe the check alone.
+
+If you use the [manual build](#manual-build), add this step after the
+existing check to see the review in the job log.
 
 ```yaml
       - name: Review possible dead code
