@@ -25,6 +25,8 @@ pub struct Declaration {
     #[serde(skip)]
     pub hints: private::Hints,
     #[serde(skip)]
+    pub wrapper: callables::WrapperHints,
+    #[serde(skip)]
     pub config_path: laravel::ConfigPath,
     #[serde(skip)]
     pub is_abstract: bool,

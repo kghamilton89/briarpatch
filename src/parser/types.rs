@@ -63,6 +63,7 @@ pub(super) fn collect(
     parsed.provider_list = laravel::provider_list(program);
     parsed.class_references.sort_by_key(|r| (r.line, r.column));
     parsed.includes.sort_by_key(|i| (i.line, i.column));
+    parsed.wrapper_calls.sort_by_key(|r| (r.line, r.column));
     parsed.reflections.sort_by_key(|r| (r.line, r.column));
     parsed.types.sort_by_key(|ty| (ty.line, ty.column));
     parsed.calls.sort_by_key(|call| (call.line, call.column));
@@ -204,6 +205,7 @@ impl Collector<'_> {
         self.parsed.types.push(Declaration {
             kind,
             hints: Hints::for_type(kind),
+            wrapper: Default::default(),
             config_path: Default::default(),
             is_abstract: false,
             has_policy_attribute: false,

@@ -87,6 +87,56 @@ impl Reference {
     }
 }
 
+// These are review clues only. A factory can return another object,
+// and a proxy can choose which methods to forward at runtime.
+#[derive(Default)]
+pub struct WrapperHints {
+    pub constructs_reflector: bool,
+    pub invokes_in_call: bool,
+}
+
+#[derive(Serialize)]
+pub struct WrapperCall {
+    pub wrapper: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub argument_class: Option<String>,
+    pub name: String,
+    pub line: u32,
+    pub column: u32,
+    #[serde(skip)]
+    pub factory: Option<String>,
+}
+
+impl WrapperCall {
+    pub fn plausible(&self, symbols: &[Symbol], types: &TypeIndex) -> bool {
+        let Some([(index, super::Kind::Class)]) = types
+            .get(&self.wrapper.to_ascii_lowercase())
+            .map(Vec::as_slice)
+        else {
+            return false;
+        };
+        let class = &symbols[*index].declaration;
+        if !class.wrapper.constructs_reflector || !class.wrapper.invokes_in_call {
+            return false;
+        }
+        if let Some(factory) = &self.factory
+            && !class.methods.iter().any(|m| {
+                m.is_static
+                    && m.has_body
+                    && m.visibility == super::methods::Visibility::Public
+                    && m.name.eq_ignore_ascii_case(factory)
+            })
+        {
+            return false;
+        }
+        // A declared method can handle the call without dispatching to __call.
+        let receiver = Receiver::Named {
+            name: self.wrapper.clone(),
+        };
+        receiver.lookup(Some(&self.name), symbols, types) == Lookup::NotFound
+    }
+}
+
 #[derive(Serialize)]
 pub struct Reflection {
     pub class: String,
@@ -181,6 +231,8 @@ pub struct Evidence {
     pub callback_arguments: Vec<Site<Callback>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reflected_methods: Vec<Site<Reflection>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub possible_wrapper_calls: Vec<Site<WrapperCall>>,
 }
 
 impl Evidence {

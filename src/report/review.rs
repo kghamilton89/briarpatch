@@ -4,7 +4,7 @@ use crate::symbols::{
     methods::Method,
     private::{Reachability, Review},
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 
 impl Report {
@@ -91,6 +91,17 @@ impl Report {
             .ok_or_else(|| io::Error::other("Private method review requires a symbol scan."))?;
         let mut candidates = 0;
         let mut uncertain = 0;
+        // Keep at most one lead per name and argument class, favouring
+        // a matching class over a call on an unknown wrapped object.
+        let mut wrappers = HashMap::new();
+        for site in &self.callables.possible_wrapper_calls {
+            let item = &site.item;
+            let key = (
+                item.name.to_ascii_lowercase(),
+                item.argument_class.as_ref().map(|s| s.to_ascii_lowercase()),
+            );
+            wrappers.entry(key).or_insert(site);
+        }
         for symbol in symbols {
             let Some(class) = &symbol.declaration.name else {
                 continue;
@@ -122,6 +133,22 @@ impl Report {
                 };
                 candidates += 1;
                 write_candidate(out, &symbol.path, class, methods, index, callers)?;
+                if !wrappers.is_empty() {
+                    let name = method.name.to_ascii_lowercase();
+                    if let Some(site) = wrappers
+                        .get(&(name.clone(), Some(class.to_ascii_lowercase())))
+                        .or_else(|| wrappers.get(&(name, None)))
+                    {
+                        writeln!(
+                            out,
+                            "  Possible reflection wrapper {} at {}:{}:{} (same method name, target unknown)",
+                            single_line(&site.item.wrapper),
+                            single_line(&site.path),
+                            site.item.line,
+                            site.item.column
+                        )?;
+                    }
+                }
             }
         }
         writeln!(

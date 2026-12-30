@@ -188,6 +188,17 @@ curl -fsSL "$wrapper/src/TestingAccessWrapper.php" -o "$sample/TestingAccessWrap
 target/release/briarpatch parse "$sample" --private-methods
 ```
 
+### Follow-up after adding wrapper locations
+
+The same four files now give a [review lead](../docs/symbols.md#calls-through-wrappers)
+at `ParserTestRunner.php:2609:15`. In the expanded 3,120-file scan this
+was the only possible wrapper call. All four candidates remained visible.
+The runner obtains the converter from a factory, so the call still has
+a dynamic receiver. Confirming the target requires tracing the factory.
+
+Across the original 9,233 files, the symbol reports matched `b9bede5`.
+That sample excludes both the runner and the wrapper.
+
 ## Reproduce
 
 Run from the repository root with Python 3.12 and the pinned Rust
