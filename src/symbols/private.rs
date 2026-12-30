@@ -41,6 +41,7 @@ pub enum Reason {
     DynamicDispatch,
     PossibleName,
     Reflection,
+    BoundClosure,
     UncertainCaller,
 }
 
@@ -65,7 +66,7 @@ impl NamePattern {
 #[derive(Default)]
 pub struct Hints {
     names: HashMap<String, Option<Reason>>,
-    trait_names: Option<HashSet<u64>>,
+    indirect_names: Option<HashSet<u64>>,
     patterns: Vec<NamePattern>,
     dynamic: bool,
     reflected: bool,
@@ -73,10 +74,28 @@ pub struct Hints {
 
 impl Hints {
     pub fn for_type(kind: Kind) -> Self {
+        if kind == Kind::Trait {
+            Self::indirect()
+        } else {
+            Self::default()
+        }
+    }
+
+    // Traits and bound closures can refer to names declared in another file.
+    pub fn indirect() -> Self {
         Self {
-            trait_names: (kind == Kind::Trait).then(HashSet::new),
+            indirect_names: Some(HashSet::new()),
             ..Self::default()
         }
+    }
+
+    fn may_use(&self, name: &str) -> bool {
+        self.dynamic
+            || self
+                .indirect_names
+                .as_ref()
+                .is_none_or(|names| names.contains(&xxh3_64(name.as_bytes())))
+            || self.matches_pattern(name)
     }
 
     pub fn declare(&mut self, name: &str, attributed: bool) {
@@ -88,7 +107,7 @@ impl Hints {
     }
 
     pub fn tracks_names(&self) -> bool {
-        !self.names.is_empty() || self.trait_names.is_some()
+        !self.names.is_empty() || self.indirect_names.is_some()
     }
 
     pub fn possible_use(&mut self, name: Option<&str>) {
@@ -99,7 +118,7 @@ impl Hints {
             self.dynamic = true;
             return;
         };
-        if let Some(names) = &mut self.trait_names {
+        if let Some(names) = &mut self.indirect_names {
             names.insert(xxh3_64(name.to_ascii_lowercase().as_bytes()));
         } else if let Some(reason) = self.names.get_mut(&name.to_ascii_lowercase()) {
             reason.get_or_insert(Reason::PossibleName);
@@ -130,7 +149,7 @@ impl Hints {
     }
 
     fn reflect(&mut self, name: Option<&str>) {
-        if self.trait_names.is_some() {
+        if self.indirect_names.is_some() {
             self.possible_use(name);
             return;
         }
@@ -236,9 +255,11 @@ pub(super) fn review(
         if ty.hints.names.is_empty() {
             continue;
         }
-        let ambiguous = types[&name.to_ascii_lowercase()].len() > 1;
+        let key = name.to_ascii_lowercase();
+        let ambiguous = types[&key].len() > 1;
+        let bound = evidence.hints.bound_scopes.get(&key);
         let edges = incoming.remove(&index).unwrap_or_default();
-        let nodes = private_graph(ty, symbols, ambiguous, edges);
+        let nodes = private_graph(ty, symbols, ambiguous, bound, edges);
         review_class(&mut symbols[index].declaration, nodes);
     }
 }
@@ -286,22 +307,13 @@ fn private_graph(
     ty: &Declaration,
     symbols: &[Symbol],
     ambiguous: bool,
+    bound: Option<&Hints>,
     edges: Vec<Edge>,
 ) -> Vec<Node> {
     let imports = imported_hints(ty, symbols);
     let possible_trait_use = |name: &str| match imports.as_deref() {
         None => true,
-        Some([]) => false,
-        Some(traits) => {
-            let key = xxh3_64(name.as_bytes());
-            traits.iter().any(|hints| {
-                hints
-                    .trait_names
-                    .as_ref()
-                    .is_none_or(|names| names.contains(&key))
-                    || hints.matches_pattern(name)
-            })
-        }
+        Some(traits) => traits.iter().any(|hints| hints.may_use(name)),
     };
     let mut positions = HashMap::new();
     let mut nodes: Vec<Node> = ty.methods.iter().map(|_| Node::default()).collect();
@@ -316,7 +328,11 @@ fn private_graph(
         } else if possible_trait_use(&name) {
             Some(Reason::TraitUse)
         } else {
-            ty.hints.reason(&name)
+            ty.hints.reason(&name).or_else(|| {
+                bound
+                    .filter(|hints| hints.may_use(&name))
+                    .map(|_| Reason::BoundClosure)
+            })
         };
     }
     for Edge { caller, target } in edges {

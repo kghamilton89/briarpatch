@@ -426,6 +426,14 @@ the enclosing method's file, line and column for callers. Source positions
 survive sorting the declarations. Closures inherit the enclosing method.
 A nested class or named function starts a fresh scope.
 
+For an [inline bound closure](src/parser/types/bound.rs), associate the
+literal's file-local offset with the explicit class scope. Switch visibility
+only while visiting that expression. Sibling arguments stay in the original
+scope. Collect name fingerprints and bounded patterns under the resolved
+class name until private review. A matching hint can protect a method and
+its callees without assuming a receiver type or a real call. An unrelated
+function variable supplies no method name for the bound class.
+
 [Reflection lookups](src/parser/types/reflection.rs) can cross files. Keep
 the inspected class and any literal method name until the type index is
 complete. Apply the hint to a unique class or trait. A computed name puts

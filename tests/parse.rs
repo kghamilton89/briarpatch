@@ -1789,6 +1789,112 @@ fn indirect_callbacks_only_guard_local_private_methods() {
 }
 
 #[test]
+fn bound_closures_guard_only_matching_private_calls_across_files() {
+    let root = std::env::temp_dir().join(format!("briarpatch-bound-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let adapters = r"<?php namespace App;
+use Closure as Binder;
+use Lib\Item as Record;
+Binder::bind(static function () {
+    $item = new Record();
+    $item->UNPACK();
+}, null, Record::class);
+Binder::bind(newScope: Record::class, closure: static function ($items, $key) {
+    foreach ($items as $item) $key($item->pack());
+}, newThis: null);
+(static fn($item) => $item?->read())->bindTo(null, 'Lib\Item');
+";
+    fs::write(root.join("a.php"), adapters).unwrap();
+    fs::write(
+        root.join("z.php"),
+        r"<?php namespace Lib;
+class Item {
+    private function unpack() { $this->decode(); }
+    private function decode() {}
+    private function pack() {}
+    private function read() {}
+    private function spare() {}
+}
+class Other { private function pack() {} }
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(
+        root.join("a.php"),
+        adapters.replace("->pack()", "->missing()"),
+    )
+    .unwrap();
+    let removed = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let methods = &report["symbols"][0]["methods"];
+    for i in [0, 2, 3] {
+        assert_eq!(methods[i]["private_review"]["reason"], "bound_closure");
+    }
+    assert_eq!(methods[1]["private_review"]["reason"], "uncertain_caller");
+    assert_eq!(methods[4]["private_review"]["status"], "no_reference_found");
+    assert_eq!(
+        report["symbols"][1]["methods"][0]["private_review"]["status"],
+        "no_reference_found"
+    );
+    assert_eq!(
+        removed["symbols"][0]["methods"][2]["private_review"]["status"],
+        "no_reference_found"
+    );
+    assert_eq!(report["instance_calls"][0]["line"], 6);
+    assert_eq!(report["instance_calls"][0]["status"], "dynamic");
+    assert!(report["instance_calls"][0].get("target").is_none());
+}
+
+#[test]
+fn bound_scope_stays_inside_the_literal_and_respects_namespace_resolution() {
+    let root = std::env::temp_dir().join(format!("briarpatch-bound-site-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("scope.php"),
+        r"<?php namespace App;
+class Target {
+    private function getKey() {}
+    private function putKey() {}
+    private function spare() {}
+    private function local() {}
+}
+class Sender {
+    private function getKey() {}
+    private function local() {}
+    public function send($other) {
+        \Closure::bind(function ($item, $id) {
+            $item->{'get' . $id}();
+            $this->local();
+            function nested($item) { $item->spare(); }
+        }, $other->putKey(), Target::class);
+        $other->spare();
+        Closure::bind(fn() => $other->spare(), null, Target::class);
+    }
+}
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let target = &report["symbols"][0]["methods"];
+    assert_eq!(target[0]["private_review"]["reason"], "bound_closure");
+    assert_eq!(target[3]["private_review"]["reason"], "bound_closure");
+    assert_eq!(
+        report["symbols"][1]["methods"][1]["private_review"]["status"],
+        "no_reference_found"
+    );
+    for i in [1, 2] {
+        assert_eq!(target[i]["private_review"]["status"], "no_reference_found");
+    }
+    assert_eq!(
+        report["symbols"][1]["methods"][0]["private_review"]["status"],
+        "no_reference_found"
+    );
+}
+
+#[test]
 fn enumerating_methods_keeps_possible_private_targets_off_the_review_list() {
     let root = std::env::temp_dir().join(format!("briarpatch-enumeration-{}", process::id()));
     fs::create_dir(&root).unwrap();

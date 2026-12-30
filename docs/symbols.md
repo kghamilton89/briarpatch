@@ -198,8 +198,9 @@ to `Invoice::send`. The third keeps the name `send` with status `dynamic`.
 The scanner has no evidence here about the type of `$invoice`.
 
 - `$this` uses the enclosing named class or enum in an instance method,
-  including its non-static closures. Trait bodies, anonymous classes and
-  static closures leave the receiver scope uncertain.
+  including its non-static closures. Trait bodies, anonymous classes,
+  static closures and closures [bound to a different class](#json-evidence)
+  leave the receiver scope uncertain.
 - A directly constructed named class or `new self` uses the class name
   at that location. `new static`, `new parent` and computed class names
   remain dynamic.
@@ -802,6 +803,17 @@ A stored pair such as `[static::class, $method]` can also trigger this
 precaution. A matching string or a call on an unknown receiver can hide
 an individual use (`possible_name`).
 
+A [bound closure](https://www.php.net/manual/en/closure.bind.php) can
+access private methods of a different class. For example, in
+`\Closure::bind(static fn($item) => $item->pack(), null, Item::class)`,
+`Item::pack` gets a `bound_closure` hint if the receiver is unknown.
+The call stays dynamic. Other private methods remain eligible for review.
+
+This covers inline closures and arrow functions passed to `\Closure::bind`
+or used directly with `->bindTo()`. Specify the target class with
+`Item::class` or a literal runtime class name. Stored closures and scope
+names computed at runtime can still hide uses.
+
 A computed method name can have a fixed beginning or ending. For example,
 `$this->{"get{$driver}Arguments"}()` can point to `getMysqlArguments` or
 `getArguments`. Both get a `dynamic_dispatch` hint. This call alone leaves
@@ -848,10 +860,10 @@ immediate private callers in the same class's `methods` array. The list
 includes callable creation and callback arguments. An entry path shows
 a possible use even when a closure is never invoked.
 
-Most hints are local to the declaring class. A [reflection lookup](#reflection)
-can also come from another file. Check for names built at runtime,
-framework hooks and uses outside the scan before removing
-anything. The [labelled examples](../research/private-methods.md) show how
+Most hints are local to the declaring class. Bound closures and
+[reflection lookups](#reflection) can also come from another file. Check
+for names built at runtime, framework hooks and uses outside the scan
+before removing anything. The [labelled examples](../research/private-methods.md) show how
 even a coincidental string can mask an unused method. The review never
 adds findings or changes the exit code. Incomplete scans omit it.
 
