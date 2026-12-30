@@ -21,17 +21,17 @@
       <div class="brambles"></div>
     </div>
   </div>
-  <audio loop preload="none" src="static/firefly.mp3"></audio>
+  <audio loop preload="none" src="static/moonlit-wood.mp3"></audio>
   <button class="music" hidden type="button" aria-pressed="false" aria-label="Music">
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M1 7h4V5h2V3h3v14H7v-2H5v-2H1z"/>
-      <path class="off" d="M12 7h2v2h2V7h2v2h-2v2h2v2h-2v-2h-2v2h-2v-2h2V9h-2z"/>
-      <path class="on" d="M12 7h2v6h-2zm3-3h2v2h-2zm2 2h2v8h-2zm-2 8h2v2h-2z"/>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path class="speaker" d="M6 9h4V7h2V5h2V3h3v18h-3v-2h-2v-2h-2v-2H6z"/>
+      <path class="mute" d="M15 8h3v3h3V8h3v3h-3v3h3v3h-3v-3h-3v3h-3v-3h3v-3h-3z"/>
     </svg>
-    <span>Music off</span>
   </button>
   <main>
-    <img class="brand" alt="Briarpatch" src="static/briarpatch-dark.svg" width="586" height="142">
+    <div class="brand">
+      <img alt="Briarpatch" src="static/briarpatch-dark.svg" width="586" height="142">
+    </div>
     <h1>Catch tangled PHP before you merge.</h1>
     <p>Flag overly complex logic, duplicate code and functions that may be unused.</p>
     <div class="controls">
