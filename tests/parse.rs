@@ -1967,6 +1967,16 @@ class Example {
 ",
     );
     let cases = [
+        "if ($ok) { $cb = 'trim'; } array_map($cb, $row);",
+        "if ($ok) { $cb = 'trim'; } else { array_map($cb, $row); }",
+        "foreach ($row as $item) { $cb = 'trim'; } array_map($cb, $row);",
+        "do { $cb = 'trim'; } while (array_map($cb, $row));",
+        "while ($ok) { array_map($cb, $row); $cb = 'trim'; }",
+        "if ($ok) { $cb = 'trim'; array_map($cb, $row); } else { $cb = 'strval'; }",
+        "foreach ($row as $item) { $cb = 'trim'; array_map($cb, $row); $cb = $other; }",
+        "$alias =& $cb; if ($ok) { $cb = 'trim'; array_map($cb, $row); }",
+        "if ($ok) { $cb = 'trim'; $f = function () use (&$cb) {}; array_map($cb, $row); }",
+        "if ($ok) { goto skip; $cb = 'trim'; skip: array_map($cb, $row); }",
         "if ($ok) $cb = [$this, 'clean']; array_map($cb, $row);",
         "$cb = 'trim'; $cb = $other; array_map($cb, $row);",
         "$cb = 'trim'; $cb[1] = $other; array_map($cb, $row);",
@@ -2021,6 +2031,56 @@ class Example {
             "{body}"
         );
     }
+}
+
+#[test]
+fn nested_callback_assignments_reach_later_calls_in_their_block() {
+    let root = std::env::temp_dir().join(format!("briarpatch-block-callbacks-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php
+class Example {
+    function run($rows, $flag) {
+        if ($flag) {
+            if ($rows) {
+                $cb = [$this, 'clean'];
+                array_map($cb, $rows);
+            }
+        } elseif ($rows) {
+            $filter = 'strlen';
+            array_filter($rows, $filter);
+        } else {
+            foreach ($rows as $row) {
+                $sort = array($this, 'compare');
+                usort($row, $sort);
+                if ($flag) { usort($row, $sort); }
+            }
+        }
+    }
+    private function clean($value) {}
+    private function compare($a, $b) {}
+    private function spare() {}
+}";
+    fs::write(root.join("cases.php"), source).unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 4);
+    for (site, (line, name)) in sites.iter().zip([
+        (7, "clean"),
+        (11, "strlen"),
+        (15, "compare"),
+        (16, "compare"),
+    ]) {
+        assert_eq!(site["name"], name, "{site}");
+        assert_eq!(site["line"], line);
+        assert_eq!(site["form"], "expression");
+    }
+    let methods = &report["symbols"][0]["methods"];
+    for i in [1, 2] {
+        assert_eq!(methods[i]["private_review"]["reachability"], "entry_path");
+    }
+    assert_eq!(methods[3]["private_review"]["status"], "no_reference_found");
 }
 
 #[test]
