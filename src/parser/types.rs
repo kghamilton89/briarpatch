@@ -9,7 +9,9 @@ mod reflection;
 use super::SourceMap;
 use super::source::literal_name;
 use super::{Diagnostic, Parsed, qualified};
-use crate::symbols::callables::{Function, FunctionName, FunctionReason, ProjectHints, Reference};
+use crate::symbols::callables::{
+    CallbackValue, Function, FunctionName, FunctionReason, ProjectHints, Reference,
+};
 use crate::symbols::includes::{Context, Include, Operand};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
@@ -46,6 +48,7 @@ pub(super) fn collect(
         },
         depth: 0,
         closure_calls: HashSet::new(),
+        local_callbacks: HashMap::new(),
         bound_closures: HashMap::new(),
         parameter_receivers: HashMap::new(),
         property_types: HashMap::new(),
@@ -93,6 +96,7 @@ struct Collector<'a> {
     depth: usize,
     // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
+    local_callbacks: HashMap<u32, CallbackValue>,
     bound_closures: HashMap<u32, String>,
     parameter_receivers: HashMap<u32, String>,
     property_types: HashMap<usize, HashMap<String, String>>,

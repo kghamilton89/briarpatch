@@ -1,8 +1,11 @@
 //! Collect call sites only for bindings that survive a whole-body check.
 //! A later write could reach an earlier invocation through a loop.
-use super::{Collector, Expr, ExprKind, NameContext, NameResolver, ResolvedName, unwrapped};
+use super::{
+    Collector, Expr, ExprKind, NameContext, NameResolver, ResolvedName, callbacks, unwrapped,
+};
 use php_ast::{
-    AssignOp, Block, CallableCreateKind, CatchClause, Param, Stmt, StmtKind, TypeHintKind,
+    Arg, ArgKind, AssignOp, Block, CallableCreateKind, CatchClause, Param, Stmt, StmtKind,
+    TypeHintKind,
     visitor::{self, Visitor},
 };
 use std::{collections::HashMap, ops::ControlFlow};
@@ -20,18 +23,17 @@ impl Collector<'_> {
             bindings: HashMap::new(),
             depth: 0,
         };
-        // A closure can capture a local by reference. Only trust local
-        // closure assignments in the method scope used for private review.
         let review_closures = matches!(body, Body::Method(_))
             && self
                 .scope
                 .owner
                 .is_some_and(|i| self.parsed.types[i].hints.tracks_names());
-        if review_closures && let Body::Method(block) = body {
+        // Only seed local assignments in methods. A closure may already
+        // have captured a variable by reference.
+        if let Body::Method(block) = body {
             for stmt in block.stmts.iter() {
-                if let Some((name, start)) = local_closure(stmt) {
-                    uses.bindings
-                        .insert(name.to_owned(), Binding::closure(start));
+                if let Some((name, binding)) = local_binding(stmt, review_closures) {
+                    uses.bindings.insert(name.to_owned(), binding);
                 }
             }
         }
@@ -62,6 +64,13 @@ impl Collector<'_> {
         for binding in uses.bindings.into_values() {
             match binding {
                 Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
+                Binding::Callback { value, calls, .. } => {
+                    for pos in calls {
+                        if let Some(target) = self.stable_callback(value) {
+                            self.local_callbacks.insert(pos, target);
+                        }
+                    }
+                }
                 Binding::Parameter { class, receivers } => {
                     self.parameter_receivers
                         .extend(receivers.into_iter().map(|pos| (pos, class.clone())));
@@ -70,7 +79,11 @@ impl Collector<'_> {
         }
     }
 
-    fn parameter_binding(&self, param: &Param<'_, '_>, review_closures: bool) -> Option<Binding> {
+    fn parameter_binding(
+        &self,
+        param: &Param<'_, '_>,
+        review_closures: bool,
+    ) -> Option<Binding<'static>> {
         let hint = param.type_hint.as_ref()?;
         let class = self.declared_type(hint)?;
         if class.eq_ignore_ascii_case("Closure") {
@@ -101,29 +114,67 @@ const NON_LOCALS: &[&str] = &[
 
 // Called only for top-level statements. A conditional assignment may
 // leave an earlier callable in place on another path.
-fn local_closure<'a>(stmt: &'a Stmt<'_, '_>) -> Option<(&'a str, u32)> {
-    if let StmtKind::Expression(expr) = &stmt.kind
-        && let ExprKind::Assign(assign) = &expr.kind
-        && assign.op == AssignOp::Assign
-        && !assign.by_ref
-        && matches!(
-            assign.value.kind,
-            ExprKind::Closure(_) | ExprKind::ArrowFunction(_)
-        )
-        && let ExprKind::Variable(var) = &assign.target.kind
-        && !NON_LOCALS.contains(&var.as_str())
-    {
-        return Some((var.as_str(), assign.target.span.start));
+fn local_binding<'a>(
+    stmt: &'a Stmt<'_, '_>,
+    review_closures: bool,
+) -> Option<(&'a str, Binding<'a>)> {
+    let StmtKind::Expression(expr) = &stmt.kind else {
+        return None;
+    };
+    let ExprKind::Assign(assign) = &expr.kind else {
+        return None;
+    };
+    let ExprKind::Variable(var) = &assign.target.kind else {
+        return None;
+    };
+    if assign.op != AssignOp::Assign || assign.by_ref || NON_LOCALS.contains(&var.as_str()) {
+        return None;
     }
-    None
+    let start = assign.target.span.start;
+    let value = assign.value;
+    let binding = match &value.kind {
+        ExprKind::Closure(_) | ExprKind::ArrowFunction(_) if review_closures => {
+            Binding::closure(start)
+        }
+        _ if callback_literal(value) => Binding::Callback {
+            start,
+            value,
+            calls: Vec::new(),
+            fallback: None,
+        },
+        _ => return None,
+    };
+    Some((var.as_str(), binding))
 }
 
-enum Binding {
-    Closure { start: u32, calls: Vec<u32> },
-    Parameter { class: String, receivers: Vec<u32> },
+// Bound repeated decoding when the same callback is used many times.
+fn callback_literal(value: &Expr<'_, '_>) -> bool {
+    value.span.len() <= 512
+        && match &unwrapped(value).kind {
+            ExprKind::Array(items) => items.len() == 2,
+            ExprKind::String(_) => true,
+            _ => false,
+        }
 }
 
-impl Binding {
+enum Binding<'a> {
+    Callback {
+        start: u32,
+        value: &'a Expr<'a, 'a>,
+        calls: Vec<u32>,
+        fallback: Option<String>,
+    },
+    Closure {
+        start: u32,
+        calls: Vec<u32>,
+    },
+    Parameter {
+        class: String,
+        receivers: Vec<u32>,
+    },
+}
+
+impl Binding<'_> {
     fn closure(start: u32) -> Self {
         Self::Closure {
             start,
@@ -134,7 +185,7 @@ impl Binding {
 
 struct Uses<'a> {
     names: &'a NameResolver,
-    bindings: HashMap<String, Binding>,
+    bindings: HashMap<String, Binding<'a>>,
     depth: usize,
 }
 
@@ -150,7 +201,45 @@ impl Uses<'_> {
         false
     }
 
-    fn callee(&mut self, callee: &Expr<'_, '_>) -> ControlFlow<()> {
+    fn callback_use(
+        &mut self,
+        args: &[Arg<'_, '_>],
+        mut builtin: String,
+        local: Option<String>,
+    ) -> Option<u32> {
+        builtin.make_ascii_lowercase();
+        let position = callbacks::callback_position(&builtin)?;
+        let arg = callbacks::callback_slot(args, position)?;
+        let ArgKind::Value(expr) = &arg.kind else {
+            return None;
+        };
+        let ExprKind::Variable(var) = &unwrapped(expr).kind else {
+            return None;
+        };
+        let Binding::Callback {
+            start,
+            calls,
+            fallback,
+            ..
+        } = self.bindings.get_mut(var.as_str())?
+        else {
+            return None;
+        };
+        // A local replacement might take the variable by reference. Only
+        // share evidence across sites dropped by the same shadowing check.
+        if expr.span.start <= *start || (!calls.is_empty() && *fallback != local) {
+            return None;
+        }
+        *fallback = local;
+        calls.push(expr.span.start);
+        Some(arg.span.start)
+    }
+
+    fn callee(
+        &mut self,
+        callee: &Expr<'_, '_>,
+        args: &[Arg<'_, '_>],
+    ) -> ControlFlow<(), Option<u32>> {
         match &callee.kind {
             ExprKind::Variable(var) => {
                 if let Some(Binding::Closure { start, calls }) = self.bindings.get_mut(var.as_str())
@@ -161,17 +250,19 @@ impl Uses<'_> {
             }
             ExprKind::Name(name) => {
                 // extract() can overwrite a local without mentioning it.
-                let target = match self.names.resolve_name(name, NameContext::Function) {
-                    ResolvedName::Fqn(name) | ResolvedName::Fallback { global: name, .. } => name,
+                let (target, local) = match self.names.resolve_name(name, NameContext::Function) {
+                    ResolvedName::Fqn(name) => (name, None),
+                    ResolvedName::Fallback { global, namespaced } => (global, Some(namespaced)),
                     _ => return ControlFlow::Break(()),
                 };
                 if target.eq_ignore_ascii_case("extract") {
                     return ControlFlow::Break(());
                 }
+                return ControlFlow::Continue(self.callback_use(args, target, local));
             }
             _ => return ControlFlow::Break(()),
         }
-        ControlFlow::Continue(())
+        ControlFlow::Continue(None)
     }
 }
 
@@ -226,15 +317,20 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                 self.visit_expr(method)?;
             }
             ExprKind::FunctionCall(call) => {
-                self.callee(call.name)?;
+                let callback = self.callee(call.name, &call.args)?;
                 for arg in call.args.iter() {
-                    self.visit_arg(arg)?;
+                    if Some(arg.span.start) != callback {
+                        self.visit_arg(arg)?;
+                    }
                 }
             }
             ExprKind::Variable(var) => {
                 // Even a seemingly harmless argument could be passed by reference.
-                if !matches!(self.bindings.get(var.as_str()), Some(Binding::Closure { start, .. }) if *start == expr.span.start)
-                {
+                if !matches!(
+                    self.bindings.get(var.as_str()),
+                    Some(Binding::Closure { start, .. } | Binding::Callback { start, .. })
+                        if *start == expr.span.start
+                ) {
                     self.bindings.remove(var.as_str());
                 }
             }
