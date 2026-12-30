@@ -50,6 +50,11 @@ def verify_tree(root, expected):
 
 
 def scan(binary, root, allow_legacy=False):
+    report = scan_report(binary, root, allow_legacy)
+    return None if report is None else report["symbols"]
+
+
+def scan_report(binary, root, allow_legacy=False):
     run = subprocess.run([binary, "parse", root, "--symbols"], stdout=subprocess.PIPE,
                          env={"PATH": ""}, check=False)
     report = json.loads(run.stdout)
@@ -65,7 +70,7 @@ def scan(binary, root, allow_legacy=False):
         return None
     if run.returncode or errors or report["status"] != "passed":
         raise ValueError(f"Incomplete scan of {root}: {errors[:2]}")
-    return report["symbols"]
+    return report
 
 
 def check_evidence(lines, method, label, line):
