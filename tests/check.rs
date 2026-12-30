@@ -724,6 +724,49 @@ fn duplication_preserves_literals_names_and_php_boundaries() {
 }
 
 #[test]
+fn duplication_stops_at_imports_but_counts_trait_and_closure_uses() {
+    let project = Project::new("duplicate-imports");
+    project.write("briarpatch.toml", "max_duplicate_tokens = 6");
+    let imports = r"use Lib\{Alpha, Beta as B, function run, const FLAG};
+use function Lib\format;
+use const Lib\VERSION;";
+    // Neither four-token assignment reaches seven tokens on its own.
+    for name in ["A", "B"] {
+        project.write(
+            &format!("{name}.php"),
+            &format!("<?php namespace {name};\n$x = 1;\n{imports}\n$y = 2;"),
+        );
+    }
+    project.check(0);
+
+    for name in ["A", "B"] {
+        project.write(
+            &format!("{name}.php"),
+            &format!("<?php namespace {name} {{\n{imports}\n$x = trim($s);\n}}"),
+        );
+    }
+    let report = project.json(1);
+    let groups = report["findings"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["line"], 5);
+    assert_eq!(groups[0]["column"], 1);
+    assert_eq!(groups[0]["score"], 8); // Includes the namespace's closing brace.
+
+    for body in [
+        "class NAME { use First, Second, Third; }",
+        "$NAME = function () use ($x, $y, $z) {};",
+    ] {
+        for name in ["A", "B"] {
+            project.write(
+                &format!("{name}.php"),
+                &format!("<?php {}", body.replace("NAME", name)),
+            );
+        }
+        project.check(1);
+    }
+}
+
+#[test]
 fn duplication_prefers_long_disjoint_copies_within_and_between_files() {
     let project = Project::new("duplicate-overlap");
     project.write("briarpatch.toml", "max_duplicate_tokens = 7");

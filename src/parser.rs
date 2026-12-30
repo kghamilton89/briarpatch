@@ -119,7 +119,7 @@ impl<'a> Parser<'a> {
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
-        let (findings, code_end) = branches::check(
+        let (findings, ranges) = branches::check(
             &result.program,
             &result.source_map,
             config,
@@ -128,7 +128,7 @@ impl<'a> Parser<'a> {
         )?;
         let tokens = if config.max_duplicate_tokens.is_some() {
             self.dictionary
-                .tokenize(&source[..code_end], &result.source_map)?
+                .tokenize(source, &result.source_map, ranges)?
         } else {
             Vec::new()
         };
