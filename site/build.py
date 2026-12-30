@@ -114,6 +114,10 @@ def write_guides(output):
     anchors = {source: headings(tokens) for source, tokens in pages.items()}
     for source, tokens in pages.items():
         for token in tokens:
+            # Markdown tables express column alignment as inline styles, blocked by CSP.
+            if token.type in {"th_open", "td_open"} and "style" in token.attrs:
+                alignment = token.attrs.pop("style").removeprefix("text-align:")
+                token.attrSet("class", f"align-{alignment}")
             for child in token.children or []:
                 if child.type == "link_open":
                     child.attrSet("href", link(source, child.attrGet("href"), anchors))
