@@ -17,12 +17,12 @@ const trail = [
   [902, 882, .51], [948, 866, .34], [965, 912, .23],
 ];
 const returning = [[1554, 784, .78], [1456, 780, .9], home];
-const hopMs = 500;
+const hopMs = 300;
 const departure = 5900;
 const outOfSight = departure + (trail.length - 1) * hopMs;
-const reappear = outOfSight + 6200;
+const reappear = outOfSight + 3100;
 const settled = reappear + (returning.length - 1) * hopMs;
-const cycle = 20000;
+const cycle = 15000;
 
 function pose(frame) {
   rabbit.style.setProperty("--pose", frame * 100 / 15 + "%");
