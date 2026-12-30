@@ -3,7 +3,8 @@
 Briarpatch flagged **16 of 16 private methods** that maintainers later
 removed as unused. All 21 nearby methods with known callers had an entry
 path both before and after the changes. The only candidates that left the
-review lists were the 16 removals. No new candidates appeared.
+review lists were the 16 removals. A follow-up review found **five false
+alarms** among the 11 candidates that stayed on the lists.
 
 ## What we tested
 
@@ -40,10 +41,44 @@ distinction matters.
   flagged the three copies removed upstream and preserved the one with
   [a caller in `TagAllCommand`](https://github.com/wallabag/wallabag/blob/f39152ad6e62f1ea43f501e88a8839526d77ef6c/src/Wallabag/CoreBundle/Command/TagAllCommand.php#L44).
 
+## Five false alarms in included templates
+
+After scoring, we found callers for **five of the 11 remaining candidates**
+in both WooCommerce revisions. These cases sit outside the original
+21 controls. All five were reported as `no_reference_found`.
+
+- [The status report](https://github.com/woocommerce/woocommerce/blob/76be1df957374bb931a97a0bd0d3059f1872e5ad/plugins/woocommerce/includes/admin/class-wc-admin-status.php#L35-L41) uses
+  `include_once`. Its template calls [`output_tables_info`](https://github.com/woocommerce/woocommerce/blob/76be1df957374bb931a97a0bd0d3059f1872e5ad/plugins/woocommerce/includes/admin/views/html-admin-page-status-report.php#L466)
+  and [`output_plugins_info`](https://github.com/woocommerce/woocommerce/blob/76be1df957374bb931a97a0bd0d3059f1872e5ad/plugins/woocommerce/includes/admin/views/html-admin-page-status-report.php#L622-L632).
+- [The product panel](https://github.com/woocommerce/woocommerce/blob/76be1df957374bb931a97a0bd0d3059f1872e5ad/plugins/woocommerce/includes/admin/meta-boxes/class-wc-meta-box-product-data.php#L28-L37)
+  uses `include`. Its [template](https://github.com/woocommerce/woocommerce/blob/76be1df957374bb931a97a0bd0d3059f1872e5ad/plugins/woocommerce/includes/admin/meta-boxes/views/html-product-data-panel.php#L28-L52)
+  calls `get_product_type_options`, `get_product_data_tabs` and `output_tabs`.
+
+A two-file example reproduces the problem with either form of inclusion.
+Save these files together and run `briarpatch parse . --symbols` there.
+
+```php
+<?php // Panel.php
+class Panel {
+    public static function render() { include __DIR__ . '/view.php'; }
+    private static function tabs() {}
+}
+```
+
+```php
+<?php // view.php
+self::tabs();
+```
+
+Both files parse, but the result for `tabs` is the same as if the call
+were absent. Moving the call directly into `render` produces `entry_path`.
+A fix needs to preserve which class included the file so that unrelated
+methods with the same name stay independent.
+
 ## Limits
 
 We deliberately selected known removals. Seven came from one Shopware
-change. The 21 controls cover visible callers, and the 11 remaining
+change. The 21 controls cover visible callers, and six other
 candidates still need independent review. This sample cannot estimate
 the false-positive rate on a new project. Keep findings advisory,
 especially where [reflection can hide calls](private-methods.md#enforcement-decision).
