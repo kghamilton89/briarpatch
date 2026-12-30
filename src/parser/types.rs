@@ -606,9 +606,8 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::FunctionCall(call) => {
                 let callee = self.function_reference(call.name);
-                if let Some(callback) = self.callback_argument(call, &callee) {
-                    self.parsed.callbacks.push(callback);
-                } else if matches!(callee, Reference::Dynamic { .. })
+                self.callback_argument(call, &callee);
+                if matches!(callee, Reference::Dynamic { .. })
                     && !self.closure_calls.remove(&call.name.span.start)
                 {
                     self.possible_use(None);

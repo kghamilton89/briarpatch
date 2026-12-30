@@ -1890,6 +1890,58 @@ class Example {
 }
 
 #[test]
+fn conditional_callbacks_trace_each_branch_and_keep_unknown_alternatives() {
+    let root = std::env::temp_dir().join(format!("briarpatch-choice-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("choice.php"),
+        r"<?php namespace App;
+class Choice {
+    function run($flag, $args, $unknown) {
+        call_user_func_array(($flag
+            ? [$this, 'left']
+            : [$this, 'right']), $args);
+        array_map($flag ? 'ignored' : $unknown, $args);
+    }
+    private function left() {}
+    private function right() {}
+    private function spare() {}
+}
+class Fallback {
+    function run($flag, $cb) {
+        \Closure::fromCallable(callback: $flag ? [$this, 'known'] : ($cb ?: 'trim'));
+    }
+    private function known() {}
+    private function spare() {}
+}
+function array_map(...$data) {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 5, "{sites:?}");
+    let choice = &report["symbols"][0]["methods"];
+    for (index, site) in sites[..2].iter().enumerate() {
+        assert_eq!(site["line"], 5 + index);
+        assert_eq!(site["column"], 15);
+        assert_eq!(site["method"], index + 1);
+        assert_eq!(
+            choice[index + 1]["private_review"]["reachability"],
+            "entry_path"
+        );
+    }
+    assert_eq!(choice[3]["private_review"]["status"], "no_reference_found");
+    assert_eq!(sites[2]["name"], "known");
+    assert_eq!(sites[3]["kind"], "dynamic");
+    assert_eq!(sites[4]["name"], "trim");
+    let fallback = &report["symbols"][1]["methods"];
+    assert_eq!(fallback[1]["private_review"]["reachability"], "entry_path");
+    assert_eq!(fallback[2]["private_review"]["reason"], "dynamic_dispatch");
+}
+
+#[test]
 fn indirect_callbacks_only_guard_local_private_methods() {
     let root = std::env::temp_dir().join(format!("briarpatch-indirect-{}", process::id()));
     fs::create_dir(&root).unwrap();
@@ -1900,7 +1952,17 @@ fn indirect_callbacks_only_guard_local_private_methods() {
             "call_user_func([0 => $this, 1 => $name]);",
             "uncertain",
         ),
+        (
+            "Overwritten",
+            "call_user_func($key ? 'trim' : [0 => null, 0 => $this, 1 => $name]);",
+            "uncertain",
+        ),
         ("Args", "call_user_func(...$args);", "uncertain"),
+        (
+            "UnpackedChoice",
+            "call_user_func(...($key ? ['trim'] : [$name]));",
+            "uncertain",
+        ),
         (
             "Spread",
             "array_filter([], [$this, ...$args]);",
@@ -1940,7 +2002,7 @@ fn indirect_callbacks_only_guard_local_private_methods() {
     fs::remove_dir_all(&root).unwrap();
 
     let sites = report["callback_arguments"].as_array().unwrap();
-    assert_eq!(sites.len(), 4);
+    assert_eq!(sites.len(), 7);
     assert!(sites.iter().all(|s| s.get("target").is_none()));
     for (i, (_, body, expected)) in cases.iter().enumerate() {
         let review = &report["symbols"][i]["methods"][1]["private_review"];

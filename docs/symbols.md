@@ -316,14 +316,19 @@ so `'valid'` alone would look for a global function. The assignment to
   For a computed method such as `[$this, $name]`, the entry keeps the
   receiver, sets `name` to null and reports `status` as `dynamic` on a
   complete scan.
+- For `call_user_func($ok ? [$this, 'accept'] : [$this, 'reject'])`,
+  both methods count as possible calls. Each entry points to its own
+  branch. In `$handler ?: 'trim'`, the first branch stays dynamic and
+  the second names `trim`. Briarpatch never evaluates the condition.
 - Passing `$handler` to `call_user_func` gives an `expression` entry with
   kind `dynamic`. It records a possible use with no target. Briarpatch
   never evaluates the expression or traces it through assignments.
 - If [argument unpacking](https://www.php.net/manual/en/functions.arguments.php)
   could supply the callback, `form` is `unpack`. The location points to the
   first such expression. An explicit `callback:` after it takes precedence.
-  An array with a spread or an unresolved pair of keys keeps `form` as
-  `array`. Both uncertain forms have kind `dynamic` and no target.
+  Arrays with spreads, unresolved keys or more than two items with
+  explicit keys keep `form` as `array`. The latter may overwrite earlier
+  values. These uncertain cases have kind `dynamic` and no target.
 - The scan skips null and inline closures. First-class callable creation
   remains in `callable_references`.
 

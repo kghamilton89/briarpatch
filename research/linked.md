@@ -74,12 +74,11 @@ one kind of change. They cannot establish an overall detection rate.
 | Both direct and callback uses | 1/1 | 0/1 |
 
 The clearest case is a [choice between two callbacks](https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/blob/5c1575b1c3f6bab713c1a47dbae72e80b91782be/src/Fixer/PhpUnit/PhpUnitConstructFixer.php#L120-L125).
-Both branches name a specific method on `$this`. Today the entire
-expression counts as dynamic. In a separate check, replacing the choice
+Both branches name a specific method on `$this`. The original scan
+counted the entire expression as dynamic. In a separate check, replacing the choice
 with either branch alone gave that method an entry path and surfaced the
-other for review. A useful next test is to preserve both possible targets
-while keeping uncertainty if either branch is unknown. The other seven
-indirect examples store callbacks in variables or maps.
+other for review. The other seven indirect examples store callbacks
+in variables or maps.
 
 ### What else changed?
 
@@ -93,6 +92,18 @@ Two helpers surfaced only when both their callers were disconnected.
 in both inline and multiline PHP. The other [prepares namespaces](https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/blob/5c1575b1c3f6bab713c1a47dbae72e80b91782be/src/Fixer/Import/OrderedImportsFixer.php#L347-L383)
 for two sort orders. In each case one surviving caller was enough to
 keep the helper off the list.
+
+## Follow-up after tracing conditional callbacks
+
+On the same 64 labels the scan now traces **57 entry paths**, up from
+55. All 64 original methods stayed off the review list. Renaming the
+declarations surfaced **39 of 64**, up from 37. The two gains were
+`fixAssertPositive` and `fixAssertNegative`. The seven stored callbacks
+remain uncertain.
+
+The individual and combined runs still agreed on every label. The combined
+runs surfaced one more downstream helper, `fixAssert`, because both
+branches call it. Disconnecting either branch alone left it reachable.
 
 ## Reproduce
 
@@ -115,3 +126,7 @@ while read -r sample repo revision source digest; do
 done < research/calibration/linked.txt
 python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/release/briarpatch"
 ```
+
+For the follow-up, run `cargo build --locked --release` in the current
+checkout and repeat `python3.12 -B research/calibration/linked.py "$study"`
+using the same archives.
