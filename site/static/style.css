@@ -360,6 +360,8 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .guide table { border-collapse: collapse; width: 100%; font-size: 15px; }
 .guide th, .guide td { border: 1px solid var(--line); text-align: left; padding: 10px 14px; vertical-align: top; min-width: 9em; overflow-wrap: normal; }
 .guide td code { overflow-wrap: anywhere; }
+.guide .align-right { text-align: right; }
+.guide .align-center { text-align: center; }
 .guide th { background: #181e34; color: white; }
 @media (max-width: 1140px) {
   .layout { grid-template-columns: 195px minmax(0, 740px); }
