@@ -203,8 +203,16 @@ The scanner has no evidence here about the type of `$invoice`.
 - A directly constructed named class or `new self` uses the class name
   at that location. `new static`, `new parent` and computed class names
   remain dynamic.
-- Variables, properties and factory results stay dynamic. For
-  `$this->service()->run()`, only `service` uses the enclosing class.
+- For `function notify(Invoice $item) { $item->send(); }`, the receiver
+  has kind `parameter` and name `Invoice` in the global namespace. The name
+  expands imports and namespaces. The lookup also handles `?Invoice`,
+  nullsafe calls and first-class method references such as `$item->send(...)`.
+- The parameter must have a single named type and be passed by value.
+  Reassignment anywhere in the body, passing the variable as an argument
+  or capturing it by reference can invalidate the type. The check leaves
+  those calls dynamic. Nested functions use their own parameter declarations.
+- Other variables, properties and factory results stay dynamic. For
+  `$item->service()->run()`, the parameter type only applies to `service`.
   A computed method name is reported as null.
 - A candidate describes a possible declaration. Subclasses can override
   methods, closures can be rebound and a nullsafe call may never run.

@@ -60,6 +60,7 @@ pub struct Call {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Receiver {
     Named { name: String },
+    Parameter { name: String },
     Current { scope: Option<String> },
     This { scope: Option<String> },
     Parent { scope: Option<String> },
@@ -109,7 +110,7 @@ impl Receiver {
             return Lookup::Dynamic;
         };
         let scope = match self {
-            Receiver::Named { name } => name,
+            Receiver::Named { name } | Receiver::Parameter { name } => name,
             Receiver::Current { scope } | Receiver::This { scope } | Receiver::Parent { scope } => {
                 let Some(scope) = scope else {
                     return Lookup::UnknownScope;
