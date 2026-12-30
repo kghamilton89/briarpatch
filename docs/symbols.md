@@ -761,13 +761,16 @@ such as `'get' . $driver . 'Arguments'`. The call itself remains dynamic
 with no resolved target. A bare `$this->$method()` still puts all private
 methods in doubt.
 
-A direct call like `$next($request)` still appears as `dynamic` in
-`function_calls`. It can leave unrelated private methods available for
-review when the method takes a by-value `\Closure $next` and only ever
-calls it directly. Imports and aliases count. The check gives up if the
-parameter is reassigned, passed elsewhere or the method contains a nested
-scope or other code that could replace the variable. A general `callable`
-parameter can hold a method pair and stays uncertain.
+A call like `$next($request)` still appears as `dynamic` in `function_calls`.
+It can leave unrelated private methods available for review when the method
+takes a by-value `\Closure $next` or assigns a closure directly at the top
+level, such as `$next = fn($x) => $this->format($x);`. The call to
+`format` still counts. An unrelated `catch` variable is safe.
+
+Reassigning the variable, capturing it by reference or passing it as an
+argument can hide a method pair. Those cases stay uncertain, as do
+conditional assignments and general `callable` parameters. Calls inside
+nested functions cannot borrow the outer variable's type.
 
 If a trait calls `$this->run()`, a private `run` in the consuming class
 gets a `trait_use` hint. An unrelated private `spare` can still come up for

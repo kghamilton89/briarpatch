@@ -386,20 +386,21 @@ string hints still apply independently.
 
 A call with no fixed part, or more than 32 such patterns in one class or
 trait, restores uncertainty for all names in that scope. This bounds
-comparisons for generated code. No variable assignments are evaluated.
+comparisons for generated code. The name matcher does not follow assignments.
 
-For a method with a by-value, non-variadic `\Closure` parameter, a
-[bounded pass](src/parser/types/closures.rs) checks whether every occurrence
-is a direct invocation. Inspect the whole method before trusting any call.
-A later assignment could reach an earlier invocation through a loop.
-Discard the parameter on any other use, including passing it as an
-argument, since the receiving function could take a reference.
+A [bounded pass](src/parser/types/closures.rs) recognises by-value,
+non-variadic `\Closure` parameters and local closures or arrows assigned
+directly at method top level. Only record direct calls after the binding.
+Check the entire method for other uses before trusting any call. A later
+assignment could reach an earlier invocation through a loop.
 
-Discard the pass on nested scopes, indirect writes such as `extract`,
-unsupported bindings or expression nesting beyond 128. Only file-local
-offsets of qualifying calls survive the pass. The main visitor still
-records each call as dynamic and performs the usual depth checks.
-Other dynamic calls in the same class retain their own hints.
+Discard a binding on writes, argument passing, by-reference captures or
+a matching catch variable. Skip nested closure bodies in this pass so a
+shadowed variable cannot inherit evidence. Abandon the pass on indirect
+writes such as `extract`, jumps, unsupported bindings or expression nesting
+beyond 128. The main visitor still scans nested bodies, checks depth and
+records every dynamic call. Only file-local offsets of qualifying calls
+can suppress the class-wide hint.
 
 After a complete scan, use resolved declaration indices for targets and
 the enclosing method's file, line and column for callers. Source positions

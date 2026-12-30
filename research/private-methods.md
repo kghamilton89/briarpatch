@@ -209,6 +209,24 @@ also be used for inspection alone. In that case this precaution can hide
 a genuinely unused method. Across the ten connected scenarios, **0 of
 17,470** probes surfaced. These are repeated edits to the same classes.
 
+### Local closure calls
+
+The `localClosure` scenario assigns a local arrow function and calls it.
+The private helper has no callers. In `localRebound`, the same variable
+is replaced with a method pair before the call. The method name is built
+from two strings so the scan cannot rely on a matching literal.
+
+| Scenario | Candidates before | Candidates after | Total helpers |
+| --- | ---: | ---: | ---: |
+| No calls | 1,336 | 1,344 | 1,747 |
+| Direct call to a local closure | 0 | 1,344 | 1,747 |
+| Local closure replaced by a private callback | 0 | 0 | 1,747 |
+
+The first row measures the change in the original classes. The second
+deliberately adds the same closure pattern to every class. Across the
+eleven connected scenarios, **0 of 19,217** probes surfaced. These
+controlled changes do not estimate how often real methods go unused.
+
 ## Enforcement decision
 
 Keep every current dead-code category advisory. Even a private method on
@@ -279,5 +297,5 @@ seven scenarios before the reflection guard and `af61bb0` for the build
 after that guard and before the trait change. Use `506e371` for the
 comparison immediately before the closure change and `e5236b8` for the
 build before computed method names. Use `a279c2d` for the build before
-method enumeration. The experiment needs Python 3.9 or later and runs
-outside CI.
+method enumeration and `67c0601` for the build before local closure calls.
+The experiment needs Python 3.9 or later and runs outside CI.
