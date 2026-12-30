@@ -1,5 +1,6 @@
 """Render the existing guides as static HTML. Run from the repository root."""
 
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 import posixpath
@@ -108,6 +109,12 @@ def sidebar(source, anchors):
             yield f'<a href="{href}"{current}>{escape(label)}</a>'
 
 
+def asset(name):
+    # Keep cached scripts and styles in sync with the markup across deployments.
+    digest = sha256((Path("site/static") / name).read_bytes()).hexdigest()
+    return f"static/{name}?v={digest[:16]}"
+
+
 def write_guides(output):
     template = Template(read("site/guide.html"))
     pages = {source: guide(source) for source in ROUTES}
@@ -124,6 +131,8 @@ def write_guides(output):
         title, *sections = anchors[source].items()
         html = template.substitute(
             title=escape(title[1]),
+            style=asset("style.css"),
+            script=asset("site.js"),
             root="../" * len(ROUTES[source].split("/")),
             source=f"{REPO}/blob/main/{source}",
             sidebar="\n".join(sidebar(source, anchors)),
@@ -141,7 +150,14 @@ def build(output):
         shutil.copyfile(Path("assets") / name, output / "static" / name)
     write_guides(output)
     (command,) = re.findall(r"^brew install .+$", read("docs/homebrew.md"), flags=re.M)
-    home = Template(read("site/index.html")).substitute(command=escape(command), repo=REPO)
+    home = Template(read("site/index.html")).substitute(
+        command=escape(command),
+        repo=REPO,
+        style=asset("style.css"),
+        script=asset("site.js"),
+        scene=asset("scene.js"),
+        track=asset("night-trail.mp3"),
+    )
     (output / "index.html").write_text(home, encoding="utf-8")
 
 
