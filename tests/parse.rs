@@ -1201,6 +1201,94 @@ namespace { function work() {} }
 }
 
 #[test]
+fn drupal_function_hints_require_project_file_and_name_evidence() {
+    let root = std::env::temp_dir().join(format!("briarpatch-hooks-{}", process::id()));
+    fs::create_dir_all(root.join("themes/sea_glass")).unwrap();
+    fs::write(
+        root.join("cart.api.php"),
+        r"<?php
+function hook_cart_load() {}
+function callback_cart_save() {}
+function cart_helper() {}
+function hook_cart_used() {}
+hook_cart_used();
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("cart.post_update.php"),
+        r"<?php
+function cart_post_update_rebuild_index() {}
+function cart_removed_post_updates() {}
+function cart_remove_post_updates() {}
+function cart_post_update_() {}
+function other_post_update_rebuild_index() {}
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("themes/sea_glass/theme-settings.php"),
+        r"<?php
+function sea_glass_form_system_theme_settings_alter() {}
+function other_form_system_theme_settings_alter() {}
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("helpers.php"),
+        r"<?php
+function hook_other() {}
+function cart_post_update_elsewhere() {}
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("other.api.php"),
+        r"<?php namespace App; function hook_example() {}",
+    )
+    .unwrap();
+
+    let kernel = root.join("core/lib/Drupal/Core/DrupalKernel.php");
+    fs::create_dir_all(kernel.parent().unwrap()).unwrap();
+    fs::write(&kernel, r"<?php namespace Vendor; class DrupalKernel {}").unwrap();
+    let plain = symbols(&root, 0);
+    fs::write(
+        &kernel,
+        r"<?php namespace Drupal\Core; class DrupalKernel {}",
+    )
+    .unwrap();
+    let core = symbols(&root, 0);
+    fs::remove_file(kernel).unwrap();
+    fs::write(root.join("composer.json"), r#"{"type":"drupal-module"}"#).unwrap();
+    let module = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(module["functions"], core["functions"]);
+    assert_eq!(module["functions"].as_array().unwrap().len(), 14);
+    assert_eq!(plain["functions"].as_array().unwrap().len(), 14);
+    for f in plain["functions"].as_array().unwrap() {
+        if f["name"] != "hook_cart_used" {
+            assert_eq!(f["function_review"]["status"], "no_reference_found", "{f}");
+        }
+    }
+    for f in module["functions"].as_array().unwrap() {
+        let review = &f["function_review"];
+        match f["name"].as_str().unwrap() {
+            "hook_cart_load" | "callback_cart_save" => {
+                assert_eq!(review["reason"], "drupal_example")
+            }
+            "cart_post_update_rebuild_index"
+            | "cart_removed_post_updates"
+            | "sea_glass_form_system_theme_settings_alter" => {
+                assert_eq!(review["reason"], "drupal_hook")
+            }
+            "hook_cart_used" => assert_eq!(review["status"], "referenced"),
+            _ => assert_eq!(review["status"], "no_reference_found", "{f}"),
+        }
+    }
+}
+
+#[test]
 fn guarded_strings_withhold_only_the_names_the_list_can_build() {
     let root = std::env::temp_dir().join(format!("briarpatch-guarded-{}", process::id()));
     fs::create_dir(&root).unwrap();

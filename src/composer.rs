@@ -16,6 +16,8 @@ pub struct Evidence {
     #[serde(skip)]
     pub requires_laravel: bool,
     #[serde(skip)]
+    pub is_drupal: bool,
+    #[serde(skip)]
     pub app_namespace: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     psr4: Option<Lookups>,
@@ -211,14 +213,23 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     let dev = mappings(&manifest, "autoload-dev")?;
     let rules = autoload::Rules::parse(&manifest, "autoload")?;
     let dev_rules = autoload::Rules::parse(&manifest, "autoload-dev")?;
-    let requires_laravel = manifest["require"]["laravel/framework"]
-        .as_str()
-        .is_some_and(|version| !version.trim().is_empty());
+    let requires = |package: &str| {
+        manifest["require"][package]
+            .as_str()
+            .is_some_and(|version| !version.trim().is_empty())
+    };
+    let requires_laravel = requires("laravel/framework");
+    let is_drupal = matches!(
+        manifest["type"].as_str(),
+        Some("drupal-core" | "drupal-module" | "drupal-theme" | "drupal-profile")
+    ) || requires("drupal/core")
+        || requires("drupal/core-recommended");
     let has_psr4 = !production.is_empty() || !dev.is_empty();
     let bins = binaries(&manifest)?;
     if !has_psr4 && rules.is_empty() && dev_rules.is_empty() && bins.is_empty() {
         return Ok(Evidence {
             requires_laravel,
+            is_drupal,
             ..Evidence::default()
         });
     }
@@ -250,6 +261,7 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     }
     Ok(Evidence {
         requires_laravel,
+        is_drupal,
         app_namespace: app_namespace(&production),
         psr4: has_psr4.then(|| lookups(&files, names, production, dev)),
         autoload: rules.report(dev_rules, &files, entries),

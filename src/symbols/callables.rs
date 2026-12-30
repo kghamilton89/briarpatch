@@ -33,6 +33,8 @@ pub enum FunctionReason {
     AutoloadInclude,
     AmbiguousDeclaration,
     Attribute,
+    DrupalExample,
+    DrupalHook,
     PossibleName,
 }
 
