@@ -2024,6 +2024,114 @@ class Example {
 }
 
 #[test]
+fn callback_tables_link_possible_methods_without_closing_dynamic_dispatch() {
+    let root = std::env::temp_dir().join(format!("briarpatch-tables-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php namespace App;
+class Router {
+    private array $routes;
+    public function send($key) {
+        call_user_func($this->routes[$key]);
+        array_map($this->unused[$key], []);
+    }
+    function setup($keys, $unknown) {
+        $rows = [
+            'a' => [[$this, 'label'], [$this, 'save']],
+            'b' => [null, [$this, 'load']],
+            'c' => [null, [$this, 'save']],
+        ];
+        foreach ($keys as $key) {
+            $this->routes[$key] = $rows[$key][1];
+        }
+        $this->routes['other'] = $unknown;
+        $this->unused['x'] = [$this, 'unused'];
+    }
+    private function save() {}
+    private function load() {}
+    private function label() {}
+    private function unused() {}
+    private function spare() {}
+}
+class Other {
+    public function run($key) {
+        call_user_func($this->routes[$key]);
+    }
+    private function save() {}
+}";
+    fs::write(root.join("routes.php"), source).unwrap();
+    fs::write(
+        root.join("local.php"),
+        "<?php namespace App; function array_map($data, $rows) {}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::write(root.join("broken.php"), "<?php class {").unwrap();
+    let partial = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 4, "{sites:?}");
+    assert_eq!(sites[0]["kind"], "dynamic");
+    assert_eq!(sites[3]["kind"], "dynamic");
+    let methods = &report["symbols"][0]["methods"];
+    for (i, name) in ["save", "load"].into_iter().enumerate() {
+        let site = &sites[i + 1];
+        assert_eq!(site["name"], name);
+        assert_eq!(site["line"], 5);
+        assert_eq!(site["table_entry"]["line"], 10 + i);
+        assert_eq!(site["method"], 2 + i);
+        assert_eq!(
+            methods[i + 2]["private_review"]["reachability"],
+            "entry_path"
+        );
+        assert_eq!(partial["callback_arguments"][i + 1]["status"], "incomplete");
+    }
+    for i in 4..=6 {
+        assert_eq!(methods[i]["private_review"]["status"], "uncertain");
+    }
+    assert_eq!(
+        report["symbols"][1]["methods"][1]["private_review"]["status"],
+        "uncertain"
+    );
+}
+
+#[test]
+fn callback_table_reads_keep_their_own_assignment_and_scope() {
+    let root = std::env::temp_dir().join(format!("briarpatch-table-reads-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("local.php"),
+        r"<?php
+class Example {
+    function run($key) {
+        $map = [[$this, 'first']];
+        call_user_func($map[$key]);
+        $map = [[$this, 'second']];
+        call_user_func($map[$key]);
+        $f = fn($map) => call_user_func($map[$key]);
+        $map = loadMap();
+        call_user_func($map[$key]);
+    }
+    private function first() {}
+    private function second() {}
+}",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let sites = report["callback_arguments"].as_array().unwrap();
+    let links: Vec<_> = sites
+        .iter()
+        .filter(|s| s.get("table_entry").is_some())
+        .map(|s| (&s["line"], &s["name"]))
+        .collect();
+    assert_eq!(
+        serde_json::json!(links),
+        serde_json::json!([[5, "first"], [7, "second"]])
+    );
+}
+
+#[test]
 fn indirect_callbacks_only_guard_local_private_methods() {
     let root = std::env::temp_dir().join(format!("briarpatch-indirect-{}", process::id()));
     fs::create_dir(&root).unwrap();

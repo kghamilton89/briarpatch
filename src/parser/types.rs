@@ -5,6 +5,7 @@ mod classes;
 mod guarded;
 mod laravel;
 mod reflection;
+mod tables;
 
 use super::SourceMap;
 use super::source::literal_name;
@@ -49,6 +50,7 @@ pub(super) fn collect(
         depth: 0,
         closure_calls: HashSet::new(),
         local_callbacks: HashMap::new(),
+        tables: tables::Tables::default(),
         bound_closures: HashMap::new(),
         parameter_receivers: HashMap::new(),
         property_types: HashMap::new(),
@@ -56,6 +58,7 @@ pub(super) fn collect(
     if let ControlFlow::Break(error) = collector.statements(&program.stmts) {
         return Err(error);
     }
+    collector.link_tables();
     let mut parsed = collector.parsed;
     parsed.provider_list = laravel::provider_list(program);
     parsed.class_references.sort_by_key(|r| (r.line, r.column));
@@ -83,6 +86,7 @@ struct Scope {
     owner: Option<usize>,
     method: Option<(u32, u32)>,
     has_this: bool,
+    in_closure: bool,
     method_literal: Option<u32>,
     bound: Option<u32>,
 }
@@ -97,6 +101,7 @@ struct Collector<'a> {
     // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
     local_callbacks: HashMap<u32, CallbackValue>,
+    tables: tables::Tables,
     bound_closures: HashMap<u32, String>,
     parameter_receivers: HashMap<u32, String>,
     property_types: HashMap<usize, HashMap<String, String>>,
@@ -627,13 +632,16 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::AnonymousClass(class) => self.class(class, expr.span),
             ExprKind::Closure(closure) => {
+                self.scope.in_closure = true;
                 self.scope.has_this &= !closure.is_static;
                 self.collect_bindings(&closure.params, Body::Block(closure.body));
             }
             ExprKind::ArrowFunction(arrow) => {
+                self.scope.in_closure = true;
                 self.scope.has_this &= !arrow.is_static;
                 self.collect_bindings(&arrow.params, Body::Arrow(arrow.body));
             }
+            ExprKind::Assign(assign) => self.table_write(assign),
             ExprKind::Array(items) if items.len() == 2 && self.scope.owner.is_some() => {
                 if self.computed_local_callback(items) {
                     self.possible_use(None);

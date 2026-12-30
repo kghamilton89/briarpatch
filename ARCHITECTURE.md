@@ -412,6 +412,18 @@ before the next call. The existing shadowing check drops all uses with
 the same replacement together.
 See the [symbol resolution review](research/symbols.md) for examples.
 
+[Callback tables](src/parser/types/tables.rs) supply possible targets
+for indexed reads in recognised callback positions. Key local literals
+by assignment offset and properties by declaration owner and name.
+Defer linking until the file has been visited so the setup method can
+appear after the caller. Keep the first source position for each distinct
+method in a table and carry the caller's namespace fallback to every link.
+
+Keep the dynamic site even when every visible row has a literal pair.
+The scan does not simulate configuration, overwrites of individual keys,
+aliases or the order in which methods run. Table evidence can explain a
+possible call but cannot exclude other targets.
+
 ### Private method review
 
 Collect the class's private method names before visiting its body so that

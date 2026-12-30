@@ -328,8 +328,8 @@ so `'valid'` alone would look for a global function. The assignment to
   The assigned expression must fit in 512 source bytes.
 - A reassignment anywhere in the method, a reference capture or passing
   the variable to an unknown function keeps the argument `dynamic`.
-  Repeated uses must share the same namespace fallback. Lookup tables,
-  computed method names and conditional assignments stay unresolved.
+  Repeated uses must share the same namespace fallback. Computed method
+  names and conditional assignments stay unresolved.
 - If [argument unpacking](https://www.php.net/manual/en/functions.arguments.php)
   could supply the callback, `form` is `unpack`. The location points to the
   first such expression. An explicit `callback:` after it takes precedence.
@@ -338,6 +338,21 @@ so `'valid'` alone would look for a global function. The assignment to
   values. These uncertain cases have kind `dynamic` and no target.
 - The scan skips null and inline closures. First-class callable creation
   remains in `callable_references`.
+
+### Callback tables
+
+For `call_user_func($this->handlers[$key])`, the runtime key is unknown.
+The report keeps the `dynamic` entry. If a method in the same class
+assigns `$this->handlers['save'] = [$this, 'save'];`, a second entry
+shows `save` as a possible target. Its `line` and `column` point to the
+argument. Its `table_entry` gives the line and column of the stored pair.
+
+This also works for local arrays and positional columns such as
+`$rows[$key][1]` copied into a property. A method can have an entry path
+even when the current configuration never selects it. Other values can
+enter the table at runtime, so the scan keeps unrelated private methods
+uncertain. It lists up to 64 distinct targets per table or column and
+adds at most 4,096 links per file.
 
 ## Function calls
 

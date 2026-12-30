@@ -121,6 +121,21 @@ private methods. Giving the second assignment and its use a separate
 variable in a temporary copy surfaced the renamed method. The reported
 score excludes that extra change.
 
+## Follow-up after tracing callback tables
+
+The scan now traces possible entry paths to **64 of 64** original methods.
+None appeared on the review list. All five additional paths came from
+[one class in PHP CS Fixer](https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/blob/5c1575b1c3f6bab713c1a47dbae72e80b91782be/src/Fixer/Whitespace/NoExtraBlankLinesFixer.php#L276-L370).
+It builds two lookup tables during configuration and selects a callback
+by token ID or content in a different method. The scan found eight links
+across the two calls. Some methods appear in both tables.
+
+The rename result stayed at **40 of 64**. Both calls still accept a
+runtime key. The report retains that uncertainty for methods without
+a known path. Individual and combined runs agreed on every label.
+These five examples share a single implementation, so they give limited
+evidence about how other projects use callback tables.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -143,7 +158,7 @@ done < research/calibration/linked.txt
 python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/release/briarpatch"
 ```
 
-For the conditional callback results use revision `1a32d1a`. For the local
-callback results use this revision. In each checkout build with
+Use `1a32d1a` for conditional callbacks, `68b1f27` for local callbacks
+and this revision for callback tables. In each checkout build with
 `cargo build --locked --release` and repeat
 `python3.12 -B research/calibration/linked.py "$study"` using the same archives.
