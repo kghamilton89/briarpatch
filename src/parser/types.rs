@@ -41,6 +41,7 @@ pub(super) fn collect(
         depth: 0,
         closure_calls: HashSet::new(),
         parameter_receivers: HashMap::new(),
+        property_types: HashMap::new(),
     };
     if let ControlFlow::Break(error) = collector.visit_program(program) {
         return Err(error);
@@ -81,6 +82,7 @@ struct Collector<'a> {
     // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
     parameter_receivers: HashMap<u32, String>,
+    property_types: HashMap<usize, HashMap<String, String>>,
 }
 
 fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'arena, 'src> {
@@ -299,6 +301,9 @@ impl Collector<'_> {
                 .map_or(Receiver::Dynamic, |name| Receiver::Parameter {
                     name: name.clone(),
                 }),
+            ExprKind::PropertyAccess(access) | ExprKind::NullsafePropertyAccess(access) => {
+                self.property_receiver(access).unwrap_or(Receiver::Dynamic)
+            }
             ExprKind::New(new) => match self.receiver(new.class) {
                 // A new parent object is not a parent:: call on the child.
                 Receiver::Parent { .. } => Receiver::Dynamic,
@@ -377,11 +382,12 @@ impl Collector<'_> {
                 receiver,
                 Receiver::Dynamic
                     | Receiver::Parameter { .. }
+                    | Receiver::Property { .. }
                     | Receiver::LateStatic
                     | Receiver::This { scope: None }
             )
         {
-            // A typed parameter can hold a subclass. Keep the name hint
+            // A typed parameter or property can hold a subclass. Keep the name hint
             // even when lookup on its declared type finds a candidate.
             self.possible_use(name.as_deref());
         }
@@ -444,8 +450,10 @@ impl Collector<'_> {
         if let Some(owner) = self.scope.owner {
             self.parsed.types[owner].is_abstract = class.modifiers.is_abstract;
             self.laravel_policy_class(owner, class);
-            let hints = &mut self.parsed.types[owner].hints;
             for member in class.body.members.iter() {
+                if class.name.is_some() {
+                    self.collect_properties(owner, &member.kind);
+                }
                 if let ClassMemberKind::Method(method) = &member.kind
                     && let Some(name) = method.name.as_str()
                     && matches!(
@@ -453,7 +461,9 @@ impl Collector<'_> {
                         Some(php_ast::Visibility::Private)
                     )
                 {
-                    hints.declare(name, !method.attributes.is_empty());
+                    self.parsed.types[owner]
+                        .hints
+                        .declare(name, !method.attributes.is_empty());
                 }
             }
         }

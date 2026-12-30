@@ -1,10 +1,66 @@
 //! Record only operands in class positions. Imports alone and bare constants
 //! do not establish that the importing file refers to a declaration.
 use super::{
-    BinaryOp, CallableCreateKind, ClassUse, Collector, Expr, ExprKind, Name, Relation, Resolution,
+    BinaryOp, CallableCreateKind, ClassMemberKind, ClassUse, Collector, Expr, ExprKind, Name,
+    Receiver, Relation, Resolution, unwrapped,
 };
+use php_ast::{PropertyAccessExpr, TypeHint, TypeHintKind};
 
 impl Collector<'_> {
+    pub(super) fn declared_type(&self, hint: &TypeHint<'_, '_>) -> Option<String> {
+        let kind = match &hint.kind {
+            TypeHintKind::Nullable(inner) => &inner.kind,
+            kind => kind,
+        };
+        match kind {
+            TypeHintKind::Named(name) => self.type_name(name),
+            _ => None,
+        }
+    }
+
+    pub(super) fn collect_properties(&mut self, owner: usize, member: &ClassMemberKind<'_, '_>) {
+        let mut record = |name: Option<&str>, hint: Option<&TypeHint<'_, '_>>| {
+            if let Some(name) = name
+                && let Some(class) = hint.and_then(|ty| self.declared_type(ty))
+            {
+                self.property_types
+                    .entry(owner)
+                    .or_default()
+                    .insert(name.to_owned(), class);
+            }
+        };
+        match member {
+            ClassMemberKind::Property(p) if !p.modifiers.is_static && p.hooks.is_empty() => {
+                record(p.name.as_str(), p.type_hint.as_ref());
+            }
+            ClassMemberKind::Method(m) if m.name.or_error().eq_ignore_ascii_case("__construct") => {
+                for p in m.params.iter() {
+                    if !p.modifiers.is_empty() && !p.by_ref && !p.variadic && p.hooks.is_empty() {
+                        record(p.name.as_str(), p.type_hint.as_ref());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn property_receiver(
+        &self,
+        access: &PropertyAccessExpr<'_, '_>,
+    ) -> Option<Receiver> {
+        if !self.scope.has_this
+            || !matches!(&unwrapped(access.object).kind, ExprKind::Variable(v) if v.as_str() == "this")
+        {
+            return None;
+        }
+        let ExprKind::Identifier(id) = &access.property.kind else {
+            return None;
+        };
+        let properties = self.property_types.get(&self.scope.owner?)?;
+        let name = properties.get(id.as_str())?.clone();
+        Some(Receiver::Property { name })
+    }
+
     pub(super) fn expression_class(&mut self, expr: &Expr<'_, '_>) {
         use ClassUse::*;
         let (kind, operand) = match &expr.kind {
