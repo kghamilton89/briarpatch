@@ -1744,12 +1744,46 @@ fn private_review_distinguishes_direct_closure_calls_from_rebindable_callbacks()
         ),
         ("Handler $next", "$next(); $other();", false),
         ("Handler $next", "$next(); $this->$name();", false),
+        ("", "$f = static fn($x) => $x; return $f(1);", true),
+        ("", "$f = function () {}; $f(); $f();", true),
+        (
+            "Handler $next",
+            "try { $next(); } catch (Error $e) {}",
+            true,
+        ),
+        (
+            "Handler $next",
+            "try {} catch (Error $next) {} $next();",
+            false,
+        ),
+        (
+            "",
+            "$f = fn() => 1; try {} finally { $f = replacement(); } $f();",
+            false,
+        ),
+        ("", "$_ENV = fn() => 1; replaceGlobal(); $_ENV();", false),
+        ("", "$f = fn() => 1; $f = replacement(); $f();", false),
+        ("", "$f = fn() => 1; change($f); $f();", false),
+        ("", "$f = fn() => 1; unpackLocals($data); $f();", false),
+        (
+            "",
+            "$f = fn() => 1; $g = function () use (&$f) {}; $f();",
+            false,
+        ),
+        ("", "$f = fn() => 1; return fn($f) => $f();", false),
+        ("", "$f = fn() => 1; $f(); $other();", false),
+        ("callable $f", "if ($ok) $f = fn() => 1; $f();", false),
+        ("callable $f", "$f(); $f = fn() => 1;", false),
     ];
     for (i, (param, body, _)) in cases.iter().enumerate() {
         source.push_str(&format!(
             "\nclass Sample{i} {{ function run({param}) {{ {body} }} private function hidden() {{}} }}"
         ));
     }
+    source.push_str(
+        "class Connected { function run() { $f = fn() => $this->hidden(); $f(); }
+         private function hidden() {} private function spare() {} }",
+    );
     fs::write(root.join("cases.php"), source).unwrap();
     let report = symbols(&root, 0);
     fs::remove_dir_all(&root).unwrap();
@@ -1761,6 +1795,12 @@ fn private_review_distinguishes_direct_closure_calls_from_rebindable_callbacks()
             assert_eq!(review["reason"], "dynamic_dispatch", "{param}: {body}");
         }
     }
+    let connected = &report["symbols"][cases.len()]["methods"];
+    assert_eq!(connected[1]["private_review"]["reachability"], "entry_path");
+    assert_eq!(
+        connected[2]["private_review"]["status"],
+        "no_reference_found"
+    );
     // A closure still has no known target in the public symbol report.
     for i in 0..3 {
         assert_eq!(report["function_calls"][i]["kind"], "dynamic");

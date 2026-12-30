@@ -15,6 +15,11 @@ import tempfile
 CASES = {
     "unused": ("", ""),
     "recursive": ("", "if ($depth) $this->PROBE($depth - 1);"),
+    "localClosure": ("$next = static fn() => 1; return $next();", ""),
+    "localRebound": (
+        "$next = static fn() => 1; $next = [$this]; $next[] = 'briar' . 'SUFFIX'; return $next();",
+        "",
+    ),
     "direct": ("return $this->PROBE();", ""),
     "callback": (r"return \call_user_func([1 => 'PROBE', 0 => $this]);", ""),
     "variable": ("$name = 'briar' . 'SUFFIX'; return $this->$name();", ""),
