@@ -77,6 +77,24 @@ If you used the experimental `max_if_complexity` setting, replace it with
 `max_cognitive_complexity` and review the limit. The new rule counts more
 constructs. Using the old key returns exit 2 with migration instructions.
 
+### Allow constructors that only store their arguments
+
+If a data object has many fields, you can keep a parameter limit for
+ordinary functions and skip constructors that only declare properties.
+
+```toml
+max_parameters = 7
+ignore_promoted_constructor_parameters = true
+```
+
+By default, all parameters count. With this option, Briarpatch skips the
+parameter check only when the constructor body is empty apart from comments
+and every parameter declares a property without hooks or references.
+This applies to any class, including services that store their dependencies.
+One ordinary parameter or a call to `parent::__construct()` restores the
+full count. All other rules still apply. Review any baseline entries or
+exceptions that become stale after enabling the option.
+
 ### Counting cyclomatic decisions
 
 Count each `if`, `elseif`, loop, `catch` clause, non-default switch case,
