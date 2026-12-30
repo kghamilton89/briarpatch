@@ -9,21 +9,22 @@ use php_ast::{Arg, ArgKind, ArrayElement, ArrayElementKind, FunctionCallExpr, Ma
 
 impl Collector<'_> {
     pub(super) fn callback_argument(
-        &self,
+        &mut self,
         call: &FunctionCallExpr<'_, '_>,
         callee: &Reference,
-    ) -> Option<Callback> {
+    ) {
         let Reference::Function { names, .. } = callee else {
-            return None;
+            return;
         };
         let (builtin, namespace_candidate) = match names.as_slice() {
             [exact] => (exact, None),
             [local, global] => (global, Some(local)),
-            _ => return None,
+            _ => return,
         };
         let builtin = builtin.name.to_ascii_lowercase();
-        let position = callback_position(&builtin)?;
-        self.callback_parameter(&call.args, builtin, namespace_candidate, position)
+        if let Some(position) = callback_position(&builtin) {
+            self.callback_parameter(&call.args, &builtin, namespace_candidate, position);
+        }
     }
 
     pub(super) fn scoped_call(
@@ -39,44 +40,57 @@ impl Collector<'_> {
                 .name
                 .as_deref()
                 .is_some_and(|s| s.eq_ignore_ascii_case("fromCallable"))
-            && let Some(callback) =
-                self.callback_parameter(args, "Closure::fromCallable".into(), None, 0)
         {
-            self.parsed.callbacks.push(callback);
+            self.callback_parameter(args, "Closure::fromCallable", None, 0);
         }
         self.parsed.calls.push(call);
     }
 
     fn callback_parameter(
-        &self,
+        &mut self,
         args: &[Arg<'_, '_>],
-        builtin: String,
+        builtin: &str,
         namespace_candidate: Option<&FunctionName>,
         position: usize,
-    ) -> Option<Callback> {
-        let arg = callback_slot(args, position)?;
-        let (form, value) = match &arg.kind {
-            ArgKind::Value(expr) => self.callback_value(expr)?,
-            ArgKind::Spread(_) => (Form::Unpack, CallbackValue::Dynamic),
-            _ => return None,
+    ) {
+        let Some(arg) = callback_slot(args, position) else {
+            return;
         };
-        let (line, column) = self
-            .map
-            .offset_to_line_col(arg.value()?.span.start)
-            .to_one_based();
-        Some(Callback {
-            caller: self.scope.method,
-            owner: self.scope.owner.map(|i| {
-                let ty = &self.parsed.types[i];
-                (ty.line, ty.column)
-            }),
-            builtin,
-            namespace_candidate: namespace_candidate.map(|local| local.name.clone()),
-            form,
-            line,
-            column,
-            value,
-        })
+        let (expr, unpack) = match &arg.kind {
+            ArgKind::Value(expr) => (expr, false),
+            ArgKind::Spread(expr) => (expr, true),
+            _ => return,
+        };
+        let mut pending = vec![expr];
+        while let Some(expr) = pending.pop() {
+            // A spread can supply the entire argument list. For a
+            // short ternary the condition itself is the truthy value.
+            let (form, value) = if unpack {
+                (Form::Unpack, CallbackValue::Dynamic)
+            } else if let ExprKind::Ternary(choice) = &unwrapped(expr).kind {
+                pending.push(choice.else_expr);
+                pending.push(choice.then_expr.unwrap_or(choice.condition));
+                continue;
+            } else if let Some(callback) = self.callback_value(expr) {
+                callback
+            } else {
+                continue;
+            };
+            let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
+            self.parsed.callbacks.push(Callback {
+                caller: self.scope.method,
+                owner: self.scope.owner.map(|i| {
+                    let ty = &self.parsed.types[i];
+                    (ty.line, ty.column)
+                }),
+                builtin: builtin.to_owned(),
+                namespace_candidate: namespace_candidate.map(|local| local.name.clone()),
+                form,
+                line,
+                column,
+                value,
+            });
+        }
     }
 
     // A stored [$this, $method] can escape to code outside the known
@@ -110,9 +124,12 @@ impl Collector<'_> {
     }
 
     fn array_callback(&self, items: &[ArrayElement<'_, '_>]) -> Option<CallbackValue> {
+        // A spread or a later key overwriting an earlier value can leave
+        // exactly two slots at runtime. Do not discard that possible use.
         if items
             .iter()
             .any(|e| matches!(e.kind, ArrayElementKind::Spread(_)))
+            || (items.len() > 2 && items.iter().any(|e| e.key.is_some()))
         {
             return Some(CallbackValue::Dynamic);
         }
