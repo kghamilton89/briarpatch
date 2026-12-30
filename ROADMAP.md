@@ -23,6 +23,9 @@ while still failing incomplete scans.
   cleared five false alarms without changing any of those results.
   [Reviewing the other six candidates](research/removals.md#reviewing-the-six-remaining-candidates)
   exposed a gap in `__CLASS__` callback lookup in an earlier revision.
+- A [rename study across eight more projects](research/linked.md) flagged
+  none of 64 linked methods and 37 after their declarations changed.
+  All nine stored or conditional callbacks stayed uncertain.
 - The [named function study](research/file-paths.md#named-functions-in-included-files)
   surfaced all five deliberate naming mistakes. The report shows where
   other files load a candidate's file.

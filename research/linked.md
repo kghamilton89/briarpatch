@@ -1,0 +1,117 @@
+# Private methods before and after a broken link
+
+## Plan recorded before scoring
+
+Freeze the analyser at `3f6a48f`. Use the default branches of
+[eight projects](calibration/linked.txt) outside the previous studies,
+pinned by revision. Select regular PHP files with the
+[same exclusions and root Composer metadata](removals.md#reproduce)
+as the removal study. Never run the projects.
+
+The [64 source labels](calibration/linked.csv) each identify one private
+method and a line showing its use. We selected them by reading source,
+independently of the analyser. The sample deliberately includes callbacks.
+
+- **40 direct calls.** Take five per project. Look for an explicit private
+  declaration and one other spelling of the name in the file, a direct
+  call from a public or protected method. Order eligible examples by the
+  SHA-256 of `path#method`, taking each method name once per project.
+- **24 callback cases.** Hand-pick five first-class callables, nine
+  callback arrays passed directly to builtins, nine stored or conditional
+  callbacks and one method with both direct and callback uses. Include
+  repeated names in different classes and a case difference between
+  declaration and reference.
+
+Scan each tree twice. In a temporary copy, give each labelled declaration
+a fresh name, leaving the original callers untouched. Make all changes
+for a project together. Check the same file, line and enclosing class
+in both scans. Keep incomplete scans out of the scores and report them.
+
+| Input | Expected result | Count separately |
+| --- | --- | --- |
+| Original declaration | A visible use should keep it off the review list. | Recognised entry paths, uncertain uses and false alarms |
+| Renamed declaration | The old reference should no longer protect it. | Candidates, uncertainty and any surviving entry path |
+
+Review any other changes to the candidate lists. The renames simulate
+broken links. Keep their results separate from [actual upstream
+removals](removals.md). An uncertain result can be appropriate when a
+method name is computed at runtime.
+
+## Results
+
+Briarpatch flagged **none of the 64 original methods**. It traced an
+entry path to 55 and withheld nine because it saw a possible name.
+After the renames it flagged **37 of 64**. No renamed method retained an
+entry path. The remaining 27 stayed uncertain, 25 due to dynamic dispatch
+and two due to traits.
+
+| Source selection | Files | Labels | Original entry paths | Renames flagged | Other helpers flagged after renames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PhpSpreadsheet | 552 | 17 | 15 | 11 | 13 |
+| Dompdf | 79 | 6 | 6 | 1 | 1 |
+| CommonMark | 312 | 6 | 6 | 6 | 1 |
+| PHP_CodeSniffer | 264 | 5 | 5 | 5 | 3 |
+| PHPMailer | 7 | 5 | 5 | 2 | 2 |
+| mPDF | 243 | 5 | 5 | 4 | 5 |
+| WP-CLI | 99 | 6 | 6 | 2 | 1 |
+| PHP CS Fixer | 684 | 14 | 7 | 6 | 1 |
+| **Total** | **2,240** | **64** | **55** | **37** | **27** |
+
+All eight source selections parsed completely. The original trees had
+no private method candidates, so this study cannot estimate precision
+on a natural review list. The labels favour visible calls and include
+related examples from the same classes. The renames test sensitivity to
+one kind of change. They cannot establish an overall detection rate.
+
+### Which links did Briarpatch miss?
+
+| Use | Original entry paths | Renames flagged |
+| --- | ---: | ---: |
+| Direct call | 40/40 | 25/40 |
+| First-class callable | 5/5 | 4/5 |
+| Callback array passed directly to a builtin | 9/9 | 8/9 |
+| Stored or conditional callback | 0/9 | 0/9 |
+| Both direct and callback uses | 1/1 | 0/1 |
+
+The clearest case is a [choice between two callbacks](https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/blob/5c1575b1c3f6bab713c1a47dbae72e80b91782be/src/Fixer/PhpUnit/PhpUnitConstructFixer.php#L120-L125).
+Both branches name a specific method on `$this`. Today the entire
+expression counts as dynamic. In a separate check, replacing the choice
+with either branch alone gave that method an entry path and surfaced the
+other for review. A useful next test is to preserve both possible targets
+while keeping uncertainty if either branch is unknown. The other seven
+indirect examples store callbacks in variables or maps.
+
+### What else changed?
+
+We repeated each rename individually. All 64 labelled results matched
+the combined runs. The 27 additional candidates were downstream helpers
+whose private caller chains led back to a renamed method. They are
+excluded from the 37 hits.
+
+Two helpers surfaced only when both their callers were disconnected.
+[One handles empty tags](https://github.com/PHPCSStandards/PHP_CodeSniffer/blob/bb83abc76a350a1c6c9d518b16f30d6ac51545a4/src/Standards/Squiz/Sniffs/PHP/EmbeddedPhpSniff.php#L442)
+in both inline and multiline PHP. The other [prepares namespaces](https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/blob/5c1575b1c3f6bab713c1a47dbae72e80b91782be/src/Fixer/Import/OrderedImportsFixer.php#L347-L383)
+for two sort orders. In each case one surviving caller was enough to
+keep the helper off the list.
+
+## Reproduce
+
+From the repository root with the pinned commit in local history, use
+the project Rust toolchain and Python 3.12. Download the archives once.
+The [scorer](calibration/linked.py) verifies the input hashes, checks the
+source lines and works offline in temporary directories. It runs the
+original and combined scans plus one scan per individual rename.
+
+```sh
+set -eu
+mkdir -p target
+study=$(mktemp -d target/linked.XXXXXX)
+mkdir "$study/source"
+git archive 3f6a48f34dc7c91f0c2c8cbda9450ea7f9e2ceca | tar -x -C "$study/source"
+cargo build --locked --release --manifest-path "$study/source/Cargo.toml" --target-dir "$study/build"
+while read -r sample repo revision source digest; do
+  curl -fsSL --retry 2 "https://codeload.github.com/$repo/tar.gz/$revision" \
+    -o "$study/$revision.tar.gz"
+done < research/calibration/linked.txt
+python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/release/briarpatch"
+```
