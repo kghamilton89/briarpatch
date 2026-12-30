@@ -95,6 +95,12 @@ pub struct Reflection {
     pub column: u32,
 }
 
+#[derive(Clone, Copy, Serialize)]
+pub struct TableEntry {
+    pub line: u32,
+    pub column: u32,
+}
+
 #[derive(Serialize)]
 pub struct Callback {
     #[serde(skip)]
@@ -105,6 +111,8 @@ pub struct Callback {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace_candidate: Option<String>,
     pub form: Form,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_entry: Option<TableEntry>,
     pub line: u32,
     pub column: u32,
     #[serde(flatten)]

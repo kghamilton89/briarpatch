@@ -79,7 +79,12 @@ impl Collector<'_> {
                 continue;
             };
             let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
+            if matches!(form, Form::Expression) && matches!(value, CallbackValue::Dynamic) {
+                self.tables
+                    .read(self.scope, expr, self.parsed.callbacks.len());
+            }
             self.parsed.callbacks.push(Callback {
+                table_entry: None,
                 caller: self.scope.method,
                 owner: self.scope.owner.map(|i| {
                     let ty = &self.parsed.types[i];
