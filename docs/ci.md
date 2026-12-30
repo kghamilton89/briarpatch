@@ -1,15 +1,20 @@
 # Check pull requests
 
-Commit a [briarpatch.toml](../README.md#function-health) at the root of
-the PHP repository. Checks apply to the whole selected project, including
-existing violations. Use a [baseline](#baselines) to enforce new work separately.
-Use [reviewed exceptions](#reviewed-exceptions) for specific design decisions.
-
 ## GitHub Action
 
-Save this as `.github/workflows/briarpatch.yml` in your PHP repository.
-The example pins [the Action](https://github.com/kghamilton89/briarpatch/blob/6ac02eb3ecf18472ff48e19d3f0fe7910843840a/action.yml)
-to a specific commit. Review the new commit before updating the pin.
+Add two files to your PHP repository. GitHub will show findings on pull
+requests without failing the check for violations. An incomplete scan
+still fails. You don't need to install Briarpatch on your computer.
+
+**1. Choose limits in `briarpatch.toml` at the repository root.**
+
+```toml
+max_function_lines = 80
+max_cognitive_complexity = 15
+max_duplicate_tokens = 99
+```
+
+**2. Save this workflow as `.github/workflows/briarpatch.yml`.**
 
 ```yaml
 name: PHP code health
@@ -24,12 +29,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: kghamilton89/briarpatch@6ac02eb3ecf18472ff48e19d3f0fe7910843840a
+      - uses: kghamilton89/briarpatch@78d306b4fd42b09170da54cdcec85591975ff4c9
         id: health
+        with:
+          report-only: 'true'
 ```
 
-By default the Action checks the checkout root and fails on any remaining
-violation. Add a `with` block under the Briarpatch step to change these options.
+Commit both files and open a pull request. The workflow pins
+[Briarpatch v0.9.0-beta.1](https://github.com/kghamilton89/briarpatch/blob/78d306b4fd42b09170da54cdcec85591975ff4c9/action.yml)
+to its source commit. Review changes before updating the pin.
+
+### Enforce limits
+
+The example checks the whole project. To fail on violations, remove
+`report-only: 'true'` and its empty `with` block. A [baseline](#baselines)
+lets you enforce new or worsening function findings while you work through
+existing ones. Duplicate checks always cover the whole project.
+You can also [record exceptions](#reviewed-exceptions) for specific decisions.
 
 | Input | Default | Effect |
 | --- | --- | --- |
@@ -41,7 +57,7 @@ For example, to try a baseline in a subdirectory without blocking merges
 on violations, use this step after checkout.
 
 ```yaml
-      - uses: kghamilton89/briarpatch@6ac02eb3ecf18472ff48e19d3f0fe7910843840a
+      - uses: kghamilton89/briarpatch@78d306b4fd42b09170da54cdcec85591975ff4c9
         id: health
         with:
           path: apps/api
@@ -243,7 +259,7 @@ output. Redirect it to a file if another step needs to read it. Preserve
 the command's exit code. The table shows the default enforced behaviour.
 
 ```sh
-./target/release/briarpatch check examples/php --format json
+briarpatch check examples/php --format json
 ```
 
 ```json

@@ -83,8 +83,11 @@ return $verified && !$blocked;
 
 ## Try the first check
 
-[Build Briarpatch](#build-locally), then open your PHP project's root
-directory. Start with a read-only review that needs no configuration.
+[Set up GitHub Actions](docs/ci.md) to see findings on your next pull
+request. The starter workflow reports violations as warnings.
+
+To try it locally, [install Briarpatch](#build-locally) and run this in
+your PHP project's root directory. This read-only review needs no configuration.
 
 ```sh
 briarpatch review .
@@ -143,21 +146,19 @@ project, including existing copies, even with a baseline.
 
 ## Build locally
 
-If a [release](https://github.com/kghamilton89/briarpatch/releases) is
-available for your platform, you can [verify a binary](docs/verify.md) or
-install with [Composer](docs/composer.md) or [Homebrew](docs/homebrew.md).
-
-To build from source, install [rustup](https://rustup.rs/) and run these
-commands outside your PHP project. The last two commands put Briarpatch on
-your path for the current shell and check the [sample project](examples/php).
+With [Rust and Cargo](https://rustup.rs/) installed, run this command to
+build the beta from its pinned source and install it on your path.
 
 ```sh
-git clone https://github.com/kghamilton89/briarpatch.git
-cd briarpatch
-cargo build --locked --release
-export PATH="$PWD/target/release:$PATH"
-briarpatch check examples/php
+cargo install --locked --git https://github.com/kghamilton89/briarpatch --rev 78d306b4fd42b09170da54cdcec85591975ff4c9 briarpatch
 ```
+
+Run `briarpatch --version` to confirm `0.9.0-beta.1`. The build downloads
+dependencies. Scans run offline.
+
+For packaged releases, [verify a binary](docs/verify.md) from the
+[releases page](https://github.com/kghamilton89/briarpatch/releases) or
+install with [Composer](docs/composer.md).
 
 ## Learn more
 
