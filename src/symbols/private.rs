@@ -90,6 +90,7 @@ pub struct Hints {
     names: HashMap<String, Option<Reason>>,
     indirect_names: Option<HashSet<u64>>,
     patterns: Vec<NamePattern>,
+    pub(crate) method_exists_fallback: Option<String>,
     dynamic: bool,
     dynamic_callers: HashSet<Dispatcher>,
     reflected: bool,
