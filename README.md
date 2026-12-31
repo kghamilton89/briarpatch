@@ -1,8 +1,10 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/briarpatch-dark.svg">
-    <img src="assets/briarpatch.svg" width="370" alt="Briarpatch">
-  </picture>
+  <a href="https://briarpatch.dev/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/briarpatch-dark.svg">
+      <img src="assets/briarpatch.svg" width="370" alt="Briarpatch">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
@@ -16,6 +18,7 @@
 </p>
 
 <p align="center">
+  <a href="https://briarpatch.dev/"><strong>briarpatch.dev</strong></a> ·
   <a href="#try-the-first-check">Quickstart</a> ·
   <a href="#in-pull-requests">Pull requests</a> ·
   <a href="docs/ci.md">GitHub Actions</a> ·
