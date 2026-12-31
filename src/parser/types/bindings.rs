@@ -12,14 +12,14 @@ use php_ast::{
 use std::{collections::HashMap, ops::ControlFlow};
 
 pub(super) enum Body<'arena, 'src> {
-    Method(&'arena Block<'arena, 'src>),
-    Block(&'arena Block<'arena, 'src>),
+    Named(&'arena Block<'arena, 'src>),
+    Closure(&'arena Block<'arena, 'src>),
     Arrow(&'arena Expr<'arena, 'src>),
 }
 
 impl Collector<'_> {
     pub(super) fn collect_bindings(&mut self, params: &[Param<'_, '_>], body: Body<'_, '_>) {
-        let review_private = matches!(body, Body::Method(_))
+        let review_private = matches!(body, Body::Named(_))
             && self
                 .scope
                 .owner
@@ -32,9 +32,9 @@ impl Collector<'_> {
             depth: 0,
             track_method_names: review_private,
         };
-        // Only seed local assignments in methods. A closure may already
-        // have captured a variable by reference.
-        if let Body::Method(block) = body {
+        // Named functions and methods have their own locals. A closure
+        // may already have captured a variable by reference.
+        if let Body::Named(block) = body {
             uses.seed_locals(block, review_private.then_some(self));
         }
         for param in params {
@@ -204,7 +204,7 @@ struct Uses<'a> {
 impl<'a> Uses<'a> {
     fn visit_body(&mut self, body: Body<'_, '_>) -> ControlFlow<()> {
         match body {
-            Body::Method(block) | Body::Block(block) => self.visit_block(block),
+            Body::Named(block) | Body::Closure(block) => self.visit_block(block),
             Body::Arrow(expr) => self.visit_expr(expr),
         }
     }
@@ -264,12 +264,12 @@ impl<'a> Uses<'a> {
         }
     }
 
-    // Collect candidates before checking the whole method for conflicting
+    // Collect candidates before checking the whole body for conflicting
     // uses, including aliases made before the block. Only seed assignments
     // directly in a statement list, never a bare single-statement branch.
-    fn seed_locals(&mut self, method: &'a Block<'_, '_>, scope: Option<&Collector<'_>>) {
+    fn seed_locals(&mut self, body: &'a Block<'_, '_>, scope: Option<&Collector<'_>>) {
         let mut pending = Vec::new();
-        self.seed_block(method, scope, &mut pending);
+        self.seed_block(body, scope, &mut pending);
         while let Some(stmt) = pending.pop() {
             match &stmt.kind {
                 StmtKind::Block(block) => self.seed_block(block, None, &mut pending),
@@ -329,7 +329,7 @@ impl<'a> Uses<'a> {
         } else if callback_literal(value) {
             // Assignments from one statement list run in source order. A write
             // in a different block stays unrecorded and invalidates the
-            // binding during the whole-method visit.
+            // binding during the whole-body visit.
             let binding = self
                 .bindings
                 .entry(name)
@@ -353,7 +353,7 @@ impl<'a> Uses<'a> {
             && let Some(pattern) = method_pattern(value)
         {
             // Any other assignment, even one in a later loop iteration,
-            // invalidates this binding during the whole-method visit.
+            // invalidates this binding during the whole-body visit.
             self.bindings.insert(
                 name,
                 Binding::MethodName {
@@ -709,7 +709,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                     self.captured_calls(
                         expr.span.start,
                         &closure.params,
-                        Body::Block(closure.body),
+                        Body::Closure(closure.body),
                         |name| {
                             closure
                                 .use_vars

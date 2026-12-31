@@ -412,15 +412,16 @@ unrelated string would hide isolated recursive calls.
 Keep the callback site even when the argument is computed. A method
 array can provide a receiver while leaving the method name unknown.
 Record both facts. For a local callback variable, collect literal
-assignments from one statement list in source order. This can be the
-method body or a block inside a branch or loop. Look up the last
-assignment before each argument. Reject reads inside its right-hand
-side, before the first assignment or past the end of the block. Each
-loop iteration must pass the assignment before reaching the call,
-even if the call sits in a deeper branch.
+assignments from one statement list in source order. Named functions
+and methods have their own locals. Skip file scope and closures, where
+variables can already be shared by reference. A branch or loop can
+supply its own block. Look up the last assignment before each argument.
+Reject reads inside its right-hand side, before the first assignment or
+past the end of the block. Each loop iteration must pass the assignment
+before reaching the call, even if the call sits in a deeper branch.
 
-An unrecorded write anywhere in the method invalidates all uses.
-Apply the whole-method checks below before publishing any targets,
+An unrecorded write anywhere in the body invalidates all uses.
+Apply the whole-body checks below before publishing any targets,
 and key the result by the argument's source offset. Only
 decode a string or pair of at most 512 source bytes per use. Keep the
 original expression location and resolve the target in the normal pass.

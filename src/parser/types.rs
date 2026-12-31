@@ -309,7 +309,7 @@ impl Collector<'_> {
             self.parsed.types[owner].command_load = self.command_load(method);
         }
         if let Some(body) = method.body {
-            self.collect_bindings(&method.params, Body::Method(body));
+            self.collect_bindings(&method.params, Body::Named(body));
         }
         let (line, column) = self
             .map
@@ -584,7 +584,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             StmtKind::Foreach(iter) => self.table_iteration(iter),
             StmtKind::Function(function) => {
                 self.scope = Scope::default();
-                self.collect_bindings(&function.params, Body::Block(function.body));
+                self.collect_bindings(&function.params, Body::Named(function.body));
                 if let Some(name) = function.name.as_str() {
                     let (line, column) = self
                         .map
@@ -677,7 +677,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             ExprKind::Closure(closure) => {
                 self.scope.in_closure = true;
                 self.scope.has_this &= !closure.is_static;
-                self.collect_bindings(&closure.params, Body::Block(closure.body));
+                self.collect_bindings(&closure.params, Body::Closure(closure.body));
             }
             ExprKind::ArrowFunction(arrow) => {
                 self.scope.in_closure = true;
