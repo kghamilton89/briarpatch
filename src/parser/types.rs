@@ -95,7 +95,7 @@ struct Scope {
     method: Option<(u32, u32)>,
     has_this: bool,
     in_closure: bool,
-    method_literal: Option<u32>,
+    consumed_literal: Option<u32>,
     bound: Option<u32>,
 }
 
@@ -404,6 +404,16 @@ impl Collector<'_> {
         local.into_iter().chain(external)
     }
 
+    fn literal_use(&mut self, value: &str) {
+        if let Some(name) = callbacks::qualified_literal(value) {
+            self.project_hints.functions.record(name);
+        }
+        let method = value.rsplit_once("::").map_or(value, |(_, method)| method);
+        if callbacks::identifier(method) {
+            self.possible_use(Some(method));
+        }
+    }
+
     fn possible_use(&mut self, name: Option<&str>) {
         // An arbitrary function variable inside a bound closure gives no
         // method evidence for its external scope. Computed method calls
@@ -441,7 +451,7 @@ impl Collector<'_> {
             ExprKind::String(text) => {
                 // The visitor will see this literal again as a child. It
                 // already represents this call, not a second possible use.
-                self.scope.method_literal = Some(unwrapped(method).span.start);
+                self.scope.consumed_literal = Some(unwrapped(method).span.start);
                 let name = literal_name(text.as_bytes());
                 callbacks::identifier(&name).then(|| name.into_owned())
             }
@@ -680,17 +690,14 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                     self.possible_use(None);
                 }
             }
-            ExprKind::String(text) if self.scope.method_literal != Some(expr.span.start) => {
+            ExprKind::Binary(op) if let Some(name) = self.namespace_function(expr) => {
+                self.literal_use(&name);
+                // The suffix alone is not evidence for a global function.
+                self.scope.consumed_literal = Some(unwrapped(op.right).span.start);
+            }
+            ExprKind::String(text) if self.scope.consumed_literal != Some(expr.span.start) => {
                 let value = literal_name(text.as_bytes());
-                if let Some(name) = callbacks::qualified_literal(&value) {
-                    self.project_hints.functions.record(name);
-                }
-                let method = value
-                    .rsplit_once("::")
-                    .map_or(value.as_ref(), |(_, method)| method);
-                if callbacks::identifier(method) {
-                    self.possible_use(Some(method));
-                }
+                self.literal_use(&value);
             }
             ExprKind::StaticMethodCall(call) => {
                 self.laravel_static_route(call);

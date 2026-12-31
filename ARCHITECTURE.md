@@ -354,6 +354,13 @@ Record incoming references on each unique function as its lookup resolves.
 Both lookup paths count for conditional namespace fallbacks. Only interpret
 callback arguments after checking for namespaced replacements of builtins.
 
+For `__NAMESPACE__` concatenated with one literal string, join the two
+values exactly as written. Use the resulting function name in recognised
+callback positions and feed the same name to the ordinary string hints.
+Skip the suffix as a separate hint so `'\escape'` inside the expression
+does not hide an unrelated global function. In the global namespace the
+prefix is empty and the resulting string may still name a private method.
+
 Keep one set of case-folded fingerprints of possible function names across
 the scan. A callback can be stored in a different file from its declaration.
 A collision can only withhold a review candidate. Discard the set after
