@@ -95,6 +95,12 @@ Text and JSON share the same evidence, including nesting increments and
 the entry point for cyclomatic complexity. Missing input and configuration
 errors produce incomplete reports. A failed write or flush exits 2.
 
+The [advisory review](src/report/review.rs) selects candidates once for
+both formats. Text streams as candidates are found. The [JSON review](docs/reference.md#give-a-review-to-a-coding-agent)
+retains their locations and hints, including caller declarations in place
+of internal indices. Only `parse --symbols` requests entry-point tracing.
+An incomplete review returns diagnostics and withholds all candidates.
+
 Serde JSON writes directly to a buffered output stream and handles escaping
 of paths, symbols and diagnostic messages. It reuses Serde and adds three
 compiled packages in the locked build. The December 2026 review found

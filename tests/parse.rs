@@ -85,6 +85,18 @@ fn symbols(root: &Path, code: i32) -> serde_json::Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn review_json(root: &Path, code: i32) -> serde_json::Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(root)
+        .args(["--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
+    assert!(output.stderr.is_empty());
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
 #[test]
 fn raw_php_names_link_across_files_without_aliasing_unicode_or_paths() {
     let root = std::env::temp_dir().join(format!("briarpatch-bytes-{}", process::id()));
@@ -1423,8 +1435,33 @@ if ($enabled) include __DIR__ . '/a.php';
     };
     let report = symbols(&root, 0);
     let complete = review();
+    let json = review_json(&root, 0);
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["advisory"], true);
+    assert_eq!(json["status"], "complete");
+    assert!(json.get("symbols").is_none());
+    assert_eq!(json["uncertain"]["functions"], 4);
+    let findings = json["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 3);
+    assert_eq!(
+        findings[0],
+        serde_json::json!({
+            "kind":"function", "path":"a.php", "line":3, "column":10,
+            "name":r"App\spare", "reason":"no_reference_found"
+        })
+    );
+    assert_eq!(findings[2]["kind"], "private_method");
+    assert_eq!(findings[2]["name"], "legacy");
+    assert_eq!(json["possible_file_loads"].as_array().unwrap().len(), 2);
+    assert_eq!(json["possible_file_loads"][0]["target"], "a.php");
     fs::write(root.join("run"), "#!/usr/bin/php\n<?php function (").unwrap();
     let partial = review();
+    let json = review_json(&root, 2);
+    assert_eq!(json["status"], "incomplete");
+    assert_eq!(json["errors"][0]["path"], "run");
+    assert_eq!(json["findings"], serde_json::json!([]));
+    assert_eq!(json["possible_file_loads"], serde_json::json!([]));
+    assert!(json["uncertain"].is_null());
     let plain = parse(&root);
     fs::remove_dir_all(&root).unwrap();
 
@@ -1837,6 +1874,18 @@ class Invoice {
     )
     .unwrap();
     let complete = parse_with(&root, "--private-methods");
+    let review = review_json(&root, 0);
+    let candidates = review["findings"].as_array().unwrap();
+    assert_eq!(candidates.len(), 3);
+    assert_eq!(candidates[1]["reason"], "no_entry_path");
+    assert_eq!(
+        candidates[1]["private_callers"],
+        serde_json::json!([
+            {"name":"prepare", "line":4, "column":22}
+        ])
+    );
+    assert_eq!(candidates[2]["reason"], "only_self_reference");
+    assert_eq!(review["uncertain"]["private_methods"], 3);
     fs::write(root.join("Broken.php"), "<?php function (").unwrap();
     let partial = parse_with(&root, "--private-methods");
     fs::remove_dir_all(&root).unwrap();
@@ -2939,6 +2988,11 @@ class Access {
 }";
     fs::write(root.join("z.php"), wrapper).unwrap();
     let report = symbols(&root, 0);
+    let review = review_json(&root, 0);
+    assert!(review["findings"].as_array().unwrap().iter().any(|item| {
+        let hint = &item["possible_wrapper"];
+        hint["wrapper"] == r"Support\Access" && hint["path"] == "a.php" && hint["line"] == 16
+    }));
     let text = parse_with(&root, "--private-methods");
     fs::write(root.join("broken.php"), "<?php function (").unwrap();
     let incomplete = symbols(&root, 2);
@@ -5506,6 +5560,14 @@ class Sibling extends ParentClass {
         String::from_utf8(output.stdout).unwrap()
     };
     let missing = review();
+    let hints = review_json(&root, 0);
+    assert_eq!(
+        hints["unindexed_parents"],
+        serde_json::json!([{
+            "path":"src/Child.php","line":4,"column":1,"parent":r"Lib\Base",
+            "required_file":"lib/Base.php","unresolved_references":4
+        }])
+    );
     let json = symbols(&root, 0);
     fs::create_dir(root.join("lib")).unwrap();
     let parent = root.join("lib/Base.php");
@@ -5622,6 +5684,12 @@ class Runner {}
             .collect::<Vec<_>>()
     };
     let before = review();
+    let json = review_json(&root, 0);
+    let actions = &json["findings"];
+    assert_eq!(actions[0]["kind"], "laravel_action");
+    assert_eq!(actions[0]["class"], r"App\Invoices");
+    assert_eq!(actions[0]["reason"], "missing");
+    assert_eq!(actions[1]["reason"], "unresolved");
     fs::write(
         &path,
         classes

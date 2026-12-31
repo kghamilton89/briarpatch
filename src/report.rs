@@ -31,7 +31,7 @@ pub enum Format {
     Json,
     Parse,
     PrivateMethods,
-    Review { with_vendor: bool },
+    Review { with_vendor: bool, json: bool },
 }
 
 #[derive(Serialize)]
@@ -110,7 +110,7 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    // Only the JSON report reads configured entry points and requests file tracing.
+    // Only parse --symbols reads configured entry points and requests file tracing.
     pub fn scan_symbols(root: &Path, format: Format) -> Self {
         let entry_points = if matches!(format, Format::Json) {
             match Config::entry_points(root) {
@@ -123,7 +123,13 @@ impl Report {
         // Discovery and lookup must agree on which tree belongs to Composer.
         let mut vendor = None;
         let manifest = composer::manifest(root).and_then(|value| {
-            if matches!(format, Format::Review { with_vendor: true }) {
+            if matches!(
+                format,
+                Format::Review {
+                    with_vendor: true,
+                    ..
+                }
+            ) {
                 vendor = Some(composer::vendor::directory(value.as_ref())?);
             }
             Ok(value)
@@ -359,6 +365,13 @@ impl Report {
             return writeln!(out);
         }
 
+        if let Format::Review {
+            with_vendor,
+            json: true,
+        } = format
+        {
+            return self.write_review_json(out, with_vendor);
+        }
         if matches!(format, Format::Review { .. } | Format::PrivateMethods) {
             self.write_review(out, format)?;
         }

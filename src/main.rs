@@ -21,7 +21,7 @@ const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
        briarpatch baseline <directory>
-       briarpatch review <directory> [--with-vendor]
+       briarpatch review <directory> [--with-vendor] [--format text|json]
        briarpatch parse <directory> [--list|--symbols|--private-methods]
        briarpatch [OPTIONS]
 
@@ -30,7 +30,7 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
   parse              Inspect discovery, parsing and optional type relationships
   baseline           Record current violations in a new briarpatch.baseline.json
   --baseline         Check for new or worsened violations against that file
-  --format           Write a text (default) or JSON check report
+  --format           Choose text (default) or JSON for check and review
   --report-only      Show violations without failing a complete check
   --list             Show parsed and ignored paths as well as errors
   --symbols          Write PHP relationships and file paths from entry points as JSON
@@ -52,11 +52,8 @@ fn main() -> ExitCode {
         [command, root, options @ ..] if command == "check" => {
             return check(Path::new(root), options);
         }
-        [command, root] if command == "review" => {
-            return inspect_symbols(Path::new(root), Format::Review { with_vendor: false });
-        }
-        [command, root, flag] if command == "review" && flag == "--with-vendor" => {
-            return inspect_symbols(Path::new(root), Format::Review { with_vendor: true });
+        [command, root, options @ ..] if command == "review" => {
+            return review(Path::new(root), options);
         }
         [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),
@@ -77,6 +74,40 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn output_format(value: Option<&OsString>) -> Result<Format, ExitCode> {
+    match value.and_then(|value| value.to_str()) {
+        Some("text") => Ok(Format::Text),
+        Some("json") => Ok(Format::Json),
+        _ => {
+            eprintln!("Expected --format text or --format json.");
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
+fn review(root: &Path, options: &[OsString]) -> ExitCode {
+    let mut format = None;
+    let mut with_vendor = false;
+    let mut args = options.iter();
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--with-vendor") if !with_vendor => with_vendor = true,
+            Some("--format") if format.is_none() => {
+                format = match output_format(args.next()) {
+                    Ok(value) => Some(value),
+                    Err(code) => return code,
+                };
+            }
+            _ => {
+                eprintln!("Unknown or repeated review option. Run 'briarpatch --help'.");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let json = matches!(format, Some(Format::Json));
+    inspect_symbols(root, Format::Review { with_vendor, json })
+}
+
 fn check(root: &Path, options: &[OsString]) -> ExitCode {
     let mut format = None;
     let mut mode = Mode::Enforce;
@@ -87,13 +118,9 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
             Some("--baseline") if !baseline => baseline = true,
             Some("--report-only") if mode == Mode::Enforce => mode = Mode::ReportOnly,
             Some("--format") if format.is_none() => {
-                format = match args.next().and_then(|value| value.to_str()) {
-                    Some("text") => Some(Format::Text),
-                    Some("json") => Some(Format::Json),
-                    _ => {
-                        eprintln!("Expected --format text or --format json.");
-                        return ExitCode::from(2);
-                    }
+                format = match output_format(args.next()) {
+                    Ok(value) => Some(value),
+                    Err(code) => return code,
                 };
             }
             _ => {
