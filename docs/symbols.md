@@ -941,9 +941,16 @@ such as `fn($item) => $next($item)`, or into a function that explicitly
 captures it with `use ($next)`. A parameter named `$next` in the nested
 function shadows the outer variable.
 
-Reassigning the variable, capturing it by reference or passing it as an
-argument can hide a method pair. Those cases stay uncertain, as do
-conditional assignments and general `callable` parameters.
+An optional closure parameter can be written as `?\Closure`,
+`\Closure|null` or `null|\Closure`. A simple check such as `if ($next)`
+or `if ($next !== null)` preserves that information. So does supplying
+a literal default with `$next ??= fn() => true;`. This check only asks
+whether the invocation could select a private method by name. It cannot
+tell you whether the callback will be present at runtime.
+
+An unknown replacement, a reference capture or passing the variable as
+an argument can hide a method pair. Those cases stay uncertain, as do
+general `callable` parameters and unions that also allow arrays or strings.
 
 If a trait calls `$this->run()`, a private `run` in the consuming class
 gets a `trait_use` hint. An unrelated private `spare` can still come up for

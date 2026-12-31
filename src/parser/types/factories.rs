@@ -73,7 +73,7 @@ impl Collector<'_> {
     }
 }
 
-fn literal(expr: &Expr<'_, '_>) -> bool {
+pub(super) fn literal(expr: &Expr<'_, '_>) -> bool {
     matches!(
         unwrapped(expr).kind,
         ExprKind::Closure(_) | ExprKind::ArrowFunction(_)

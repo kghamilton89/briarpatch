@@ -146,6 +146,21 @@ looks for `update_removed_post_updates` while the
 declares `update_remove_post_updates`. Correcting the spelling in a
 temporary copy changed that candidate to `drupal_hook`.
 
+### Optional closure parameters
+
+Replaying all 13 projects with the same samples as `fe14dab` surfaced
+**996 of 1,172** planted unused methods, up from 994. None of the 3,516
+active controls were flagged. Both gains came from Laravel, one of the
+three original calibration projects.
+
+- [PasswordBroker](https://github.com/laravel/framework/blob/bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97/src/Illuminate/Auth/Passwords/PasswordBroker.php#L59-L78)
+  checks whether a closure was supplied before calling it.
+- [DeferredCallbackCollection](https://github.com/laravel/framework/blob/bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97/src/Illuminate/Support/Defer/DeferredCallbackCollection.php#L45-L52)
+  supplies a default arrow function when the parameter is null.
+
+To repeat this comparison, run the script below with release binaries
+from `fe14dab` and this revision against the same archives.
+
 ## Reproduce
 
 From the repository root with Python 3.12, build the frozen revision in
