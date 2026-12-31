@@ -182,6 +182,12 @@ parents and traits. It skips enums, computed names and classes where
 `__call` or `__callStatic` might handle the call. A warning means no
 declaration was found. Check version guards before changing the caller.
 
+For example, if `PaymentFailed` extends `\RuntimeException`, review can flag
+a removed `PaymentFailed::declined()` factory while recognising inherited
+methods such as `getMessage()`. This works for subclasses of PHP's
+`Exception`, `ErrorException` and SPL exceptions. The symbol report still
+shows `unresolved_relation` when lookup reaches a built-in outside the scan.
+
 ## Missing self references
 
 Run `briarpatch review .` after a rename. For example, a class can still
