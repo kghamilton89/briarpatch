@@ -36,7 +36,9 @@ Subsonic endpoint map. A controller can serve many routes. For example,
 names `ajaxDestroy`. The file is reachable, but the
 [controller action](symbols.md#laravel-controller-actions) has status
 `unresolved_relation`. The scan could not follow every parent or trait
-needed to finish looking up that method.
+needed to finish looking up that method. Running `briarpatch review .`
+points to the registration on line 173 and asks you to verify the method.
+The newer BookStack snapshot no longer registers that route.
 
 ## What the trace follows
 

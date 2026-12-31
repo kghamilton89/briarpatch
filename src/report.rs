@@ -5,7 +5,7 @@ mod review;
 use crate::{
     composer,
     duplication::{self, Token},
-    engine::{Evidence, Finding, Location},
+    engine::{Config, Evidence, Finding, Location},
     parser::Analysis,
     project::{self, Entry, Outcome, relative_path},
     symbols::{
@@ -108,8 +108,16 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    // Only the JSON report requests file tracing. An empty slice keeps automatic roots.
-    pub fn scan_symbols(root: &Path, entry_points: Option<&[String]>) -> Self {
+    // Only the JSON report reads configured entry points and requests file tracing.
+    pub fn scan_symbols(root: &Path, format: Format) -> Self {
+        let entry_points = if matches!(format, Format::Json) {
+            match Config::entry_points(root) {
+                Ok(paths) => Some(paths),
+                Err(message) => return Self::config_error(message),
+            }
+        } else {
+            None
+        };
         let mut callables = callables::Evidence::default();
         let mut entries = project::scan(root, Analysis::Symbols(&mut callables.hints));
         let composer = match composer::inspect(root, &entries) {
@@ -123,7 +131,7 @@ impl Report {
             }
         };
         let eager_files = composer.eager_files(true);
-        let roots = entry_points.and_then(|paths| {
+        let roots = entry_points.as_deref().and_then(|paths| {
             match files::roots(&entries, &composer, &eager_files, paths) {
                 Ok(roots) => roots,
                 Err(message) => {
@@ -135,6 +143,7 @@ impl Report {
                 }
             }
         });
+        let review_routes = composer.requires_laravel && matches!(format, Format::Review);
         let inspect_laravel = composer.requires_laravel && roots.is_some();
         let mut laravel = if inspect_laravel {
             laravel::collect(&entries)
@@ -164,7 +173,9 @@ impl Report {
                 class_references.extend(sites(&path, &mut file.class_references));
                 calls.extend(sites(&path, &mut file.calls));
                 wrapper_calls.extend(sites(&path, &mut file.wrapper_calls));
-                if inspect_laravel {
+                // Custom loaders can build route paths dynamically. Review explicit
+                // registrations under routes/ even without a traced entry path.
+                if inspect_laravel || (review_routes && path.starts_with("routes/")) {
                     laravel
                         .actions
                         .extend(sites(&path, &mut file.route_actions));
@@ -200,8 +211,8 @@ impl Report {
                 &mut callables,
                 &file_includes,
             );
+            laravel.resolve_actions(&symbols, &types, review_routes);
             if inspect_laravel {
-                laravel.resolve_actions(&symbols, &types);
                 laravel.collect_commands(&composer, &symbols, &types, &calls);
                 laravel.collect_policies(&composer, &symbols, &types);
             }

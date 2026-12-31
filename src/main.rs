@@ -155,21 +155,7 @@ fn parse(root: &Path, list: bool) -> ExitCode {
 }
 
 fn inspect_symbols(root: &Path, format: Format) -> ExitCode {
-    let entry_points = if matches!(format, Format::Json) {
-        match Config::entry_points(root) {
-            Ok(paths) => Some(paths),
-            Err(message) => {
-                return write_report(Report::config_error(message), format, Mode::Enforce);
-            }
-        }
-    } else {
-        None
-    };
-    write_report(
-        Report::scan_symbols(root, entry_points.as_deref()),
-        format,
-        Mode::Enforce,
-    )
+    write_report(Report::scan_symbols(root, format), format, Mode::Enforce)
 }
 
 fn write_report(report: Report, format: Format, mode: Mode) -> ExitCode {

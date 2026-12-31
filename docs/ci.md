@@ -150,7 +150,8 @@ when the team is ready to enforce the configured limits.
 ## Dead code review
 
 The starter workflow sets `review: 'true'` to show
-[missing method references](symbols.md#missing-self-references) and
+[missing method references](symbols.md#missing-self-references),
+[Laravel routes to check](symbols.md#laravel-controller-actions) and
 possibly unused functions and private methods in the **job summary**.
 Remove that line to skip the review.
 
