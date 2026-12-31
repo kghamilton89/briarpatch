@@ -3,6 +3,9 @@
 The [README](README.md#build-locally) covers setup. You can run the CLI directly
 from your checkout with `cargo run --locked -- --help`.
 
+For a suspected vulnerability, follow the [security policy](SECURITY.md)
+and [report it privately](https://github.com/kghamilton89/briarpatch/security/advisories/new).
+
 ## Suggest a rule or report a false positive
 
 Open an issue with a minimal PHP example, the PHP version, and the result you

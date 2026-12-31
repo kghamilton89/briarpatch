@@ -3,7 +3,8 @@ name: Share feedback
 about: Tell us about a confusing step, a useful finding or a result Briarpatch got wrong.
 ---
 
-<!-- This issue is public. Leave out private code, repository names, paths, credentials and security reports. -->
+<!-- This issue is public. Leave out private code, repository names, paths and credentials.
+For security reports, use https://github.com/kghamilton89/briarpatch/security/advisories/new instead. -->
 
 **What were you trying to do?**
 <!-- Include the command or Action step and the version (briarpatch --version or the commit after @), if available. -->
