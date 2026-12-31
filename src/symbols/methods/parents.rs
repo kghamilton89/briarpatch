@@ -4,6 +4,8 @@
 #[derive(Clone, Copy, PartialEq)]
 pub enum UnindexedParent {
     Project(usize),
+    StdClass,
+    UserFilter,
     Exception,
     ErrorException,
     DateTime,
@@ -15,7 +17,11 @@ impl UnindexedParent {
     // Match the entire expanded name. A namespaced lookalike may supply
     // arbitrary methods, including magic call handlers.
     pub(super) fn classify(child: usize, name: &str) -> Self {
-        if name.eq_ignore_ascii_case("DateTime") {
+        if name.eq_ignore_ascii_case("stdClass") {
+            Self::StdClass
+        } else if name.eq_ignore_ascii_case("php_user_filter") {
+            Self::UserFilter
+        } else if name.eq_ignore_ascii_case("DateTime") {
             Self::DateTime
         } else if name.eq_ignore_ascii_case("DateTimeImmutable") {
             Self::DateTimeImmutable
@@ -33,6 +39,8 @@ impl UnindexedParent {
     pub(super) fn rules_out(self, method: &str) -> bool {
         let (shared, additional): (&[&str], &[&str]) = match self {
             Self::Project(_) => return false,
+            Self::StdClass => return true,
+            Self::UserFilter => (&["filter", "onCreate", "onClose"], &[]),
             Self::Exception => (EXCEPTION_METHODS, &[]),
             Self::ErrorException => (EXCEPTION_METHODS, &["getSeverity"]),
             Self::DateTime => (DATE_METHODS, &["createFromImmutable"]),

@@ -494,6 +494,10 @@ unindexed parent, match its expanded name against PHP's [Exception](https://www.
 and [SPL exceptions](https://www.php.net/manual/en/spl.exceptions.php).
 These classes share the same method names except for `ErrorException::getSeverity`.
 
+[stdClass](https://www.php.net/manual/en/class.stdclass.php) permits dynamic
+properties but declares no methods. For [php_user_filter](https://www.php.net/manual/en/class.php-user-filter.php)
+preserve all three [stream filter methods](https://github.com/php/php-src/blob/PHP-8.5/ext/standard/user_filters.stub.php).
+
 For `DateTime`, `DateTimeImmutable` and `DateTimeZone`, use the union of methods
 per class in PHP 8.0 through 8.5. Keep the two conversion factories separate.
 When updating the list in `src/symbols/methods/parents.rs`, check the
@@ -511,6 +515,7 @@ name. Require one indexed class or enum and rule out `__callStatic`.
 A known `__call` needs a compatible current object. Named functions and
 static methods have no such object. For an instance method, check both
 directions of inheritance because a base method can run on a child.
+A recognised native parent ends the search for project ancestors.
 Keep the warning suppressed for uncertain ancestry, rebindable closures,
 instance methods on traits and file scope (an include can inherit `$this`).
 Keep caller context internal to review. A named receiver on an instance call such as

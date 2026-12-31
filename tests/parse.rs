@@ -5677,3 +5677,65 @@ Proxy::included();";
     assert!(review(&both).is_empty());
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn review_stops_at_known_native_parents_without_inventing_method_targets() {
+    let root = std::env::temp_dir().join(format!("briarpatch-native-review-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("native.php"),
+        r"<?php
+namespace App;
+use \StdClass as Record;
+class Row extends Record { static function kept() {} }
+class Item extends Row {}
+Item::kept();
+Item::removed();
+final class Csv extends \PHP_USER_FILTER {
+    function run($in, $out, &$consumed) {
+        $this->onCREATE();
+        $this->onClose();
+        $this->filter($in, $out, $consumed, false);
+        $this->gone();
+    }
+}
+$parse = Csv::renamed(...);
+class Local extends stdClass {}
+Local::unknown();
+class Partial extends Record { use UnknownTrait; }
+Partial::unknown();
+class Proxy extends Record {
+    function __call($key, $args) {}
+    function run() { Proxy::handled(); }
+}
+class Reader extends \RuntimeException {
+    function run() { Proxy::missing(); }
+}
+class Forward extends Record { static function __callStatic($name, $args) {} }
+Forward::handled();",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|s| s.contains("No declaration found"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"native.php:7:7: No declaration found for App\Item::removed (named static call).",
+            r"native.php:13:16: No declaration found for App\Csv::gone ($this-> call).",
+            r"native.php:16:15: No declaration found for App\Csv::renamed (named static callable).",
+            r"native.php:26:29: No declaration found for App\Proxy::missing (named static call).",
+        ]
+    );
+    assert_eq!(report["static_calls"][1]["status"], "unresolved_relation");
+}

@@ -200,6 +200,10 @@ a removed `PaymentFailed::declined()` factory while recognising inherited
 methods such as `getMessage()`. This works for subclasses of PHP's
 `Exception`, `ErrorException` and SPL exceptions.
 
+For a class that extends `stdClass`, dynamic properties cannot supply a
+missing method. If your class extends `php_user_filter`, review recognises
+the inherited `filter`, `onCreate` and `onClose` methods.
+
 Review also recognises methods inherited from `DateTime`, `DateTimeImmutable`
 and `DateTimeZone`. For example, a `DateTime` subclass inherits
 `createFromImmutable()` while a `DateTimeImmutable` subclass inherits

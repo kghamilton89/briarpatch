@@ -305,6 +305,12 @@ fn excludes_ancestor(symbols: &[Symbol], mut child: usize, ancestor: usize) -> b
         match parent_index(symbols, child) {
             Ok(parent) => child = parent,
             Err(Lookup::NotFound) => return true,
+            // A native parent cannot itself inherit a project class.
+            Err(Lookup::UnresolvedRelation {
+                parent: Some(parent),
+            }) => {
+                return !matches!(parent, UnindexedParent::Project(_));
+            }
             Err(_) => return false,
         }
     }
