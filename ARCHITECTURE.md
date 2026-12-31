@@ -560,6 +560,14 @@ iterative traversal visits each method at most once and leaves isolated
 cycles without an entry path. Even a public caller may never run, so keep
 [these results](research/private-methods.md) out of enforced checks.
 
+Keep the enclosing method position for unresolved function calls and
+retained builtin callbacks. Check those positions after tracing entry
+paths and indirect hints. If any caller has either kind of path or falls
+outside the private graph, mark every remaining path uncertain. This
+avoids adding an edge to every possible target or letting an isolated
+callback supply its own entry path. Traits keep their broader hint
+because consumers have a different method graph.
+
 ### Composer mapping evidence
 
 The [PSR-4 lookup](src/composer.rs) uses the regular `composer.json` at

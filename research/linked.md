@@ -199,6 +199,22 @@ was renamed. It is outside the 64 labels and does not count as a hit.
 These examples exercise one implementation. The gain on this replay
 does not estimate detection rates across PHP projects.
 
+## Follow-up after checking paths to dynamic callbacks
+
+The scan surfaced **51 of 64** renamed declarations, up from 49 at
+`daf4e14`. All 64 originals retained entry paths. Individual and combined
+renames agreed on every label. Dynamic dispatch still accounts for 11
+uncertain results and traits for two.
+
+Both gains came from simulated changes in WP-CLI. In the first case,
+[`load_composer_autoloader`](https://github.com/wp-cli/wp-cli/blob/bd726eb36f91c108c2bf205504713d497ce5fb06/php/WP_CLI/Bootstrap/IncludeFallbackAutoloader.php#L223-L316)
+invokes a variable inside its own body. In the second,
+[`select_update_offer`](https://github.com/wp-cli/wp-cli/blob/bd726eb36f91c108c2bf205504713d497ce5fb06/php/commands/src/CLI_Command.php#L1147-L1203)
+calls a private helper that invokes a callback. After each rename the
+old caller can no longer reach the callback. The helper `array_find`
+still has a reference but loses its entry path. It falls outside the
+64 labels and contributes nothing to the score.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -224,6 +240,7 @@ python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/rel
 Use `1a32d1a` for conditional callbacks, `68b1f27` for local callbacks
 and `c513a80` for callback tables. Use `482454b` for reused callback
 variables, `bb7ee95` for captured closures, `fe14dab` for closure
-factories and this revision for private table writes. In each checkout build with
+factories, `daf4e14` for private table writes and this revision for paths to
+dynamic callbacks. In each checkout build with
 `cargo build --locked --release` and repeat
 `python3.12 -B research/calibration/linked.py "$study"` using the same archives.

@@ -638,8 +638,12 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 self.callback_argument(call, &callee);
                 if matches!(callee, Reference::Dynamic { .. })
                     && !self.closure_calls.remove(&call.name.span.start)
+                    && self.scope.bound.is_none()
+                    && let Some(owner) = self.scope.owner
                 {
-                    self.possible_use(None);
+                    self.parsed.types[owner]
+                        .hints
+                        .dynamic_call(self.scope.method);
                 }
                 self.parsed.function_calls.push(callee);
             }

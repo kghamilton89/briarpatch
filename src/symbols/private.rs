@@ -85,6 +85,7 @@ pub struct Hints {
     indirect_names: Option<HashSet<u64>>,
     patterns: Vec<NamePattern>,
     dynamic: bool,
+    dynamic_callers: HashSet<(u32, u32)>,
     reflected: bool,
     guarded_tables: Vec<u64>,
     trait_properties: HashSet<u64>,
@@ -141,6 +142,19 @@ impl Hints {
             names.insert(xxh3_64(name.to_ascii_lowercase().as_bytes()));
         } else if let Some(reason) = self.names.get_mut(&name.to_ascii_lowercase()) {
             reason.get_or_insert(Reason::PossibleName);
+        }
+    }
+
+    pub fn dynamic_call(&mut self, caller: Option<(u32, u32)>) {
+        // Trait consumers cannot trace the declaring method in their own graph.
+        if self.indirect_names.is_none()
+            && let Some(position) = caller
+        {
+            if !self.names.is_empty() {
+                self.dynamic_callers.insert(position);
+            }
+        } else {
+            self.possible_use(None);
         }
     }
 
@@ -258,7 +272,7 @@ pub(super) fn review(
     }
     // Only retained builtin callbacks count. A project function can shadow
     // a builtin in another file, after the parser collected the argument.
-    let mut dynamic = HashSet::new();
+    let mut dynamic = HashMap::new();
     for site in &evidence.callback_arguments {
         if matches!(
             site.item.value,
@@ -266,7 +280,10 @@ pub(super) fn review(
         ) && !site.item.bounded_table
             && let Some(owner) = site.item.owner
         {
-            dynamic.insert((site.path.as_str(), owner));
+            dynamic
+                .entry((site.path.as_str(), owner))
+                .or_insert_with(HashSet::new)
+                .insert(site.item.caller);
         }
         if let CallbackValue::Method { lookup, .. } = &site.item.value {
             record(&site.path, site.item.caller, *lookup);
@@ -276,8 +293,10 @@ pub(super) fn review(
     // A class can precede its traits in the index.
     for symbol in symbols.iter_mut() {
         let ty = &mut symbol.declaration;
-        if dynamic.contains(&(symbol.path.as_str(), (ty.line, ty.column))) {
-            ty.hints.dynamic = true;
+        if let Some(callers) = dynamic.remove(&(symbol.path.as_str(), (ty.line, ty.column))) {
+            for caller in callers {
+                ty.hints.dynamic_call(caller);
+            }
         }
     }
     for index in 0..symbols.len() {
@@ -295,8 +314,8 @@ pub(super) fn review(
         if !ambiguous {
             templates.add_edges(&symbols[index], &mut edges);
         }
-        let nodes = private_graph(ty, symbols, ambiguous, bound, edges);
-        review_class(&mut symbols[index].declaration, nodes);
+        let (nodes, paths) = private_graph(ty, symbols, ambiguous, bound, edges);
+        review_class(&mut symbols[index].declaration, nodes, paths);
     }
 }
 
@@ -345,7 +364,7 @@ fn private_graph(
     ambiguous: bool,
     bound: Option<&Hints>,
     edges: Vec<Edge>,
-) -> Vec<Node> {
+) -> (Vec<Node>, Vec<Reachability>) {
     let imports = imported_hints(ty, symbols);
     // An imported trait shares private storage. A closure bound to the
     // class can also write it outside the methods checked by the parser.
@@ -394,11 +413,27 @@ fn private_graph(
         }
     }
 
-    nodes
+    // A dynamic call cannot make its own isolated caller reachable. Once any
+    // dispatcher has a possible entry, every remaining private name is in play.
+    let mut paths = trace(&nodes);
+    if ty.hints.dynamic_callers.iter().any(|caller| {
+        positions
+            .get(caller)
+            .is_none_or(|&i| paths[i] != Reachability::NoEntryPath)
+    }) {
+        for (node, path) in nodes.iter_mut().zip(&mut paths) {
+            if *path != Reachability::EntryPath {
+                *path = Reachability::Uncertain;
+                if matches!(node.reason, None | Some(Reason::BoundClosure)) {
+                    node.reason = Some(Reason::DynamicDispatch);
+                }
+            }
+        }
+    }
+    (nodes, paths)
 }
 
-fn review_class(ty: &mut Declaration, nodes: Vec<Node>) {
-    let paths = trace(&nodes);
+fn review_class(ty: &mut Declaration, nodes: Vec<Node>, paths: Vec<Reachability>) {
     for ((method, mut node), reachability) in ty.methods.iter_mut().zip(nodes).zip(paths) {
         if !eligible(method) {
             continue;
