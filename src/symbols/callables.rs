@@ -260,7 +260,7 @@ impl Evidence {
         {
             match &mut site.item {
                 Reference::ScopedMethod(call) | Reference::InstanceMethod(call) => {
-                    call.lookup = call.resolve(symbols, types);
+                    call.resolve(symbols, types);
                 }
                 Reference::Function { names, .. } => {
                     // Conditional declarations can make either fallback path relevant.

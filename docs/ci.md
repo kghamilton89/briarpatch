@@ -145,7 +145,8 @@ when the team is ready to enforce the configured limits.
 
 ## Dead code review
 
-To see possibly unused functions and private methods in the **job summary**,
+To see [missing `self::` references](symbols.md#missing-self-references) and
+possibly unused functions and private methods in the **job summary**,
 pin a commit that lists `review` in [action.yml](../action.yml). The
 beta.1 pin above predates this input. Add the option under `with` in
 your existing Briarpatch step.

@@ -4729,3 +4729,78 @@ class Album {}",
     assert!(attributed.get(nearer).is_none());
     assert!(attributed.get(policy).is_none());
 }
+
+#[test]
+fn review_points_to_missing_self_references_without_assuming_the_target_is_unused() {
+    let root = std::env::temp_dir().join(format!("briarpatch-self-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let review = || {
+        Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    let source = r"<?php
+namespace App;
+trait Names { public static function label() {} }
+class Worker {
+    use Names { label as alias; }
+    public function run($fn) {
+        self::oldName();
+        $fn();
+        return self::oldName(...);
+    }
+    private static function newName() {}
+    public function ignore() {
+        self::ALIAS();
+        static::late();
+        self::{'computed'}();
+        (new self())->differentReceiver();
+        $this->other();
+        return fn() => self::rebound();
+    }
+}
+class Proxy { public static function __callStatic($name, $args) {} }
+class Child extends Proxy { function run() { self::virtual(); } }
+trait Forward { function __call($name, $args) {} }
+class Facade { use Forward; function run() { self::virtual(); } }
+class External extends Unknown { function run() { self::external(); } }
+abstract class Base { function run() { self::hook(); } }
+class Example { use UnknownTrait; function run() { self::helper(); } }
+enum State { case Ready; public static function all() { return self::cases(); } }
+";
+    let path = root.join("Worker.php");
+    fs::write(&path, source).unwrap();
+    let broken = review();
+    let private = parse_with(&root, "--private-methods");
+    fs::write(&path, source.replace("oldName", "newName")).unwrap();
+    let fixed = review();
+    fs::write(&path, source).unwrap();
+    fs::write(root.join("error.php"), "<?php function (").unwrap();
+    let partial = review();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert!(broken.status.success() && fixed.status.success() && private.status.success());
+    assert_eq!(partial.status.code(), Some(2));
+    let text = String::from_utf8(broken.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("No declaration found for"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"Worker.php:7:15: No declaration found for App\Worker::oldName (self:: call).",
+            r"Worker.php:9:22: No declaration found for App\Worker::oldName (self:: callable).",
+        ]
+    );
+    assert!(!text.contains("newName"));
+    for output in [private, fixed, partial] {
+        assert!(
+            !String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("No declaration found for")
+        );
+    }
+}

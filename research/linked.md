@@ -215,6 +215,26 @@ old caller can no longer reach the callback. The helper `array_find`
 still has a reference but loses its entry path. It falls outside the
 64 labels and contributes nothing to the score.
 
+## Follow-up at the original call sites
+
+The declaration review still surfaced **51 of 64** simulated renames.
+The new [reference review](../docs/symbols.md#missing-self-references)
+pointed to the original `self::` call or first-class callable in **11**
+cases. Five overlapped with the declaration review. The other six brought
+the combined result to **57 of 64**. No missing `self::` references appeared
+in the eight original trees. Single and combined renames agreed on every
+label.
+
+For example, after renaming `replaceUnexpected` in PhpSpreadsheet, the
+[callback still uses the old name](https://github.com/PHPOffice/PhpSpreadsheet/blob/fd6fd8d7d191784006caa454d02573b7bc15a9e6/src/PhpSpreadsheet/Writer/Html.php#L1315).
+A configurable callback elsewhere in the class keeps the new declaration
+uncertain. The old name can still be checked at the point of use.
+
+The scorer requires the recorded file, evidence line, class and original
+method name. Each label counts once even if both signals match. We used
+the misses to design this check. These figures describe a replay of
+known examples and cannot estimate accuracy on a new project.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -240,7 +260,10 @@ python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/rel
 Use `1a32d1a` for conditional callbacks, `68b1f27` for local callbacks
 and `c513a80` for callback tables. Use `482454b` for reused callback
 variables, `bb7ee95` for captured closures, `fe14dab` for closure
-factories, `daf4e14` for private table writes and this revision for paths to
+factories, `daf4e14` for private table writes and `1dc219c` for paths to
 dynamic callbacks. In each checkout build with
 `cargo build --locked --release` and repeat
 `python3.12 -B research/calibration/linked.py "$study"` using the same archives.
+
+To include the original call sites, build the current revision and run
+`python3.12 -B research/calibration/linked.py "$study" --review`.

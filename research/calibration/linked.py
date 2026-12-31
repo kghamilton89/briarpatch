@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 import csv
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 
 import private_history
@@ -55,11 +56,21 @@ def score(binary, tree, cases, prefix=""):
     return results, others
 
 
-def replay(binary, tree, cases):
+def missing_sites(binary, tree):
+    output = subprocess.check_output([binary, "review", tree], text=True)
+    pattern = r"^(.+?):(\d+):\d+: No declaration found for (.+) \(self:: (?:call|callable)\)\.$"
+    return set(re.findall(pattern, output, re.MULTILINE))
+
+
+def replay(binary, tree, cases, review_counts):
     for path in tree.rglob("*.php"):
         if PREFIX.lower().encode() in path.read_bytes().lower():
             raise ValueError(f"Probe name collision in {path}")
     before, original = score(binary, tree, cases)
+    if review_counts is not None:
+        baseline = missing_sites(binary, tree)
+        review_counts["original sites"] += len(baseline)
+        isolated = {}
 
     # Check that each renamed declaration gets the same result in isolation.
     individual = {}
@@ -67,6 +78,11 @@ def replay(binary, tree, cases):
     for case in cases:
         path, original_bytes = rename(tree, case)
         result, others = score(binary, tree, [case], PREFIX)
+        if review_counts is not None:
+            key, = result
+            path_key, _, owner = key
+            site = (path_key, case["evidence"], f"{owner}::{case['method']}")
+            isolated[key] = (site, site in missing_sites(binary, tree) - baseline)
         path.write_bytes(original_bytes)
         individual.update(result)
         separate |= others - original
@@ -78,6 +94,16 @@ def replay(binary, tree, cases):
         raise ValueError("Enclosing class or declaration location changed")
     if individual != after:
         print("  outcomes changed when combined", individual.items() ^ after.items())
+    if review_counts is not None:
+        combined = missing_sites(binary, tree) - baseline
+        # A stale caller and a candidate declaration may describe the same rename.
+        for key, (site, reported) in isolated.items():
+            _, status, _ = after[key]
+            if reported != (site in combined):
+                raise ValueError(f"Different result after combining renames at {site}")
+            review_counts["labelled sites"] += reported
+            review_counts["additional labels"] += reported and status != "candidate"
+            review_counts["either signal"] += reported or status == "candidate"
     added = remaining - original
     print("  other candidates", original.total(), "added", added.total(),
           "dropped", (original - remaining).total())
@@ -86,7 +112,8 @@ def replay(binary, tree, cases):
     return before, after
 
 
-def measure(archives, binary):
+def measure(archives, binary, review=False):
+    review_counts = Counter() if review else None
     labels = defaultdict(list)
     with Path(__file__).with_suffix(".csv").open(newline="") as file:
         for case in csv.DictReader(file):
@@ -99,7 +126,7 @@ def measure(archives, binary):
             tree = Path(tmp).resolve()
             files = removals.prepare(archives / f"{revision}.tar.gz", revision, source, tree, digest)
             print(sample, files)
-            before, after = replay(binary, tree, cases)
+            before, after = replay(binary, tree, cases, review_counts)
             for stage, results in [("original", before), ("renamed", after)]:
                 print(" ", stage, dict(Counter(status for _, status, _ in results.values())))
                 for kind, status, reason in results.values():
@@ -108,11 +135,14 @@ def measure(archives, binary):
         raise ValueError(f"Missing projects: {sorted(labels)}")
     for key, count in sorted(totals.items()):
         print(*key, count)
+    if review_counts is not None:
+        print("review", dict(review_counts))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archives", type=Path)
     parser.add_argument("--binary", default="target/release/briarpatch")
+    parser.add_argument("--review", action="store_true", help="Also check stale self:: references")
     args = parser.parse_args()
-    measure(args.archives, args.binary)
+    measure(args.archives, args.binary, args.review)

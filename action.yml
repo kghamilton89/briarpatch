@@ -11,7 +11,7 @@ inputs:
     description: Check against the project's committed briarpatch.baseline.json
     default: 'false'
   review:
-    description: Include an advisory review of possibly unused functions and private methods in the job summary
+    description: Show missing method references and possibly unused code in the job summary
     default: 'false'
 outputs:
   status:
