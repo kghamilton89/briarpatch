@@ -29,20 +29,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: kghamilton89/briarpatch@78d306b4fd42b09170da54cdcec85591975ff4c9
+      - uses: kghamilton89/briarpatch@2ab81bc3286b33d013a8cd53c1bacabf397363fb
         id: health
         with:
           report-only: 'true'
+          review: 'true'
 ```
 
-Commit both files and open a pull request. The workflow pins
-[Briarpatch v0.9.0-beta.1](https://github.com/kghamilton89/briarpatch/blob/78d306b4fd42b09170da54cdcec85591975ff4c9/action.yml)
-to its source commit. Review changes before updating the pin.
+Commit both files and open a pull request. Look for warnings on the
+diff and [possible dead code](#dead-code-review) in the job summary.
+
+The workflow pins [Briarpatch v0.9.0-beta.2](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.2)
+to the same commit as the [local install](../README.md#build-locally).
+To upgrade, review the changes and replace the commit after `@`.
 
 ### Enforce limits
 
 The example checks the whole project. To fail on violations, remove
-`report-only: 'true'` and its empty `with` block. A [baseline](#baselines)
+the `report-only: 'true'` line. A [baseline](#baselines)
 lets you enforce new or worsening function findings while you work through
 existing ones. Duplicate checks always cover the whole project.
 You can also [record exceptions](#reviewed-exceptions) for specific decisions.
@@ -52,13 +56,13 @@ You can also [record exceptions](#reviewed-exceptions) for specific decisions.
 | `path` | `.` | Select a directory inside the checkout, such as `apps/api`. Its root must contain `briarpatch.toml`. |
 | `report-only` | `false` | Set to `true` to show violations as warnings. Incomplete scans still fail. |
 | `baseline` | `false` | Set to `true` to compare against `briarpatch.baseline.json` in the project directory. A missing baseline fails the check. |
-| `review` | `false` | Add a [dead code review](#dead-code-review) to the job summary. Requires a revision newer than the beta.1 example above. |
+| `review` | `false` | Add a [dead code review](#dead-code-review) to the job summary. |
 
 For example, to try a baseline in a subdirectory without blocking merges
 on violations, use this step after checkout.
 
 ```yaml
-      - uses: kghamilton89/briarpatch@78d306b4fd42b09170da54cdcec85591975ff4c9
+      - uses: kghamilton89/briarpatch@2ab81bc3286b33d013a8cd53c1bacabf397363fb
         id: health
         with:
           path: apps/api
@@ -145,19 +149,12 @@ when the team is ready to enforce the configured limits.
 
 ## Dead code review
 
-To see [missing method references](symbols.md#missing-self-references) and
-possibly unused functions and private methods in the **job summary**,
-pin a commit that lists `review` in [action.yml](../action.yml). The
-beta.1 pin above predates this input. Add the option under `with` in
-your existing Briarpatch step.
+The starter workflow sets `review: 'true'` to show
+[missing method references](symbols.md#missing-self-references) and
+possibly unused functions and private methods in the **job summary**.
+Remove that line to skip the review.
 
-```yaml
-        with:
-          report-only: 'true'
-          review: 'true'
-```
-
-This runs `briarpatch review` on the same project after a complete
+The Action runs `briarpatch review` on the same project after a complete
 check. It reuses the build and scans the project a second time.
 Candidates never fail the job. An incomplete review fails it even in
 report-only mode. An incomplete check skips the review.
