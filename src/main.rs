@@ -21,7 +21,7 @@ const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
        briarpatch baseline <directory>
-       briarpatch review <directory> [--with-vendor] [--format text|json]
+       briarpatch review <directory> [--with-vendor] [--format text|json] [--json-report <file>]
        briarpatch parse <directory> [--list|--symbols|--private-methods]
        briarpatch [OPTIONS]
 
@@ -31,6 +31,7 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
   baseline           Record current violations in a new briarpatch.baseline.json
   --baseline         Check for new or worsened violations against that file
   --format           Choose text (default) or JSON for check and review
+  --json-report      Save a new JSON file alongside a text review
   --report-only      Show violations without failing a complete check
   --list             Show parsed and ignored paths as well as errors
   --symbols          Write PHP relationships and file paths from entry points as JSON
@@ -88,10 +89,21 @@ fn output_format(value: Option<&OsString>) -> Result<Format, ExitCode> {
 fn review(root: &Path, options: &[OsString]) -> ExitCode {
     let mut format = None;
     let mut with_vendor = false;
+    let mut json_report = None;
     let mut args = options.iter();
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--with-vendor") if !with_vendor => with_vendor = true,
+            Some("--json-report") if json_report.is_none() => {
+                let Some(file) = args
+                    .next()
+                    .filter(|v| !v.is_empty() && !v.as_encoded_bytes().starts_with(b"-"))
+                else {
+                    eprintln!("Expected a new file path after --json-report.");
+                    return ExitCode::from(2);
+                };
+                json_report = Some(Path::new(file));
+            }
             Some("--format") if format.is_none() => {
                 format = match output_format(args.next()) {
                     Ok(value) => Some(value),
@@ -105,7 +117,31 @@ fn review(root: &Path, options: &[OsString]) -> ExitCode {
         }
     }
     let json = matches!(format, Some(Format::Json));
-    inspect_symbols(root, Format::Review { with_vendor, json })
+    if json && json_report.is_some() {
+        eprintln!("Use --json-report with text output only.");
+        return ExitCode::from(2);
+    }
+    let format = Format::Review { with_vendor, json };
+    let report = Report::scan_symbols(root, format);
+    if let Some(path) = json_report
+        && let Err(error) = save_review(&report, path, with_vendor)
+    {
+        eprintln!("Could not save JSON review: {error}");
+        return ExitCode::from(2);
+    }
+    write_report(report, format, Mode::Enforce)
+}
+
+fn save_review(report: &Report, path: &Path, with_vendor: bool) -> io::Result<()> {
+    let mut out = io::BufWriter::new(std::fs::File::create_new(path)?);
+    report.write(
+        &mut out,
+        Format::Review {
+            with_vendor,
+            json: true,
+        },
+    )?;
+    out.flush()
 }
 
 fn check(root: &Path, options: &[OsString]) -> ExitCode {

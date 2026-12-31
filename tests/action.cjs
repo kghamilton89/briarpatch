@@ -14,7 +14,9 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   fs.writeFileSync(path.join(project, 'briarpatch.toml'), 'max_parameters = 0');
   fs.writeFileSync(path.join(project, 'a%,:\n::warning::b.php'), '<?php function f($x) {}');
 
-  fs.writeFileSync(path.join(project, 'Worker.php'), '<?php class Worker { function run() { self::oldName(); } }');
+  const worker = path.join(project, 'Worker.php');
+  const brokenCall = '<?php class Worker { function run() { self::oldName(); } }';
+  fs.writeFileSync(worker, brokenCall);
 
   function check(reportOnly, expected, review = false) {
     const summary = path.join(temp, 'summary');
@@ -37,6 +39,8 @@ test('nested projects keep annotations separate from advisory reviews and fail i
     return {
       annotations: result.stdout.split('\n').filter(line => line.startsWith('::')),
       preview: fs.readFileSync(summary, 'utf8'),
+      reviewJson: outputs.match(/^review-json=(.+)$/m)?.[1],
+      reviewFindings: outputs.match(/^review-findings=(.*)$/m)?.[1],
       reviewFile: outputs.match(/^review-report=(.+)$/m)?.[1],
       reviewStatus: outputs.match(/^review-status=(.+)$/m)?.[1],
     };
@@ -48,12 +52,19 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   assert.deepEqual(normal.annotations, ['::error ' + violation]);
   assert.equal(normal.preview, '');
   assert.equal(normal.reviewFile, undefined);
+  assert.equal(normal.reviewJson, undefined);
+  assert.equal(normal.reviewFindings, undefined);
   assert.equal(normal.reviewStatus, undefined);
   assert.deepEqual(check(true, 0).annotations, ['::warning ' + violation]);
 
   const advisory = check(true, 0, true);
   assert.deepEqual(advisory.annotations, ['::warning ' + violation]);
   assert.equal(advisory.reviewStatus, 'complete');
+  const json = JSON.parse(fs.readFileSync(advisory.reviewJson, 'utf8'));
+  assert.equal(json.status, 'complete');
+  assert.equal(advisory.reviewFindings, '2');
+  assert.deepEqual(json.findings.map(item => item.name), ['oldName', 'f']);
+  assert.equal(json.findings[1].path, 'a%,:\n::warning::b.php');
   assert.match(advisory.preview, /^    Worker\.php:1:\d+: No declaration found for Worker::oldName/m);
   assert.match(fs.readFileSync(advisory.reviewFile, 'utf8'), /f\(\) — No recognised reference/);
   assert.match(advisory.preview, /^    a%,:.*::warning::b\.php:1:16: f\(\)/m);
@@ -61,11 +72,22 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   assert.deepEqual(enforced.annotations, normal.annotations);
   assert.equal(enforced.preview, advisory.preview);
 
+  fs.writeFileSync(worker, '<?php f(1);');
+  const clean = check(true, 0, true);
+  assert.equal(clean.reviewStatus, 'complete');
+  assert.equal(clean.reviewFindings, '0');
+  fs.writeFileSync(worker, brokenCall);
+
   // Only symbol analysis needs Composer metadata.
   fs.writeFileSync(path.join(project, 'composer.json'), '{');
   const partial = check(true, 2, true);
   assert.match(partial.annotations.at(-1), /^::error .*review/i);
   assert.equal(partial.reviewStatus, 'incomplete');
+  assert.equal(partial.reviewFindings, undefined);
+  const incomplete = JSON.parse(fs.readFileSync(partial.reviewJson, 'utf8'));
+  assert.equal(incomplete.status, 'incomplete');
+  assert.deepEqual(incomplete.findings, []);
+  assert.equal(incomplete.errors[0].path, 'composer.json');
   assert.match(partial.preview, /review withheld/);
   assert.match(partial.preview, /composer\.json/);
   assert.doesNotMatch(partial.preview, /f\(\)/);
@@ -75,5 +97,7 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   assert.match(broken.annotations[0], /^::error title=Briarpatch,file=php app\/broken\.php,line=1::/);
   assert.equal(broken.annotations[1], '::warning ' + violation);
   assert.equal(broken.reviewFile, undefined);
+  assert.equal(broken.reviewJson, undefined);
+  assert.equal(broken.reviewFindings, undefined);
   assert.equal(broken.reviewStatus, undefined);
 });
