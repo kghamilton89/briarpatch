@@ -601,7 +601,20 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                 if !self.record_receiver(call.object) {
                     self.visit_expr(call.object)?;
                 }
-                self.visit_dispatch(call.method, &call.args)?;
+                // Closure::call reads its object by value. Check every
+                // other argument for writes or escapes as usual.
+                if let Some(target) = super::bound::call_target(call)
+                    && self.record_receiver(target)
+                {
+                    for arg in call.args.iter() {
+                        if !matches!(&arg.kind, ArgKind::Value(value) if unwrapped(value).span == target.span)
+                        {
+                            self.visit_arg(arg)?;
+                        }
+                    }
+                } else {
+                    self.visit_dispatch(call.method, &call.args)?;
+                }
             }
             ExprKind::StaticMethodCall(call) => {
                 self.visit_expr(call.class)?;

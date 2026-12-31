@@ -526,6 +526,13 @@ class name until private review. A matching hint can protect a method and
 its callees without assuming a receiver type or a real call. An unrelated
 function variable supplies no method name for the bound class.
 
+For `Closure::call`, only recognise a non-static closure or arrow literal.
+Use the object supplied as `newThis` to identify a possible class. The
+binding pass treats that argument as a receiver and still visits every
+other argument for changes to the variable. A constructed object gives a
+specific class. A typed parameter or property may hold an instance of the
+enclosing class, so retain possible uses there too.
+
 [Reflection lookups](src/parser/types/reflection.rs) can cross files. Keep
 the inspected class and any literal method name until the type index is
 complete. Apply the hint to a unique class or trait. A computed name puts
