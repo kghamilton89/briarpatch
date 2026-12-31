@@ -45,7 +45,7 @@ Missing files, symlinks in place of the configuration file, unknown keys and
 duplicate settings fail the check. File selection follows the rules below.
 Very deep expression trees can exceed the visitor's 512-level recursion
 budget and produce an incomplete result. Configuration and rule names may
-change during the beta. [Compare results before upgrading](compatibility.md#upgrading-from-beta1-to-beta2).
+change during the beta. [Compare results before upgrading](compatibility.md#upgrading-from-beta2-to-beta3).
 
 ## Function health
 
@@ -207,7 +207,7 @@ one. No configuration is required.
 
 ### Give a review to a coding agent
 
-**Available after beta.2.** Run from the project root. Add `--with-vendor`
+**Requires beta.3 or later.** Run from the project root. Add `--with-vendor`
 if you have installed Composer dependencies.
 
 ```sh
@@ -241,7 +241,7 @@ removing anything.
 
 ### Check methods inherited from Composer packages
 
-**Available after beta.2.** Run this from a project with its Composer 2
+**Requires beta.3 or later.** Run this from a project with its Composer 2
 dependencies installed.
 
 ```sh

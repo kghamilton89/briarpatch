@@ -10,7 +10,7 @@ and never loads application code.
 [named static calls](#missing-named-static-references),
 [`parent::` checks](#missing-parent-references) and checks for
 [`self::` in abstract classes](#missing-self-references) described below
-were added after beta.2.
+require beta.3 or later.
 
 ## Example
 
@@ -1106,7 +1106,7 @@ Start with `prepare`. Adding a public method that calls it would give both
 `prepare` and `format` an entry path. The recursive reference to `retry`
 alone cannot start a call. Each direct private caller appears once per
 candidate, with its declaration line and byte column in the same file.
-After beta.2, follow the second location to the first recorded call,
+In beta.3 or later, follow the second location to the first recorded call,
 callable creation or callback in that caller. In `review --format json`,
 this is `private_callers[].first_reference` with `kind`, `line` and `column`.
 When the only evidence comes from an included template, the report gives

@@ -166,7 +166,7 @@ outcome at `steps.health.outputs.review-status` (`complete` or
 `incomplete`). The original `status`, counts and JSON report describe
 the check alone.
 
-**Available after beta.2.** The same review produces two more outputs.
+**With the Action pinned to beta.3 or later**, the same review produces two more outputs.
 
 - `steps.health.outputs.review-json` points to the
   [JSON review](reference.md#give-a-review-to-a-coding-agent) on the runner.
