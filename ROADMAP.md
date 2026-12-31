@@ -44,7 +44,8 @@ while still failing incomplete scans.
   raised it to 51 with all 64 originals still clear. [Checking the original
   call sites](research/linked.md#follow-up-at-the-original-call-sites)
   surfaced six more broken references, bringing combined coverage to 57/64.
-  The declaration review alone remains at 51/64.
+  [Checking instance call sites](research/linked.md#follow-up-at-instance-call-sites)
+  added five more for 62/64. Declaration review alone remains at 51/64.
 - A [callback study on ten more projects](research/callback-holdout.md)
   found no change to the private review lists across 9,233 files.
   Controlled changes exposed four missed links when a local variable

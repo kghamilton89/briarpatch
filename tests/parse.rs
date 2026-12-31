@@ -4757,7 +4757,7 @@ class Worker {
         static::late();
         self::{'computed'}();
         (new self())->differentReceiver();
-        $this->other();
+        $this->oldName();
         return fn() => self::rebound();
     }
 }
@@ -4793,6 +4793,7 @@ enum State { case Ready; public static function all() { return self::cases(); } 
         [
             r"Worker.php:7:15: No declaration found for App\Worker::oldName (self:: call).",
             r"Worker.php:9:22: No declaration found for App\Worker::oldName (self:: callable).",
+            r"Worker.php:17:16: No declaration found for App\Worker::oldName ($this-> call).",
         ]
     );
     assert!(!text.contains("newName"));
@@ -4803,4 +4804,83 @@ enum State { case Ready; public static function all() { return self::cases(); } 
                 .contains("No declaration found for")
         );
     }
+}
+
+#[test]
+fn missing_this_references_need_a_concrete_receiver_and_no_known_subclass() {
+    let root = std::env::temp_dir().join(format!("briarpatch-instance-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php
+namespace App;
+class Renderer {
+    function run() {
+        $this->oldName();
+        return $this->oldName(...);
+    }
+    private function render() {}
+}
+final class Receipt {
+    function run() {
+        $this?->printTotal();
+        $this->{'dynamic'}();
+        $this->other->indirect();
+        return fn() => $this->rebound();
+    }
+}
+class Factory {
+    static function create() { return new self(); }
+    function run() { $this->removed(); }
+}
+class Proxy { public function __call($name, $args) {} }
+final class Child extends Proxy { function run() { $this->virtual(); } }
+final class External extends Unknown { function run() { $this->unknown(); } }
+trait Format { function label() {} }
+final class View { use Format; function run() { $this->LABEL(); } }
+class Late { function run() { new static(); $this->maybe(); } }
+class Deferred { function run() { $this->maybe(); return fn() => new self(); } }
+class Plugin { function run() { $this->hook(); } }
+new Plugin();
+new class extends Plugin { function hook() {} };
+";
+    let path = root.join("View.php");
+    fs::write(&path, source).unwrap();
+    let sites = |other: &str| {
+        fs::write(root.join("Use.php"), other).unwrap();
+        let review = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(review.status.success());
+        String::from_utf8(review.stdout)
+            .unwrap()
+            .lines()
+            .filter(|s| s.contains("No declaration found for"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        r"View.php:12:17: No declaration found for App\Receipt::printTotal ($this?-> call).",
+        r"View.php:20:29: No declaration found for App\Factory::removed ($this-> call).",
+    ];
+    let caller = r"<?php use App\Renderer as R; new R();";
+    assert_eq!(sites("<?php new $class();"), expected);
+    assert_eq!(
+        sites(caller),
+        [
+            r"View.php:5:16: No declaration found for App\Renderer::oldName ($this-> call).",
+            r"View.php:6:23: No declaration found for App\Renderer::oldName ($this-> callable).",
+            expected[0],
+            expected[1],
+        ]
+    );
+    assert_eq!(
+        sites(&format!(
+            "{caller} class Custom extends R {{ function oldName() {{}} }}"
+        )),
+        expected
+    );
+    fs::write(&path, source.replace("oldName", "render")).unwrap();
+    assert_eq!(sites(caller), expected);
+    fs::remove_dir_all(&root).unwrap();
 }

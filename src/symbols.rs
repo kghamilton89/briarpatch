@@ -31,6 +31,12 @@ pub struct Declaration {
     #[serde(skip)]
     pub is_abstract: bool,
     #[serde(skip)]
+    pub(crate) is_final: bool,
+    #[serde(skip)]
+    pub(crate) constructed: bool,
+    #[serde(skip)]
+    pub(crate) has_subclass: bool,
+    #[serde(skip)]
     pub has_policy_attribute: bool,
     #[serde(skip)]
     pub command_load: Option<(u32, u32)>,
@@ -142,6 +148,7 @@ pub fn resolve(
                 .push((position, declaration.kind));
         }
     }
+    let mut parents = Vec::new();
     for symbol in symbols.iter_mut() {
         let declaration = &mut symbol.declaration;
         for relation in &mut declaration.relations {
@@ -151,7 +158,15 @@ pub fn resolve(
                 Link::Uses => Kind::Trait,
             };
             relation.resolution = lookup(&index, relation.name.as_deref(), Some(expected));
+            if let (Kind::Class, Link::Extends, Resolution::Unique { target }) =
+                (declaration.kind, &relation.kind, &relation.resolution)
+            {
+                parents.push(*target);
+            }
         }
+    }
+    for parent in parents {
+        symbols[parent].declaration.has_subclass = true;
     }
     for site in references {
         let reference = &mut site.item;
@@ -160,6 +175,11 @@ pub fn resolve(
             _ => None,
         };
         reference.resolution = lookup(&index, reference.name.as_deref(), expected);
+        if matches!(reference.kind, ClassUse::New)
+            && let Resolution::Unique { target } = reference.resolution
+        {
+            symbols[target].declaration.constructed = true;
+        }
     }
     for site in calls.iter_mut() {
         site.item.resolve(symbols, &index);

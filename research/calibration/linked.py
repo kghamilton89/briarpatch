@@ -58,7 +58,7 @@ def score(binary, tree, cases, prefix=""):
 
 def missing_sites(binary, tree):
     output = subprocess.check_output([binary, "review", tree], text=True)
-    pattern = r"^(.+?):(\d+):\d+: No declaration found for (.+) \(self:: (?:call|callable)\)\.$"
+    pattern = r"^(.+?):(\d+):\d+: No declaration found for (.+) \((?:self::|\$this\??->) (?:call|callable)\)\.$"
     return set(re.findall(pattern, output, re.MULTILINE))
 
 
@@ -143,6 +143,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archives", type=Path)
     parser.add_argument("--binary", default="target/release/briarpatch")
-    parser.add_argument("--review", action="store_true", help="Also check stale self:: references")
+    parser.add_argument("--review", action="store_true", help="Also check stale method references")
     args = parser.parse_args()
     measure(args.archives, args.binary, args.review)

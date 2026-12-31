@@ -186,8 +186,9 @@ settings as well as callers in other files.
 briarpatch review /path/to/project
 ```
 
-After renaming a method, look for [missing `self::` references](symbols.md#missing-self-references)
-at the top of the report. Check the caller before removing the renamed
+After renaming a method, look for missing [`self::`](symbols.md#missing-self-references)
+or [`$this->`](symbols.md#missing-instance-references) references at the
+top of the report. Check the caller before removing the renamed
 method. The report then lists [named functions](symbols.md#named-function-review) with no
 recognised reference in the scan. Where possible, it shows which other
 files include their declarations. The private method review follows.

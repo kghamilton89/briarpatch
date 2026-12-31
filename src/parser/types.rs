@@ -224,6 +224,9 @@ impl Collector<'_> {
             wrapper: Default::default(),
             config_path: Default::default(),
             is_abstract: false,
+            is_final: false,
+            constructed: false,
+            has_subclass: false,
             has_policy_attribute: false,
             command_load: None,
             name: id
@@ -497,12 +500,10 @@ impl Collector<'_> {
             }
         }
         Call {
-            direct_self: matches!(operator, Operator::Scoped)
-                && matches!(receiver, Receiver::Current { .. })
-                && matches!(method.kind, ExprKind::Identifier(_))
+            direct_method: matches!(method.kind, ExprKind::Identifier(_))
                 && self.scope.method.is_some()
                 && !self.scope.in_closure,
-            missing_self: false,
+            missing_method: false,
             callback_input: CallbackInput::Unknown,
             file_scope: self.scope.file_scope,
             caller: self.scope.method,
@@ -562,6 +563,7 @@ impl Collector<'_> {
         // Calls and callback strings can precede their declarations.
         if let Some(owner) = self.scope.owner {
             self.parsed.types[owner].is_abstract = class.modifiers.is_abstract;
+            self.parsed.types[owner].is_final = class.modifiers.is_final;
             self.laravel_policy_class(owner, class);
             if class.name.is_some()
                 && let Some(factories) = factories::collect(class)

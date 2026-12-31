@@ -171,6 +171,27 @@ its parents and its traits. Closures can change scope, so their references
 stay out of this list. Check conditional code and generated methods before
 acting. The review cannot tell whether the line runs.
 
+## Missing instance references
+
+The same review checks `$this->name()`, `$this?->name()` and first-class
+callables such as `$this->name(...)`. A subclass could supply the method.
+Briarpatch skips classes with a known subclass and requires either a
+`final` class or a direct construction such as `new Receipt()` or
+`new self()` in the scan. The same lookup and closure limits apply.
+
+```php
+<?php
+final class Receipt {
+    public function printTotal() {
+        return $this->format();
+    }
+    private function render() { return 'total'; }
+}
+```
+
+Here the review points to `format` on line 4. Check for an optional hook
+or a subclass outside the scan before changing the caller.
+
 ## Trait conflicts and aliases
 
 Consider two traits that both provide `label`. Save this as a separate
