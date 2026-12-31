@@ -463,6 +463,15 @@ directly at method top level. Only record direct calls after the binding.
 Check the entire method for other uses before trusting any call. A later
 assignment could reach an earlier invocation through a loop.
 
+[Closure factories](src/parser/types/factories.rs) can supply a local
+binding through a direct `self::` static or `$this->` instance call.
+Index private methods by declaring class and case-insensitive name before
+visiting callers. Require a final literal closure return and check every
+earlier return in that scope, including `finally` blocks. Skip nested
+function bodies. Reject generators, returns by reference and walks that
+exceed the depth limit. The regular visitor
+still records the factory call and visits the returned closure body.
+
 Discard a binding on writes, argument passing, by-reference captures or
 a matching catch variable. For one level of nested functions, check
 by-value copies in an isolated scope. Arrows capture implicitly. Ordinary

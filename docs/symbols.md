@@ -929,6 +929,13 @@ takes a by-value `\Closure $next` or assigns a closure directly at the top
 level, such as `$next = fn($x) => $this->format($x);`. The call to
 `format` still counts. An unrelated `catch` variable is safe.
 
+A local such as `$restore = self::makeRestorer();` can also hold a
+known closure. The helper must be private and declared in the same class.
+Use `self::` for a static method or `$this->` for an instance method.
+The helper must end with a return and every return must give a literal
+closure or arrow function. If a branch returns a variable or method pair,
+the call stays uncertain.
+
 Briarpatch can follow the same closure one level into an arrow function
 such as `fn($item) => $next($item)`, or into a function that explicitly
 captures it with `use ($next)`. A parameter named `$next` in the nested

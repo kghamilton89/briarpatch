@@ -32,7 +32,7 @@ impl Collector<'_> {
         // Only seed local assignments in methods. A closure may already
         // have captured a variable by reference.
         if let Body::Method(block) = body {
-            uses.seed_locals(block, review_closures);
+            uses.seed_locals(block, review_closures.then_some(self));
         }
         for param in params {
             let Some(name) = param.name.as_str() else {
@@ -230,12 +230,12 @@ impl<'a> Uses<'a> {
     // Collect candidates before checking the whole method for conflicting
     // uses, including aliases made before the block. Only seed assignments
     // directly in a statement list, never a bare single-statement branch.
-    fn seed_locals(&mut self, method: &'a Block<'_, '_>, review_closures: bool) {
+    fn seed_locals(&mut self, method: &'a Block<'_, '_>, scope: Option<&Collector<'_>>) {
         let mut pending = Vec::new();
-        self.seed_block(method, review_closures, &mut pending);
+        self.seed_block(method, scope, &mut pending);
         while let Some(stmt) = pending.pop() {
             match &stmt.kind {
-                StmtKind::Block(block) => self.seed_block(block, false, &mut pending),
+                StmtKind::Block(block) => self.seed_block(block, None, &mut pending),
                 StmtKind::If(branch) => {
                     pending.push(branch.then_branch);
                     pending.extend(branch.elseif_branches.iter().map(|b| &b.body));
@@ -253,19 +253,19 @@ impl<'a> Uses<'a> {
     fn seed_block(
         &mut self,
         block: &'a Block<'a, 'a>,
-        review_closures: bool,
+        scope: Option<&Collector<'_>>,
         pending: &mut Vec<&'a Stmt<'a, 'a>>,
     ) {
         for stmt in block.stmts.iter() {
             if let StmtKind::Expression(expr) = &stmt.kind {
-                self.seed_assignment(expr, block.span.end, review_closures);
+                self.seed_assignment(expr, block.span.end, scope);
             } else {
                 pending.push(stmt);
             }
         }
     }
 
-    fn seed_assignment(&mut self, expr: &'a Expr<'a, 'a>, end: u32, review_closures: bool) {
+    fn seed_assignment(&mut self, expr: &'a Expr<'a, 'a>, end: u32, scope: Option<&Collector<'_>>) {
         let ExprKind::Assign(assign) = &expr.kind else {
             return;
         };
@@ -278,12 +278,7 @@ impl<'a> Uses<'a> {
         }
         let start = assign.target.span.start;
         let value = assign.value;
-        if review_closures
-            && matches!(
-                value.kind,
-                ExprKind::Closure(_) | ExprKind::ArrowFunction(_)
-            )
-        {
+        if scope.is_some_and(|collector| collector.closure_source(value)) {
             self.bindings.insert(name, Binding::closure(expr.span));
         } else if callback_literal(value) {
             // Assignments from one statement list run in source order. A write

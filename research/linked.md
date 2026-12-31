@@ -169,6 +169,19 @@ case came from [Composer's FileDownloader](https://github.com/composer/composer/
 That example uses an explicit `use ($output, $cacheKeyGenerator, ...)`
 to capture a closure by value. All 3,516 active controls stayed clear.
 
+## Follow-up after tracing closure factories
+
+The scan surfaced **44 of 64** renamed declarations. Individual and
+combined runs agreed. All 64 originals retained entry paths. Of the 20
+remaining uncertain renames, 18 involve dynamic dispatch and two involve
+traits.
+
+In WP-CLI, [`restart`](https://github.com/wp-cli/wp-cli/blob/bd726eb36f91c108c2bf205504713d497ce5fb06/php/WP_CLI/OpcacheRestarter.php#L128-L160)
+calls `write_tmp_ini` and later invokes `$restore_signals` in two places.
+[Every return from `handle_signals`](https://github.com/wp-cli/wp-cli/blob/bd726eb36f91c108c2bf205504713d497ce5fb06/php/WP_CLI/OpcacheRestarter.php#L301-L359)
+supplies a closure. Neither invocation can call the renamed helper by
+name. The original `write_tmp_ini` still has a direct caller.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -193,6 +206,7 @@ python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/rel
 
 Use `1a32d1a` for conditional callbacks, `68b1f27` for local callbacks
 and `c513a80` for callback tables. Use `482454b` for reused callback
-variables and this revision for captured closures. In each checkout build with
+variables, `bb7ee95` for captured closures and this revision for closure
+factories. In each checkout build with
 `cargo build --locked --release` and repeat
 `python3.12 -B research/calibration/linked.py "$study"` using the same archives.
