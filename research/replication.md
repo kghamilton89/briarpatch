@@ -32,3 +32,91 @@ their overlap. Count uncertainty without a matching warning as a miss.
 Report review candidates among the original labels and inspect additional
 warnings on the original projects separately. Exclude incomplete scans
 from scoring and disclose them. Run no project PHP.
+
+## Results at adfb541
+
+Briarpatch surfaced **111 of 125 broken renames (88.8%)** across 15
+projects. The 16 complete source selections, including the GraphQL
+control, covered 12,254 PHP files. One more project was incomplete.
+The labels and inputs were frozen in `cfa0536` before scoring.
+
+| Evidence selected | Cases | Declaration flagged | Exact site flagged | Both | Either |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct call | 73 | 63 | 40 | 36 | 67 (91.8%) |
+| Callback, including mixed | 52 | 34 | 26 | 16 | 44 (84.6%) |
+| Total | 125 | 97 | 66 | 52 | 111 (88.8%) |
+
+For 45 cases the only signal was a possibly unused private method.
+For 14 the only signal was a broken reference at the selected line.
+The two checks both flagged another 52. In total the analyser
+pointed to the exact use in 66 cases. All labelled outcomes agreed
+between individual and combined scans.
+
+The earlier sample scored 62/64 with the same binary. We used that
+sample to guide development. Keep the two scores separate. The new
+sample includes several cases from the same classes and deliberately
+seeks out callbacks. The scores measure these simulated mistakes.
+They cannot predict the proportion of real bugs found in a PHP project.
+
+### What escaped detection
+
+The 14 misses all had uncertain declaration reviews. In 12 cases the
+reason was dynamic dispatch and in two it was trait use. Those reasons
+describe the declaration decision. The reference check has its own
+rules for deciding when the receiver is known.
+
+Among callbacks, either signal caught 18/20 first-class callables,
+4/5 array callbacks, 2/4 indirect callbacks and 20/23 mixed cases.
+All three mixed misses produced a warning at a different direct call
+to the same method. The selected callback itself still went unreported.
+
+Three misses in Sentry’s ErrorHandler class use `Closure::fromCallable` with a
+method on `self::$handlerInstance`. A follow-up should check whether
+the receiver can be proved in that pattern, including what happens if
+another instance can be assigned. Keep ambiguous receivers advisory.
+
+### Original code and exclusions
+
+- **No unused warnings on the 125 original labels.** Briarpatch traced
+  122 to an entry path and left three uncertain. The original scans
+  produced no missing `self::` or `$this` warnings matching the study's
+  format.
+- Two other private methods came up for review, Grav's
+  `YamlUpdater::isInlineComment` and Joomla's
+  `PostgresqlChangeItem::fixInteger`. Neither had an apparent caller in
+  the selected class. Joomla calls a different method of the same name
+  in its MySQL class. These remain unlabelled.
+- Named functions are outside this score. In particular, 14 Kanboard
+  migration warnings have a plausible caller outside the selected
+  `app` directory. The [database provider](https://github.com/kanboard/kanboard/blob/92cc22fef85165b9e2659e25b08f0eab93b411a5/app/ServiceProvider/DatabaseProvider.php#L95)
+  runs the [migration loop](https://github.com/kanboard/kanboard/blob/92cc22fef85165b9e2659e25b08f0eab93b411a5/libs/picodb/lib/PicoDb/Schema.php#L99-L103),
+  which constructs function names from version numbers. Treat these
+  functions as potentially live. Three debug helpers in Mautic also
+  remain unclassified.
+- PHPactor's `InternalStubs/Iterator.php` declares an interface named
+  `iterable`, a reserved name. The scan exited with code 2 and withheld
+  private reviews. All six labels were excluded. In a separate check
+  removing just that stub, all six renamed declarations and three
+  original call sites were flagged. The score above uses the original
+  exclusion rule.
+
+## Reproduce
+
+Run from the repository root with Python 3.12 and the pinned Rust
+toolchain. The script checks the selected source hashes, uses temporary
+copies and prints the missed sites. The downloads are the only step
+that needs access to the target repositories.
+
+```sh
+set -eu
+mkdir -p target
+study=$(mktemp -d target/replication.XXXXXX)
+mkdir "$study/source"
+git archive adfb541997df98a4770d2b080edbe586ecf352b5 | tar -x -C "$study/source"
+cargo build --locked --release --manifest-path "$study/source/Cargo.toml" --target-dir "$study/build"
+while read -r sample repo revision source digest; do
+  curl -fsSL --retry 2 "https://codeload.github.com/$repo/tar.gz/$revision" \
+    -o "$study/$revision.tar.gz"
+done < research/calibration/replication.txt
+python3.12 -B research/calibration/linked.py "$study" --replication --binary "$study/build/release/briarpatch"
+```

@@ -1,8 +1,9 @@
-"""Replay the private method renames offline. See research/linked.md."""
+"""Replay the private method renames offline. See research/linked.md and research/replication.md."""
 
 import argparse
 from collections import Counter, defaultdict
 import csv
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -62,7 +63,7 @@ def missing_sites(binary, tree):
     return set(re.findall(pattern, output, re.MULTILINE))
 
 
-def replay(binary, tree, cases, review_counts):
+def replay(binary, tree, cases, review_counts, replication=False):
     for path in tree.rglob("*.php"):
         if PREFIX.lower().encode() in path.read_bytes().lower():
             raise ValueError(f"Probe name collision in {path}")
@@ -93,17 +94,30 @@ def replay(binary, tree, cases, review_counts):
     if before.keys() != after.keys():
         raise ValueError("Enclosing class or declaration location changed")
     if individual != after:
+        if replication:
+            raise ValueError("Declaration outcomes changed when combining renames")
         print("  outcomes changed when combined", individual.items() ^ after.items())
     if review_counts is not None:
         combined = missing_sites(binary, tree) - baseline
         # A stale caller and a candidate declaration may describe the same rename.
         for key, (site, reported) in isolated.items():
-            _, status, _ = after[key]
+            kind, status, reason = after[key]
             if reported != (site in combined):
                 raise ValueError(f"Different result after combining renames at {site}")
             review_counts["labelled sites"] += reported
             review_counts["additional labels"] += reported and status != "candidate"
-            review_counts["either signal"] += reported or status == "candidate"
+            hit = reported or status == "candidate"
+            review_counts["either signal"] += hit
+            if replication:
+                if before[key][1] == "candidate":
+                    raise ValueError(f"Original declaration already flagged at {site}")
+                review_counts["declaration hits"] += status == "candidate"
+                review_counts["both signals"] += reported and status == "candidate"
+                group = "direct" if kind == "direct" else "callback"
+                review_counts[group + " hits"] += hit
+                review_counts[group + " cases"] += 1
+                if not hit:
+                    print("  missed", *site, reason)
     added = remaining - original
     print("  other candidates", original.total(), "added", added.total(),
           "dropped", (original - remaining).total())
@@ -112,21 +126,46 @@ def replay(binary, tree, cases, review_counts):
     return before, after
 
 
-def measure(archives, binary, review=False):
-    review_counts = Counter() if review else None
+def check_incomplete_control(binary, tree, files):
+    # This project ships a stub declaring an interface named "iterable".
+    run = subprocess.run([binary, "parse", tree, "--symbols"], capture_output=True)
+    report = json.loads(run.stdout)
+    stub = "lib/WorseReflection/Core/SourceCodeLocator/InternalStubs/Iterator.php"
+    if (run.returncode != 2 or report["status"] != "incomplete" or report["ignored"]
+            or report["parsed"] != files - 1
+            or [(e["path"], e["line"]) for e in report["errors"]] != [(stub, 6)]):
+        raise ValueError("Unexpected coverage for the incomplete PHPactor control")
+    if any("private_review" in m for s in report["symbols"] for m in s.get("methods", [])):
+        raise ValueError("Incomplete scan emitted private reviews")
+    print("  excluded incomplete control", report["errors"][0]["message"])
+
+
+def measure(archives, binary, review=False, replication=False):
+    study = Path(__file__).with_name("replication.csv") if replication else Path(__file__)
+    review_counts = Counter() if review or replication else None
     labels = defaultdict(list)
-    with Path(__file__).with_suffix(".csv").open(newline="") as file:
+    with study.with_suffix(".csv").open(newline="") as file:
         for case in csv.DictReader(file):
             labels[case["sample"]].append(case)
     totals = Counter()
-    for line in Path(__file__).with_suffix(".txt").read_text().splitlines():
+    for line in study.with_suffix(".txt").read_text().splitlines():
         sample, _, revision, source, digest = line.split()
-        cases = labels.pop(sample)
+        cases = [] if replication and sample == "graphql" else labels.pop(sample)
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp).resolve()
             files = removals.prepare(archives / f"{revision}.tar.gz", revision, source, tree, digest)
+            if replication and sample == "livewire":
+                templates = list(tree.rglob("*.blade.php"))
+                if len(templates) != 15:
+                    raise ValueError("Unexpected Blade template count")
+                for path in templates:
+                    path.unlink()
+                files -= len(templates)
             print(sample, files)
-            before, after = replay(binary, tree, cases, review_counts)
+            if replication and sample == "phpactor":
+                check_incomplete_control(binary, tree, files)
+                continue
+            before, after = replay(binary, tree, cases, review_counts, replication)
             for stage, results in [("original", before), ("renamed", after)]:
                 print(" ", stage, dict(Counter(status for _, status, _ in results.values())))
                 for kind, status, reason in results.values():
@@ -144,5 +183,7 @@ if __name__ == "__main__":
     parser.add_argument("archives", type=Path)
     parser.add_argument("--binary", default="target/release/briarpatch")
     parser.add_argument("--review", action="store_true", help="Also check stale method references")
+    parser.add_argument("--replication", action="store_true",
+                        help="Check both signals on the fresh project sample")
     args = parser.parse_args()
-    measure(args.archives, args.binary, args.review)
+    measure(args.archives, args.binary, args.review, args.replication)
