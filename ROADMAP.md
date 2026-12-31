@@ -102,6 +102,11 @@ a review decision and which ones developers dismiss. Reproduce unexpected
 results on small examples before changing the rules. The v1.0 review also
 covers dependencies, licences, compatibility and security reporting.
 
+An [eight-project replay](research/beta-history.md) found four of five
+labelled unused methods on complete scans. Four projects had parse errors,
+including all three with broken calls. In Moodle, excluding the affected
+files hid the only place in the sample that created a `file_storage` object.
+
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
 implementation challenge. Risk measures the potential for misleading results,
