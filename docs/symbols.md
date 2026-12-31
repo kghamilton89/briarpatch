@@ -1094,8 +1094,9 @@ class Invoice {
 ```text
 Invoice.php:4:22: App\Invoice::prepare — No recognised reference.
 Invoice.php:5:22: App\Invoice::format — No entry path from outside this private chain or cycle.
-  Referenced by prepare (declared at 4:22)
+  Referenced by prepare (declared at 4:22) — call at Invoice.php:4:41
 Invoice.php:6:22: App\Invoice::retry — Only referenced by itself.
+  Referenced by retry (declared at 6:22) — call at Invoice.php:6:53
 Private methods for review (advisory): 3, uncertain: 0
 Check for naming mistakes, indirect calls and framework hooks before removing code.
 PHP files parsed: 1, ignored entries: 0, errors: 0
@@ -1105,7 +1106,11 @@ Start with `prepare`. Adding a public method that calls it would give both
 `prepare` and `format` an entry path. The recursive reference to `retry`
 alone cannot start a call. Each direct private caller appears once per
 candidate, with its declaration line and byte column in the same file.
-References include callbacks and first-class callable creation.
+After beta.2, follow the second location to the first recorded call,
+callable creation or callback in that caller. In `review --format json`,
+this is `private_callers[].first_reference` with `kind`, `line` and `column`.
+When the only evidence comes from an included template, the report gives
+just the caller declaration. Inspect its includes to find the reference.
 
 The text report omits methods with entry paths and counts uncertain methods
 separately. Use `--symbols` instead to see the evidence for those decisions.
