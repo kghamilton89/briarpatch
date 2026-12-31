@@ -2778,8 +2778,14 @@ $other->call(new Target());
     )
     .unwrap();
     let changed = symbols(&root, 0);
+    let copied = source
+        .replacen("$run->call", "$copy = $run; $copy->call", 1)
+        .replace("return $run?", "$a = $run; $b = ($a); return $b?");
+    fs::write(&file, copied).unwrap();
+    let via_copy = symbols(&root, 0);
     fs::remove_dir_all(&root).unwrap();
 
+    assert_eq!(via_copy["symbols"], report["symbols"]);
     let target = &report["symbols"][0]["methods"];
     for i in [0, 2] {
         assert_eq!(target[i]["private_review"]["reason"], "bound_closure");
@@ -3009,6 +3015,24 @@ $method = $reader->getMethod($name);
 ";
     fs::write(&file, source).unwrap();
     let report = symbols(&root, 0);
+    let copied = source.replace(
+        "$reader->getMethod(name:",
+        "$a = $reader;\n$b = $a;\n$b->getMethod(name:",
+    );
+    fs::write(&file, &copied).unwrap();
+    let via_copy = symbols(&root, 0);
+    assert_eq!(via_copy["reflected_methods"][0]["line"], 8);
+    assert_eq!(via_copy["symbols"], report["symbols"]);
+    for interrupted in ["$b = &$a;", "$b = $other;", "$b = $a; $b = other();"] {
+        fs::write(&file, copied.replace("$b = $a;", interrupted)).unwrap();
+        assert_eq!(
+            symbols(&root, 0)["reflected_methods"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
     fs::write(
         file,
         source.replace(
