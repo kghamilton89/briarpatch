@@ -190,8 +190,15 @@ backing values, `from()` needs a declaration of its own.
 For example, if `PaymentFailed` extends `\RuntimeException`, review can flag
 a removed `PaymentFailed::declined()` factory while recognising inherited
 methods such as `getMessage()`. This works for subclasses of PHP's
-`Exception`, `ErrorException` and SPL exceptions. The symbol report still
-shows `unresolved_relation` when lookup reaches a built-in outside the scan.
+`Exception`, `ErrorException` and SPL exceptions.
+
+Review also recognises methods inherited from `DateTime`, `DateTimeImmutable`
+and `DateTimeZone`. For example, a `DateTime` subclass inherits
+`createFromImmutable()` while a `DateTimeImmutable` subclass inherits
+`createFromMutable()`. Review accepts methods available in any PHP version
+from 8.0 through 8.5, even if your project targets an older version.
+The symbol report still shows `unresolved_relation` when lookup reaches
+a built-in outside the scan.
 
 ## Missing self references
 

@@ -5044,6 +5044,63 @@ class Caller {
 }
 
 #[test]
+fn date_review_checks_project_methods_and_respects_each_native_parent() {
+    let root = std::env::temp_dir().join(format!("briarpatch-dates-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("date.php"),
+        r"<?php
+namespace App;
+use \DateTime as MutableDate;
+class Clock extends MutableDate {}
+final class Day extends Clock {
+    function run() {
+        $this->getMicrosecond();
+        $this->missing();
+    }
+}
+Day::createFromImmutable($date);
+Day::createFromMutable($date);
+Day::removed();
+class Fixed extends \DateTimeImmutable {}
+Fixed::createFromMutable($date);
+Fixed::CREATEFROMTIMESTAMP(0);
+Fixed::createFromImmutable($date);
+class Zone extends \DateTimeZone {}
+Zone::listIdentifiers();
+$callback = Zone::removed(...);
+trait Macros { static function __callStatic($name, $args) {} }
+class Flexible extends MutableDate { use Macros; }
+Flexible::dynamic();
+class Local extends DateTime {}
+Local::unknown();",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("No declaration found"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"date.php:8:16: No declaration found for App\Day::missing ($this-> call).",
+            r"date.php:12:6: No declaration found for App\Day::createFromMutable (named static call).",
+            r"date.php:13:6: No declaration found for App\Day::removed (named static call).",
+            r"date.php:17:8: No declaration found for App\Fixed::createFromImmutable (named static call).",
+            r"date.php:20:19: No declaration found for App\Zone::removed (named static callable).",
+        ]
+    );
+}
+
+#[test]
 fn exception_review_distinguishes_removed_factories_from_inherited_methods() {
     let root = std::env::temp_dir().join(format!("briarpatch-exceptions-{}", process::id()));
     fs::create_dir(&root).unwrap();
