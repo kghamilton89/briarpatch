@@ -104,7 +104,7 @@ impl Search<'_> {
             let (Resolution::Unique { target }, Some(source)) =
                 (&relation.resolution, relation.name.as_deref())
             else {
-                return Err(Lookup::UnresolvedRelation);
+                return Err(Lookup::UnresolvedRelation { parent_of: None });
             };
             match self.find(*target, name) {
                 Lookup::NotFound => {}

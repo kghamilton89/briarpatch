@@ -144,6 +144,24 @@ caller has access, whether a static invocation is legal or whether magic
 methods handle a missing name. See [first-class callable references](#first-class-callable-references)
 for expressions such as `Item::label(...)`.
 
+## When a parent class is unavailable
+
+If several calls depend on a parent class outside the scan, `briarpatch review .`
+can point you to the file to check first. For example, a controller that extends
+`Base` and loads it with `require_once __DIR__ . '/Base.php'` might produce
+one advisory for six calls.
+
+```text
+Controller.php:2:1: Check required file Base.php. Parent Base was not indexed (6 unresolved method references).
+```
+
+Check the path and whether the file is generated before the scan. The hint
+requires a file-level `require` or `require_once` in the file declaring the
+subclass, with one [unindexed path](#file-includes) anchored to `__DIR__`
+whose PHP filename matches the parent's short name. The filename is a clue.
+The method may still be inherited at runtime. The advisory leaves the exit
+code unchanged.
+
 ## Missing self references
 
 Run `briarpatch review .` after a rename. For example, a class can still

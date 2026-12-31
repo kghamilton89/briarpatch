@@ -95,7 +95,11 @@ pub enum Lookup {
     UnknownScope,
     NotIndexed,
     Ambiguous,
-    UnresolvedRelation,
+    UnresolvedRelation {
+        // Keep the edge where lookup stopped, even through multiple ancestors.
+        #[serde(skip)]
+        parent_of: Option<usize>,
+    },
     TraitAdaptation,
     NoBody,
     PrivateParent,
@@ -252,7 +256,9 @@ impl Search<'_> {
             return Lookup::NotFound;
         };
         let Resolution::Unique { target } = parent.resolution else {
-            return Lookup::UnresolvedRelation;
+            return Lookup::UnresolvedRelation {
+                parent_of: matches!(parent.resolution, Resolution::NotIndexed).then_some(child),
+            };
         };
         let result = self.find(target, name);
         if let Lookup::Candidate(candidate) = result {

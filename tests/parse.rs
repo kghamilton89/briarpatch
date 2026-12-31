@@ -5031,3 +5031,100 @@ final class Proxy {
     assert!(repaired.is_empty());
     assert_eq!(shadowed, expected[1..]);
 }
+
+#[test]
+fn review_explains_unresolved_inheritance_at_the_required_file_once() {
+    let root = std::env::temp_dir().join(format!("briarpatch-parent-{}", process::id()));
+    fs::create_dir_all(root.join("src")).unwrap();
+    let source = r"<?php
+namespace App;
+use Lib\Base as ParentClass;
+require_once __DIR__ . '/../lib/Base.php';
+class Child extends ParentClass {
+    function run() { self::save(); $this->save(); }
+}
+class Grandchild extends Child {
+    function more() { return self::save(...); }
+}
+class Sibling extends ParentClass {
+    function run() { return parent::save(); }
+}
+";
+    let path = root.join("src/Child.php");
+    fs::write(&path, source).unwrap();
+    let review = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let missing = review();
+    let json = symbols(&root, 0);
+    fs::create_dir(root.join("lib")).unwrap();
+    let parent = root.join("lib/Base.php");
+    fs::write(&parent, r"<?php namespace Lib; class Base {}").unwrap();
+    let empty = review();
+    fs::write(
+        &parent,
+        r"<?php namespace Lib; class Base { static function save() {} }",
+    )
+    .unwrap();
+    let inherited = review();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(
+        missing.matches("Check required file").count(),
+        1,
+        "{missing}"
+    );
+    assert!(missing.contains(r"src/Child.php:4:1: Check required file lib/Base.php. Parent Lib\Base was not indexed (4 unresolved method references)."));
+    assert!(!missing.contains("No declaration found"));
+    assert_eq!(json["file_includes"][0]["status"], "not_indexed");
+    assert!(json["file_includes"][0].get("target").is_none());
+    assert_eq!(json["static_calls"][0]["status"], "unresolved_relation");
+    assert!(json["static_calls"][0].get("parent_of").is_none());
+    assert!(!empty.contains("Check required file"));
+    assert!(empty.contains(r"No declaration found for App\Child::save"));
+    assert!(!inherited.contains("Check required file"));
+    assert!(!inherited.contains("No declaration found"));
+}
+
+#[test]
+fn parent_hints_require_a_specific_file_and_a_blocked_lookup() {
+    let root = std::env::temp_dir().join(format!("briarpatch-parent-controls-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("Other.php"),
+        "<?php require __DIR__ . '/External.php';",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Children.php"),
+        r"<?php
+require __DIR__ . '/one/Base.php';
+require __DIR__ . '/two/Base.php';
+require __DIR__ . '/Proxy.php';
+require __DIR__ . '/Local.php';
+include __DIR__ . '/Optional.php';
+class A extends Base { function run() { self::save(); } }
+class B extends Proxy { use UnknownTrait; function run() { self::save(); } }
+class C extends Local { function save() {} function run() { $this->save(); } }
+class D extends Optional { function run() { self::save(); } }
+class E extends External { function run() { self::save(); } }
+",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(!text.contains("Check required file"), "{text}");
+    assert!(!text.contains("No declaration found"), "{text}");
+}

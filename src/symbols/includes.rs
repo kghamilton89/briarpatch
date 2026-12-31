@@ -41,8 +41,13 @@ pub struct Link {
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum Resolution {
-    Matched { target: String },
-    NotIndexed,
+    Matched {
+        target: String,
+    },
+    NotIndexed {
+        #[serde(skip)]
+        path: String,
+    },
     Ignored,
     UnsupportedPath,
     Unanchored,
@@ -51,6 +56,18 @@ enum Resolution {
 }
 
 impl Link {
+    pub(crate) fn unindexed_requirement(&self) -> Option<(&str, &str)> {
+        let (Resolution::NotIndexed { path }, Context::File, "require" | "require_once") =
+            (&self.resolution, self.context, self.kind)
+        else {
+            return None;
+        };
+        let (stem, extension) = path.rsplit('/').next()?.rsplit_once('.')?;
+        extension
+            .eq_ignore_ascii_case("php")
+            .then_some((stem, path))
+    }
+
     pub(crate) fn target(&self) -> Option<&str> {
         match &self.resolution {
             Resolution::Matched { target } => Some(target),
@@ -87,7 +104,7 @@ impl Snapshot<'_> {
         {
             Resolution::Ignored
         } else {
-            Resolution::NotIndexed
+            Resolution::NotIndexed { path }
         }
     }
 }
