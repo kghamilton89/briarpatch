@@ -284,19 +284,36 @@ method instead. Neither version runs the PHP.
 These are separate runs on the same classes as the reflection experiment.
 The two counts of 1,355 overlap.
 
+## Stored closure calls
+
+Replace the inline call above with two statements.
+
+```php
+$run = function () { $this->entry(); };
+$run->call(new Report());
+```
+
+At `6b537a2`, the review listed both `entry` and `detail`. Pairing the
+assignment with the next statement keeps both off the list. We repeated
+the [inline experiment](#inline-closure-calls) with the arrow function
+stored in a variable. The same 1,747 classes appear in both experiments,
+so the counts overlap.
+
+| Private helpers listed for review | `6b537a2` | After tracing stored closure calls |
+| --- | ---: | ---: |
+| Stored closure calls the helper | 1,355 | 0 |
+| Stored closure calls only the public entry | 1,355 | 1,355 |
+
 ## Enforcement decision
 
 Keep every current dead-code category advisory. Even a private method on
 a final class can have a caller the scan misses. In the [reflection example](#stored-reflectors),
 insert `$reader->getName();` before the lookup. The assignment is no
 longer adjacent and both methods return to the review list.
-Storing the closure in a variable can also hide the caller. Replace the
-inline closure call above with the following to see both candidates again.
 
-```php
-$run = function () { $this->entry(); };
-$run->call(new Report());
-```
+Copying a closure to another variable can still hide its caller. Replace
+the second statement above with `$copy = $run; $copy->call(new Report());`
+and both methods return to the review list.
 
 Named functions have a similar limit. A caller can assemble a name using
 [`__NAMESPACE__`](https://www.php.net/manual/en/language.namespaces.nsconstants.php)
@@ -344,7 +361,7 @@ after that guard and before the trait change. Use `506e371` for the
 comparison immediately before the closure change and `e5236b8` for the
 build before computed method names. Use `a279c2d` for the build before
 method enumeration and `67c0601` for the build before local closure calls.
-Use `5600899` for the build before adjacent reflection lookups and
-`cd4a579` for the build before inline closure calls. Run each binary
-with the current script to include both sets of cases.
+Use `5600899` for the build before adjacent reflection lookups,
+`cd4a579` before inline closure calls and `6b537a2` before stored closure
+calls. Run each binary with the current script to include all cases.
 The experiment needs Python 3.9 or later and runs outside CI.

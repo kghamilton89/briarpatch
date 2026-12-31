@@ -2601,6 +2601,77 @@ class Sender extends Target {
 }
 
 #[test]
+fn stored_closure_call_keeps_both_the_temporary_and_original_receiver() {
+    let root = std::env::temp_dir().join(format!("briarpatch-stored-call-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("report.php"),
+        r"<?php namespace Lib;
+class Report {
+    private function entry() { $this->detail(); }
+    private function detail() {}
+    private function typed() {}
+    private function spare() {}
+}
+",
+    )
+    .unwrap();
+    let file = root.join("sender.php");
+    let source = r"<?php namespace App;
+use Lib\Report as Target;
+class Sender {
+    private function entry() {}
+    public function send() {
+        $run = function () { $this->entry(); };
+        $run->call(new Target());
+        $run();
+    }
+}
+function inspect(Target $report) {
+    $run = fn() => $this->typed();
+    return $run?->CALL(newThis: $report);
+}
+$run = fn() => $this->spare();
+$run = other();
+$run->call(new Target());
+$run = fn() => $this->spare();
+consume($run);
+$run->call(new Target());
+$run = fn() => $this->spare();
+$other->call(new Target());
+";
+    fs::write(&file, source).unwrap();
+    let report = symbols(&root, 0);
+    fs::write(
+        &file,
+        source
+            .replace("$run->call(new Target());", "$run();")
+            .replace(
+                "$run = fn() => $this->typed();",
+                "$report = other(); $run = fn() => $this->typed();",
+            ),
+    )
+    .unwrap();
+    let changed = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let target = &report["symbols"][0]["methods"];
+    for i in [0, 2] {
+        assert_eq!(target[i]["private_review"]["reason"], "bound_closure");
+        assert_eq!(
+            changed["symbols"][0]["methods"][i]["private_review"]["status"],
+            "no_reference_found"
+        );
+    }
+    assert_eq!(target[1]["private_review"]["reason"], "uncertain_caller");
+    assert_eq!(target[3]["private_review"]["status"], "no_reference_found");
+    assert_eq!(
+        report["symbols"][1]["methods"][0]["private_review"]["reachability"],
+        "entry_path"
+    );
+}
+
+#[test]
 fn bound_scope_stays_inside_the_literal_and_respects_namespace_resolution() {
     let root = std::env::temp_dir().join(format!("briarpatch-bound-site-{}", process::id()));
     fs::create_dir(&root).unwrap();

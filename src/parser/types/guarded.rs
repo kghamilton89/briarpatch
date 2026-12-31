@@ -16,13 +16,21 @@ impl Collector<'_> {
     pub(super) fn statements(&mut self, statements: &[Stmt<'_, '_>]) -> Walk {
         let mut lists = Lists::new();
         let has_guard = statements.iter().any(|s| matches!(s.kind, StmtKind::If(_)));
-        let mut previous = None;
-        for stmt in statements {
-            if let Some(prior) = previous {
-                self.adjacent_lookup(prior, stmt);
+        for (index, stmt) in statements.iter().enumerate() {
+            let adjacent = statements
+                .get(index + 1)
+                .and_then(|next| super::adjacent::adjacent_call(stmt, next));
+            // Register the temporary receiver before visiting the closure body.
+            if self.scope.bound.is_none()
+                && let Some(site) = &adjacent
+                && let Some(target) = super::bound::closure_target(site.source, site.call)
+            {
+                self.bind_call(site.source, target, true);
             }
-            previous = Some(stmt);
             self.visit_stmt(stmt)?;
+            if let Some(site) = &adjacent {
+                self.adjacent_lookup(site);
+            }
             if !has_guard {
                 continue;
             }

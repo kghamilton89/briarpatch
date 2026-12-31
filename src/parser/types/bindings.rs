@@ -27,6 +27,7 @@ impl Collector<'_> {
         let mut uses = Uses {
             names: &self.names,
             captures: Vec::new(),
+            stored_target: None,
             bindings: HashMap::new(),
             depth: 0,
             track_method_names: review_private,
@@ -196,6 +197,7 @@ struct Uses<'a> {
     bindings: HashMap<&'a str, Binding<'a>>,
     captures: Vec<(&'a str, Span)>,
     depth: usize,
+    stored_target: Option<u32>,
     track_method_names: bool,
 }
 
@@ -236,6 +238,7 @@ impl<'a> Uses<'a> {
             names: self.names,
             bindings: HashMap::new(),
             captures: Vec::new(),
+            stored_target: None,
             depth: self.depth,
             track_method_names: false,
         };
@@ -521,6 +524,21 @@ impl<'a> Uses<'a> {
 impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
     type Break = ();
 
+    fn visit_block(&mut self, block: &Block<'arena, 'src>) -> ControlFlow<()> {
+        let outer = self.stored_target;
+        let mut previous = None;
+        for stmt in block.stmts.iter() {
+            self.stored_target = previous
+                .and_then(|prior| super::adjacent::adjacent_call(prior, stmt))
+                .and_then(|site| super::bound::closure_target(site.source, site.call))
+                .map(|target| target.span.start);
+            self.visit_stmt(stmt)?;
+            previous = Some(stmt);
+        }
+        self.stored_target = outer;
+        ControlFlow::Continue(())
+    }
+
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> ControlFlow<()> {
         // Avoid new scopes and bindings that aren't ordinary variable expressions.
         match stmt.kind {
@@ -603,7 +621,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                 }
                 // Closure::call reads its object by value. Check every
                 // other argument for writes or escapes as usual.
-                if let Some(target) = super::bound::call_target(call)
+                if let Some(target) = super::bound::closure_target(call.object, call)
                     && self.record_receiver(target)
                 {
                     for arg in call.args.iter() {
@@ -657,6 +675,8 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                     }
                 }
             }
+            ExprKind::Variable(_)
+                if self.stored_target == Some(expr.span.start) && self.record_receiver(expr) => {}
             ExprKind::Variable(var) => {
                 // Even a seemingly harmless argument could be passed by reference.
                 if !self

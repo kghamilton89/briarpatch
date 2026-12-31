@@ -1,3 +1,4 @@
+mod adjacent;
 mod bindings;
 mod bound;
 mod callbacks;
@@ -408,6 +409,9 @@ impl Collector<'_> {
         // method evidence for its external scope. Computed method calls
         // themselves still go through method_use, even without a name.
         if self.scope.bound.is_some() && name.is_none() {
+            if let Some(owner) = self.scope.owner {
+                self.parsed.types[owner].hints.possible_use(None);
+            }
             return;
         }
         for hints in self.method_hints() {
@@ -644,7 +648,6 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 self.callback_argument(call, &callee);
                 if matches!(callee, Reference::Dynamic { .. })
                     && !self.closure_calls.remove(&call.name.span.start)
-                    && self.scope.bound.is_none()
                     && let Some(owner) = self.scope.owner
                 {
                     self.parsed.types[owner]

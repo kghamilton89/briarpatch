@@ -533,6 +533,12 @@ other argument for changes to the variable. A constructed object gives a
 specific class. A typed parameter or property may hold an instance of the
 enclosing class, so retain possible uses there too.
 
+For a stored closure, the binding pass and the symbol collector use the
+[same adjacent statements](src/parser/types/adjacent.rs) as stored
+reflectors. Look ahead one statement so the temporary class is known
+before visiting the closure body. Keep the original scope as well. A
+later invocation of the variable can still use the original object.
+
 [Reflection lookups](src/parser/types/reflection.rs) can cross files. Keep
 the inspected class and any literal method name until the type index is
 complete. Apply the hint to a unique class or trait. A computed name puts
