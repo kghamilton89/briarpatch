@@ -464,12 +464,18 @@ Check the entire method for other uses before trusting any call. A later
 assignment could reach an earlier invocation through a loop.
 
 Discard a binding on writes, argument passing, by-reference captures or
-a matching catch variable. Skip nested closure bodies in this pass so a
-shadowed variable cannot inherit evidence. Abandon the pass on indirect
-writes such as `extract`, jumps, unsupported bindings or expression nesting
-beyond 128. The main visitor still scans nested bodies, checks depth and
-records every dynamic call. Only file-local offsets of qualifying calls
-can suppress the class-wide hint.
+a matching catch variable. For one level of nested functions, check
+by-value copies in an isolated scope. Arrows capture implicitly. Ordinary
+closures require an explicit `use`. Only consider bindings completed
+before the nested function, remove names shadowed by parameters and
+attach surviving calls to the outer binding for final validation.
+Limit repeated work to 32 eligible closure names of up to 512 bytes each
+per method. Above the count limit skip capture analysis for that method.
+
+Abandon the pass on indirect writes such as `extract`, jumps, unsupported
+bindings or expression nesting beyond 128. The main visitor still scans
+nested bodies, checks depth and records every dynamic call. Only file-local
+offsets of qualifying calls can suppress the class-wide hint.
 
 After a complete scan, use resolved declaration indices for targets and
 the enclosing method's file, line and column for callers. Source positions

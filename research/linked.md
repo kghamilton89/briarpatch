@@ -150,6 +150,25 @@ possible uses of the renamed `columnDimensionCompare` and `comparePriority`.
 The private review lists stayed unchanged on the eight original projects
 and the [ten additional projects](callback-holdout.md).
 
+## Follow-up after tracing captured closures
+
+The scan now surfaces **43 of 64** renamed declarations. All 64 originals
+retained entry paths. Individual and combined runs agreed on every label.
+The full symbol reports on all 18 unmodified projects stayed unchanged.
+
+In [OrderedTraitsFixer](https://github.com/PHP-CS-Fixer/PHP-CS-Fixer/blob/5c1575b1c3f6bab713c1a47dbae72e80b91782be/src/Fixer/ClassNotation/OrderedTraitsFixer.php#L186-L210),
+an arrow calls the local `$toTraitName` closure four times. Once those
+calls could be ruled out as possible private method calls, the renamed
+`sortUseStatements` surfaced. Its two helpers, `sortMultipleTraitsInStatement`
+and `sort`, also lost their paths from an entry point. Neither counts as
+a separate label.
+
+The [validation replay](calibration/validation.py) on 13 projects
+surfaced 994 of 1,172 planted unused methods, up from 993. The extra
+case came from [Composer's FileDownloader](https://github.com/composer/composer/blob/3e38919bc9a2c3c026f2151b5e56d04084ce8f0b/src/Composer/Downloader/FileDownloader.php#L128-L168).
+That example uses an explicit `use ($output, $cacheKeyGenerator, ...)`
+to capture a closure by value. All 3,516 active controls stayed clear.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -173,7 +192,7 @@ python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/rel
 ```
 
 Use `1a32d1a` for conditional callbacks, `68b1f27` for local callbacks
-and `c513a80` for callback tables. Use this revision for reused callback
-variables. In each checkout build with
+and `c513a80` for callback tables. Use `482454b` for reused callback
+variables and this revision for captured closures. In each checkout build with
 `cargo build --locked --release` and repeat
 `python3.12 -B research/calibration/linked.py "$study"` using the same archives.

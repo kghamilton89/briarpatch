@@ -4,7 +4,7 @@ use super::{
     Collector, Expr, ExprKind, NameContext, NameResolver, ResolvedName, callbacks, unwrapped,
 };
 use php_ast::{
-    Arg, ArgKind, AssignOp, Block, CallableCreateKind, CatchClause, Param, Stmt, StmtKind,
+    Arg, ArgKind, AssignOp, Block, CallableCreateKind, CatchClause, Param, Span, Stmt, StmtKind,
     TypeHintKind,
     visitor::{self, Visitor},
 };
@@ -20,6 +20,7 @@ impl Collector<'_> {
     pub(super) fn collect_bindings(&mut self, params: &[Param<'_, '_>], body: Body<'_, '_>) {
         let mut uses = Uses {
             names: &self.names,
+            captures: Vec::new(),
             bindings: HashMap::new(),
             depth: 0,
         };
@@ -44,17 +45,16 @@ impl Collector<'_> {
                 && !NON_LOCALS.contains(&name)
                 && let Some(binding) = self.parameter_binding(param, review_closures)
             {
-                uses.bindings.insert(name.to_owned(), binding);
+                uses.bindings.insert(name, binding);
             }
         }
         if uses.bindings.is_empty() {
             return;
         }
-        let result = match body {
-            Body::Method(block) | Body::Block(block) => uses.visit_block(block),
-            Body::Arrow(expr) => uses.visit_expr(expr),
-        };
-        if result.is_break() {
+        if review_closures {
+            uses.collect_captures();
+        }
+        if uses.visit_body(body).is_break() {
             return;
         }
         for binding in uses.bindings.into_values() {
@@ -84,7 +84,7 @@ impl Collector<'_> {
         let class = self.declared_type(hint)?;
         if class.eq_ignore_ascii_case("Closure") {
             return (review_closures && matches!(hint.kind, TypeHintKind::Named(_)))
-                .then(|| Binding::closure(param.name.span.start));
+                .then(|| Binding::closure(param.name.span));
         }
         Some(Binding::Parameter {
             class,
@@ -131,7 +131,7 @@ enum Binding<'a> {
         fallback: Option<String>,
     },
     Closure {
-        start: u32,
+        span: Span,
         calls: Vec<u32>,
     },
     Parameter {
@@ -143,7 +143,7 @@ enum Binding<'a> {
 impl Binding<'_> {
     fn is_assignment(&self, pos: u32) -> bool {
         match self {
-            Self::Closure { start, .. } => *start == pos,
+            Self::Closure { span, .. } => span.start == pos,
             Self::Callback { assignments, .. } => {
                 assignments.binary_search_by_key(&pos, |a| a.start).is_ok()
             }
@@ -151,9 +151,9 @@ impl Binding<'_> {
         }
     }
 
-    fn closure(start: u32) -> Self {
+    fn closure(span: Span) -> Self {
         Self::Closure {
-            start,
+            span,
             calls: Vec::new(),
         }
     }
@@ -161,11 +161,72 @@ impl Binding<'_> {
 
 struct Uses<'a> {
     names: &'a NameResolver,
-    bindings: HashMap<String, Binding<'a>>,
+    bindings: HashMap<&'a str, Binding<'a>>,
+    captures: Vec<(&'a str, Span)>,
     depth: usize,
 }
 
 impl<'a> Uses<'a> {
+    fn visit_body(&mut self, body: Body<'_, '_>) -> ControlFlow<()> {
+        match body {
+            Body::Method(block) | Body::Block(block) => self.visit_block(block),
+            Body::Arrow(expr) => self.visit_expr(expr),
+        }
+    }
+
+    // Bound repeated work in methods that create many nested functions.
+    // Never pick a subset based on hash map iteration order.
+    fn collect_captures(&mut self) {
+        for (&name, binding) in &self.bindings {
+            if let Binding::Closure { span, .. } = binding
+                && name.len() <= 512
+            {
+                if self.captures.len() == 32 {
+                    self.captures.clear();
+                    return;
+                }
+                self.captures.push((name, *span));
+            }
+        }
+    }
+
+    // Check by-value copies in their own scope. Keep their calls on the
+    // outer binding so a later conflicting use can still invalidate them.
+    fn captured_calls(
+        &mut self,
+        pos: u32,
+        params: &[Param<'_, '_>],
+        body: Body<'_, '_>,
+        captures: impl Fn(&str) -> bool,
+    ) {
+        let mut inner = Uses {
+            names: self.names,
+            bindings: HashMap::new(),
+            captures: Vec::new(),
+            depth: self.depth,
+        };
+        for &(name, span) in &self.captures {
+            if span.end <= pos && captures(name) {
+                inner.bindings.insert(name, Binding::closure(span));
+            }
+        }
+        for param in params {
+            if let Some(name) = param.name.as_str() {
+                inner.bindings.remove(name);
+            }
+        }
+        if inner.bindings.is_empty() || inner.visit_body(body).is_break() {
+            return;
+        }
+        for (name, binding) in inner.bindings {
+            if let Binding::Closure { calls, .. } = binding
+                && let Some(Binding::Closure { calls: outer, .. }) = self.bindings.get_mut(name)
+            {
+                outer.extend(calls);
+            }
+        }
+    }
+
     // Collect candidates before checking the whole method for conflicting
     // uses, including aliases made before the block. Only seed assignments
     // directly in a statement list, never a bare single-statement branch.
@@ -223,21 +284,20 @@ impl<'a> Uses<'a> {
                 ExprKind::Closure(_) | ExprKind::ArrowFunction(_)
             )
         {
-            self.bindings
-                .insert(name.to_owned(), Binding::closure(start));
+            self.bindings.insert(name, Binding::closure(expr.span));
         } else if callback_literal(value) {
             // Assignments from one statement list run in source order. A write
             // in a different block stays unrecorded and invalidates the
             // binding during the whole-method visit.
-            let binding =
-                self.bindings
-                    .entry(name.to_owned())
-                    .or_insert_with(|| Binding::Callback {
-                        assignments: Vec::new(),
-                        block_end: end,
-                        calls: Vec::new(),
-                        fallback: None,
-                    });
+            let binding = self
+                .bindings
+                .entry(name)
+                .or_insert_with(|| Binding::Callback {
+                    assignments: Vec::new(),
+                    block_end: end,
+                    calls: Vec::new(),
+                    fallback: None,
+                });
             if let Binding::Callback {
                 assignments,
                 block_end,
@@ -310,8 +370,8 @@ impl<'a> Uses<'a> {
     ) -> ControlFlow<(), Option<u32>> {
         match &callee.kind {
             ExprKind::Variable(var) => {
-                if let Some(Binding::Closure { start, calls }) = self.bindings.get_mut(var.as_str())
-                    && callee.span.start > *start
+                if let Some(Binding::Closure { span, calls }) = self.bindings.get_mut(var.as_str())
+                    && callee.span.start >= span.end
                 {
                     calls.push(callee.span.start);
                 }
@@ -402,9 +462,16 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                     self.bindings.remove(var.as_str());
                 }
             }
-            // Nested callees belong to another scope. The main visitor still
-            // examines their bodies for real calls and dynamic dispatch.
-            ExprKind::ArrowFunction(_) => {}
+            ExprKind::ArrowFunction(arrow) => {
+                if !self.captures.is_empty() {
+                    self.captured_calls(
+                        expr.span.start,
+                        &arrow.params,
+                        Body::Arrow(arrow.body),
+                        |_| true,
+                    );
+                }
+            }
             ExprKind::Closure(closure) => {
                 for capture in closure.use_vars.iter() {
                     if capture.by_ref
@@ -412,6 +479,19 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                     {
                         self.bindings.remove(name);
                     }
+                }
+                if !self.captures.is_empty() {
+                    self.captured_calls(
+                        expr.span.start,
+                        &closure.params,
+                        Body::Block(closure.body),
+                        |name| {
+                            closure
+                                .use_vars
+                                .iter()
+                                .any(|v| !v.by_ref && v.name.as_str() == Some(name))
+                        },
+                    );
                 }
             }
             ExprKind::VariableVariable(_)

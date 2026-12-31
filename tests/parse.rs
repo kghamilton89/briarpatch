@@ -2817,6 +2817,39 @@ fn private_review_distinguishes_direct_closure_calls_from_rebindable_callbacks()
             false,
         ),
         ("", "$f = fn() => 1; return fn($f) => $f();", false),
+        (
+            "",
+            "$f = fn() => 1; return fn($x) => $f($x) <=> $f(2);",
+            true,
+        ),
+        ("Handler $f", "return static fn() => $f();", true),
+        ("Handler $f", "return function () use ($f) { $f(); };", true),
+        ("Handler $f", "return function () { $f(); };", false),
+        (
+            "Handler $f",
+            "return function () use (&$f) { $f(); };",
+            false,
+        ),
+        ("Handler $f", "return fn() => change($f) && $f();", false),
+        (
+            "Handler $f",
+            "return fn() => unpackLocals([]) && $f();",
+            false,
+        ),
+        (
+            "Handler $f",
+            "return fn() => ($f = replacement()) && $f();",
+            false,
+        ),
+        ("Handler $f", "return fn() => fn($f) => $f();", false),
+        ("Handler $f", "$g = fn() => $f(); change($f);", false),
+        ("", "$g = fn() => $f(); $f = fn() => 1;", false),
+        ("", "$f = fn() => $f();", false),
+        (
+            "",
+            "$f = fn() => 1; return function () use ($f) { change($f); $f(); };",
+            false,
+        ),
         ("", "$f = fn() => 1; $f(); $other();", false),
         ("callable $f", "if ($ok) $f = fn() => 1; $f();", false),
         ("callable $f", "$f(); $f = fn() => 1;", false),
@@ -2827,7 +2860,7 @@ fn private_review_distinguishes_direct_closure_calls_from_rebindable_callbacks()
         ));
     }
     source.push_str(
-        "class Connected { function run() { $f = fn() => $this->hidden(); $f(); }
+        "class Connected { function run() { $f = fn() => $this->hidden(); $f(); return fn() => $f(); }
          private function hidden() {} private function spare() {} }",
     );
     fs::write(root.join("cases.php"), source).unwrap();
