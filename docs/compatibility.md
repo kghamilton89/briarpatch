@@ -2,7 +2,7 @@
 
 ## Can I scan my PHP project?
 
-Briarpatch beta.2 reads source with PHP 8.5 grammar. The native binary
+Briarpatch reads source with PHP 8.5 grammar. The native binary
 and [GitHub Action](ci.md#github-action) need no PHP installation. The
 [Composer launcher](composer.md) requires PHP CLI 8.0 or later.
 
@@ -49,7 +49,7 @@ Both releases use baseline version 1. Regenerating the baseline during
 an upgrade could hide a regression.
 
 1. Run the command below on a clean checkout with beta.1.
-2. [Install beta.2](../README.md#build-locally), confirm the version with
+2. [Install beta.2](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.2), confirm the version with
    `briarpatch --version` and rerun the command on the same checkout.
 3. Compare the findings before [updating the Action](ci.md#github-action).
    Keep the same limits and scan directory in both places.

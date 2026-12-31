@@ -1,7 +1,14 @@
 name: Website
 on:
   pull_request:
-    paths: ['site/**', 'docs/**', 'assets/**', 'README.md', '.github/workflows/site.yml']
+    paths:
+      - 'site/**'
+      - 'docs/**'
+      - 'assets/**'
+      - 'README.md'
+      - '.github/workflows/site.yml'
+      - 'scripts/release_guides.py'
+      - 'tests/install_examples.py'
   push:
     branches: [main]
     paths: ['site/**', 'docs/**', 'assets/**', 'README.md', '.github/workflows/site.yml']
@@ -19,6 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that the release workflow can update these guides
+        run: PYTHONPATH=scripts python3 -B tests/install_examples.py
       - run: |
           python3 -m venv "$RUNNER_TEMP/website"
           "$RUNNER_TEMP/website/bin/pip" install --require-hashes --only-binary=:all: -r site/requirements.txt
