@@ -18,8 +18,10 @@ while still failing incomplete scans.
   surfaced 76.5% of the original isolated helpers. All 17,470 connected
   probes stayed off the list across ten scenarios.
 - An [independent review](research/private-history.md) surfaced three of
-  four historical removals in complete trees and flagged none of the 16
-  labelled methods with callers. Three other candidates needed a naming fix.
+  four historical removals in complete trees. A [replay after tracing
+  private callback inputs](research/private-history.md#follow-up-after-tracing-private-callback-inputs)
+  surfaced all four. Both runs flagged none of the 16 labelled methods
+  with callers. Three other candidates needed a naming fix.
 - A [follow-up across six more projects](research/removals.md) flagged all
   16 known removals and none of the 21 methods with callers. Tracing
   [calls in included templates](research/removals.md#follow-up-after-tracing-template-calls)

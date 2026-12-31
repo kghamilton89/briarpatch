@@ -998,8 +998,16 @@ whether the invocation could select a private method by name. It cannot
 tell you whether the callback will be present at runtime.
 
 An unknown replacement, a reference capture or passing the variable as
-an argument can hide a method pair. Those cases stay uncertain, as do
-general `callable` parameters and unions that also allow arrays or strings.
+an argument can hide a method pair. Unions that allow arrays or strings
+stay uncertain.
+
+For a private instance method with one required `callable` parameter
+passed by value, Briarpatch checks how callers supply it. If every
+observed `$this` call passes an inline closure or arrow function by
+position, invoking that parameter cannot select an unrelated method
+by name. One private helper can also forward the parameter unchanged.
+An unknown argument, a possible indirect caller or a change to the
+parameter keeps the precaution in place.
 
 For `$fn()` and callbacks such as `call_user_func($fn)`, check where
 the call happens. If the only such call sits in a private helper with

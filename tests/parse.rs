@@ -3115,6 +3115,62 @@ class Unrelated { private function hidden() {} }
 }
 
 #[test]
+fn private_callable_inputs_require_closed_callers_and_unchanged_parameters() {
+    let root = std::env::temp_dir().join(format!("briarpatch-inputs-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php
+class Converter {
+    public function run($item, $other) {
+        $this->map($item, static fn($v) => $v);
+        $this->map($item, function ($v) { return !$v; });
+    }
+    private function map($item, callable $cb) {
+        foreach ($item as $value) { $this->apply($value, $cb); }
+        return $this->apply($item, $cb);
+    }
+    private function apply($item, callable $fn) {
+        return $fn($item);
+    }
+    private function spare() {}
+}";
+    let scan = |php: &str| {
+        fs::write(root.join("converter.php"), php).unwrap();
+        symbols(&root, 0)["symbols"][0]["methods"][3]["private_review"].take()
+    };
+    assert_eq!(scan(source)["status"], "no_reference_found");
+    assert_eq!(
+        scan(&source.replace("static fn($v) => $v", "fn($v) => $this->spare()"))["reachability"],
+        "entry_path"
+    );
+    for (from, to) in [
+        ("static fn($v) => $v", "$other"),
+        ("static fn($v) => $v", "...$other"),
+        ("$this->apply($item, $cb)", "$this->apply($item, $item)"),
+        ("$this->apply($item, $cb)", "$this->apply($item, $cb())"),
+        ("foreach", "$this->map($item, $cb); foreach"),
+        ("foreach", "$cb = getCallback(); foreach"),
+        ("return $fn", "mutate($fn); return $fn"),
+        ("return $fn", "$other(); return $fn"),
+        ("callable $fn", "callable &$fn"),
+        ("private function map", "public function map"),
+        ("private function apply", "public function apply"),
+        ("foreach", "$this->apply(...); foreach"),
+        ("foreach", "echo 'map'; foreach"),
+        (
+            "foreach",
+            "new \\ReflectionMethod(self::class, 'apply'); foreach",
+        ),
+    ] {
+        assert_eq!(
+            scan(&source.replace(from, to))["reason"],
+            "dynamic_dispatch",
+            "{to}"
+        );
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn dynamic_callbacks_need_a_possible_path_to_their_caller() {
     let root = std::env::temp_dir().join(format!("briarpatch-dispatch-{}", process::id()));
     fs::create_dir(&root).unwrap();

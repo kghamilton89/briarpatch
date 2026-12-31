@@ -1,6 +1,6 @@
 //! A matched include runs in the caller's class scope. Keep possible uses
 //! separate from the file's own call lookup since several classes can load it.
-use super::{Call, Edge, Site, Symbol, eligible, includes};
+use super::{Call, CallbackInput, Edge, Site, Symbol, eligible, includes};
 use crate::symbols::methods::Receiver;
 use std::collections::{HashMap, HashSet};
 
@@ -59,6 +59,7 @@ impl<'a> Templates<'a> {
             for (target, callee) in methods.iter().enumerate() {
                 if eligible(callee) && names.contains(callee.name.to_ascii_lowercase().as_str()) {
                     edges.push(Edge {
+                        input: CallbackInput::Unknown,
                         caller: Some(pos),
                         target,
                     });

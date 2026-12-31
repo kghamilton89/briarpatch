@@ -42,8 +42,19 @@ impl Operator {
     }
 }
 
+// Evidence about the one required callable parameter of a private method.
+// Only used after resolving the call against the full project.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CallbackInput {
+    Unknown,
+    Literal,
+    Forwarded,
+}
+
 #[derive(Serialize)]
 pub struct Call {
+    #[serde(skip)]
+    pub(crate) callback_input: CallbackInput,
     #[serde(skip)]
     pub file_scope: bool,
     #[serde(skip)]

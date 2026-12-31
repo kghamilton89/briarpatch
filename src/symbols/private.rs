@@ -5,7 +5,7 @@ use super::{
     Declaration, Kind, Link, Resolution, Site, Symbol, TypeIndex,
     callables::{CallbackValue, Evidence, Reference},
     includes,
-    methods::{Call, Lookup, Method, Visibility},
+    methods::{Call, CallbackInput, Lookup, Method, Visibility},
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -79,13 +79,19 @@ impl NamePattern {
     }
 }
 
+#[derive(Eq, PartialEq, Hash)]
+struct Dispatcher {
+    caller: (u32, u32),
+    via_parameter: bool,
+}
+
 #[derive(Default)]
 pub struct Hints {
     names: HashMap<String, Option<Reason>>,
     indirect_names: Option<HashSet<u64>>,
     patterns: Vec<NamePattern>,
     dynamic: bool,
-    dynamic_callers: HashSet<(u32, u32)>,
+    dynamic_callers: HashSet<Dispatcher>,
     reflected: bool,
     guarded_tables: Vec<u64>,
     trait_properties: HashSet<u64>,
@@ -145,13 +151,16 @@ impl Hints {
         }
     }
 
-    pub fn dynamic_call(&mut self, caller: Option<(u32, u32)>) {
+    pub fn dynamic_call(&mut self, caller: Option<(u32, u32)>, via_parameter: bool) {
         // Trait consumers cannot trace the declaring method in their own graph.
         if self.indirect_names.is_none()
             && let Some(position) = caller
         {
             if !self.names.is_empty() {
-                self.dynamic_callers.insert(position);
+                self.dynamic_callers.insert(Dispatcher {
+                    caller: position,
+                    via_parameter,
+                });
             }
         } else {
             self.possible_use(None);
@@ -221,6 +230,7 @@ impl Hints {
 // A file-local declaration position survives sorting and nested classes.
 // Included templates use the position of the method that loads them.
 struct Edge {
+    input: CallbackInput,
     caller: Option<(u32, u32)>,
     target: usize,
 }
@@ -248,26 +258,33 @@ pub(super) fn review(
 
     let mut templates = templates::Templates::new(includes);
     let mut incoming = HashMap::<usize, Vec<Edge>>::new();
-    let mut record = |path: &str, caller: Option<(u32, u32)>, lookup: Lookup| {
-        let Lookup::Candidate(candidate) = lookup else {
-            return;
+    let mut record =
+        |path: &str, caller: Option<(u32, u32)>, lookup: Lookup, input: CallbackInput| {
+            let Lookup::Candidate(candidate) = lookup else {
+                return;
+            };
+            let symbol = &symbols[candidate.target];
+            if eligible(&symbol.declaration.methods[candidate.method]) {
+                incoming.entry(candidate.target).or_default().push(Edge {
+                    caller: caller.filter(|_| symbol.path == path),
+                    target: candidate.method,
+                    input,
+                });
+            }
         };
-        let symbol = &symbols[candidate.target];
-        if eligible(&symbol.declaration.methods[candidate.method]) {
-            incoming.entry(candidate.target).or_default().push(Edge {
-                caller: caller.filter(|_| symbol.path == path),
-                target: candidate.method,
-            });
-        }
-    };
     for site in calls {
         templates.observe(&site.path, &site.item);
-        record(&site.path, site.item.caller, site.item.lookup);
+        record(
+            &site.path,
+            site.item.caller,
+            site.item.lookup,
+            site.item.callback_input,
+        );
     }
     for site in &evidence.callable_references {
         if let Reference::ScopedMethod(call) | Reference::InstanceMethod(call) = &site.item {
             templates.observe(&site.path, call);
-            record(&site.path, call.caller, call.lookup);
+            record(&site.path, call.caller, call.lookup, CallbackInput::Unknown);
         }
     }
     // Only retained builtin callbacks count. A project function can shadow
@@ -286,7 +303,12 @@ pub(super) fn review(
                 .insert(site.item.caller);
         }
         if let CallbackValue::Method { lookup, .. } = &site.item.value {
-            record(&site.path, site.item.caller, *lookup);
+            record(
+                &site.path,
+                site.item.caller,
+                *lookup,
+                CallbackInput::Unknown,
+            );
         }
     }
 
@@ -295,7 +317,7 @@ pub(super) fn review(
         let ty = &mut symbol.declaration;
         if let Some(callers) = dynamic.remove(&(symbol.path.as_str(), (ty.line, ty.column))) {
             for caller in callers {
-                ty.hints.dynamic_call(caller);
+                ty.hints.dynamic_call(caller, false);
             }
         }
     }
@@ -403,7 +425,7 @@ fn private_graph(
                 })
         };
     }
-    for Edge { caller, target } in edges {
+    for &Edge { caller, target, .. } in &edges {
         if let Some(&source) = caller.as_ref().and_then(|pos| positions.get(pos)) {
             nodes[source].callees.push(target);
             nodes[target].callers.push(source);
@@ -416,10 +438,19 @@ fn private_graph(
     // A dynamic call cannot make its own isolated caller reachable. Once any
     // dispatcher has a possible entry, every remaining private name is in play.
     let mut paths = trace(&nodes);
-    if ty.hints.dynamic_callers.iter().any(|caller| {
-        positions
-            .get(caller)
-            .is_none_or(|&i| paths[i] != Reachability::NoEntryPath)
+    let dispatchers = &ty.hints.dynamic_callers;
+    let closed = dispatchers
+        .iter()
+        .any(|site| site.via_parameter)
+        .then(|| closure_inputs(&nodes, &edges, &positions));
+    if dispatchers.iter().any(|site| {
+        let Some(&i) = positions.get(&site.caller) else {
+            return true;
+        };
+        if site.via_parameter && closed.as_ref().is_some_and(|inputs| inputs[i]) {
+            return false;
+        }
+        paths[i] != Reachability::NoEntryPath
     }) {
         for (node, path) in nodes.iter_mut().zip(&mut paths) {
             if *path != Reachability::EntryPath {
@@ -431,6 +462,36 @@ fn private_graph(
         }
     }
     (nodes, paths)
+}
+
+// Require actual callers and no evidence of indirect access. A second
+// pass accepts one forwarding hop only from a literal-only source.
+// A cycle cannot establish its own input, regardless of iteration order.
+fn closure_inputs(
+    nodes: &[Node],
+    edges: &[Edge],
+    positions: &HashMap<(u32, u32), usize>,
+) -> Vec<bool> {
+    let mut closed: Vec<_> = nodes
+        .iter()
+        .map(|node| node.reason.is_none() && (node.entry || !node.callers.is_empty()))
+        .collect();
+    let mut direct = closed.clone();
+    for edge in edges {
+        direct[edge.target] &= edge.input == CallbackInput::Literal;
+    }
+    for edge in edges {
+        closed[edge.target] &= match edge.input {
+            CallbackInput::Unknown => false,
+            CallbackInput::Literal => true,
+            CallbackInput::Forwarded => edge
+                .caller
+                .as_ref()
+                .and_then(|pos| positions.get(pos))
+                .is_some_and(|&i| direct[i]),
+        };
+    }
+    closed
 }
 
 fn review_class(ty: &mut Declaration, nodes: Vec<Node>, paths: Vec<Reachability>) {

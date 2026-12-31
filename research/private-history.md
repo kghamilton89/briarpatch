@@ -1,7 +1,8 @@
 # M11 · Private methods in historical releases
 
-Briarpatch surfaced three of four historical removals in the complete
-source trees. All 16 labelled methods with known callers had an entry
+The original scan surfaced three of four historical removals in the complete
+source trees. A [follow-up](#follow-up-after-tracing-private-callback-inputs)
+surfaced the fourth. All 16 labelled methods with known callers had an entry
 path. A separate set of three candidates needed a naming fix. **Review
 the call sites before deciding what to remove.**
 
@@ -55,8 +56,8 @@ The PostgreSQL version remained uncertain because
 [`convertSingleBooleanValue`](https://github.com/doctrine/dbal/blob/0e8256ea457f7100cccd2eb53b91c13552b332e4/src/Platforms/PostgreSQLPlatform.php#L441-L463)
 invokes a general `callable`. In a separate temporary copy, changing only
 that parameter type to `\Closure` made the missed method surface.
-Keep the original precaution. Proving which callbacks reach that private
-helper would require following arguments through another method.
+The original analysis could not follow the callback through another
+private method.
 
 **Twig.** The [removed helper](https://github.com/twigphp/Twig/commit/28dc912c0e2b3dfec22ee0d92c334fee21599873)
 `ModuleNode::hasNodeOutputNodes` called itself and had no entry path.
@@ -90,6 +91,22 @@ The first scan surfaced [`DocBlock::parseAnnotationContent`](https://github.com/
 The second preserved [`PhptTestCase::cleanupForCoverage`](https://github.com/sebastianbergmann/phpunit/blob/d82113b58e7e585ebf7dd6f90676be861ad2bd7c/src/Runner/PhptTestCase.php#L176),
 a useful control because PHPUnit had previously
 [reverted its removal](https://github.com/sebastianbergmann/phpunit/commit/763d23786d9827ea55fcaeea90182768454a7f75).
+
+## Follow-up after tracing private callback inputs
+
+At `77f02ae`, the PostgreSQL helper still appeared as uncertain. Both
+[callers of `doConvertBooleans`](https://github.com/doctrine/dbal/blob/0e8256ea457f7100cccd2eb53b91c13552b332e4/src/Platforms/PostgreSQLPlatform.php#L482-L531)
+supply inline closures. That private method passes the same callback
+unchanged to `convertSingleBooleanValue`. Following that one step let
+Briarpatch surface `getTableWhereClause` in the original source. Adding
+one caller with an unknown callback in a temporary copy restored the
+`dynamic_dispatch` precaution.
+
+Replaying the complete trees surfaced **4/4 removals**. All 16 called
+methods retained their entry paths and all three renames remained
+candidates. The incomplete PHPUnit tree stays excluded. The original
+miss guided this change, so this replay measures a specific correction
+on the same labels. The table above preserves the independent result.
 
 ## Reproduce
 
