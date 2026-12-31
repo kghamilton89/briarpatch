@@ -2888,6 +2888,70 @@ fn private_review_distinguishes_direct_closure_calls_from_rebindable_callbacks()
 }
 
 #[test]
+fn private_review_follows_local_closures_returned_by_private_methods() {
+    let root = std::env::temp_dir().join(format!("briarpatch-factories-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut source = String::from("<?php namespace App;\n");
+    let cases = [
+        (
+            "self::BUILD()",
+            "private static",
+            "if ($ok) return static function () { return 1; };",
+            true,
+        ),
+        ("$this->build()", "private", "", true),
+        ("static::build()", "private static", "", false),
+        ("Other::build()", "private static", "", false),
+        ("$other->build()", "private", "", false),
+        ("$this->build()", "protected", "", false),
+        (
+            "self::build()",
+            "private static",
+            "if ($ok) return replacement();",
+            false,
+        ),
+        (
+            "self::build()",
+            "private static",
+            "try {} finally { return replacement(); }",
+            false,
+        ),
+        ("self::build()", "private static", "yield 1;", false),
+        ("self::build(); change($f)", "private static", "", false),
+        (
+            "self::build(); $f = replacement()",
+            "private static",
+            "",
+            false,
+        ),
+        ("self::build()", "private", "", false),
+    ];
+    for (i, (call, modifiers, branch, _)) in cases.iter().enumerate() {
+        source.push_str(&format!(
+            "class Sample{i} {{
+                public function run() {{ $f = {call}; $f(); $f(); }}
+                {modifiers} function build() {{ {branch} return fn() => self::live(); }}
+                private static function live() {{}}
+                private static function spare() {{}}
+            }}\n"
+        ));
+    }
+    fs::write(root.join("cases.php"), source).unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    for (i, (_, _, _, isolated)) in cases.iter().enumerate() {
+        let methods = &report["symbols"][i]["methods"];
+        let spare = &methods[3]["private_review"];
+        if *isolated {
+            assert_eq!(spare["status"], "no_reference_found", "case {i}");
+            assert_eq!(methods[2]["private_review"]["reachability"], "entry_path");
+        } else {
+            assert_eq!(spare["reason"], "dynamic_dispatch", "case {i}");
+        }
+    }
+}
+
+#[test]
 fn private_review_limits_computed_calls_to_names_that_fit_both_literals() {
     let root = std::env::temp_dir().join(format!("briarpatch-computed-names-{}", process::id()));
     fs::create_dir(&root).unwrap();

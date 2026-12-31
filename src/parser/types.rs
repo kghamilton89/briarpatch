@@ -2,6 +2,7 @@ mod bindings;
 mod bound;
 mod callbacks;
 mod classes;
+mod factories;
 mod guarded;
 mod laravel;
 mod reflection;
@@ -49,6 +50,7 @@ pub(super) fn collect(
         },
         depth: 0,
         closure_calls: HashSet::new(),
+        closure_factories: HashMap::new(),
         local_callbacks: HashMap::new(),
         tables: tables::Tables::default(),
         bound_closures: HashMap::new(),
@@ -101,6 +103,7 @@ struct Collector<'a> {
     depth: usize,
     // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
+    closure_factories: HashMap<usize, factories::Factories>,
     local_callbacks: HashMap<u32, CallbackValue>,
     tables: tables::Tables,
     bound_closures: HashMap<u32, String>,
@@ -511,6 +514,11 @@ impl Collector<'_> {
         if let Some(owner) = self.scope.owner {
             self.parsed.types[owner].is_abstract = class.modifiers.is_abstract;
             self.laravel_policy_class(owner, class);
+            if class.name.is_some()
+                && let Some(factories) = factories::collect(class)
+            {
+                self.closure_factories.insert(owner, factories);
+            }
             for member in class.body.members.iter() {
                 if class.name.is_some() {
                     self.collect_properties(owner, &member.kind);
