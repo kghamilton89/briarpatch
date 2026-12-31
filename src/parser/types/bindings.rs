@@ -134,7 +134,7 @@ fn callback_literal(value: &Expr<'_, '_>) -> bool {
         && match &unwrapped(value).kind {
             ExprKind::Array(items) => items.len() == 2,
             ExprKind::String(_) => true,
-            _ => false,
+            _ => callbacks::namespace_suffix(value).is_some(),
         }
 }
 

@@ -1465,6 +1465,78 @@ if ($enabled) include __DIR__ . '/a.php';
 }
 
 #[test]
+fn namespace_callbacks_use_the_runtime_name_and_keep_data_as_a_hint() {
+    let root = std::env::temp_dir().join(format!("briarpatch-ns-callback-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("definitions.php"),
+        r"<?php
+namespace Csv\Tools {
+    function escape() {}
+    function stored() {}
+    function clean() {}
+    function unused() {}
+}
+namespace Other { function escape() {} }
+namespace { function escape() {} function globalHandler() {} }
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("uses.php"),
+        r"<?php
+namespace Csv\Tools {
+    use function Other\escape;
+    array_map(__NAMESPACE__ . '\escape', $rows);
+    $name = __NAMESPACE__ . '\stored';
+    class Writer {
+        function write($rows) {
+            $cb = (__NAMESPACE__) . ('\clean');
+            \array_map($cb, $rows);
+        }
+    }
+    array_map(__NAMESPACE__ . $suffix, $rows);
+}
+namespace {
+    array_map(__NAMESPACE__ . '\globalHandler', []);
+    class Job {
+        private function work() {}
+        public function job() { return __NAMESPACE__ . 'work'; }
+    }
+}
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let functions = report["functions"].as_array().unwrap();
+    let review =
+        |name: &str| &functions.iter().find(|f| f["name"] == name).unwrap()["function_review"];
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 4);
+    for (i, name) in [
+        (0, r"Csv\Tools\escape"),
+        (1, r"Csv\Tools\clean"),
+        (3, "globalHandler"),
+    ] {
+        assert_eq!(sites[i]["form"], "expression");
+        assert_eq!(sites[i]["name"], name);
+        assert_eq!(review(name)["status"], "referenced");
+    }
+    assert_eq!(sites[0]["line"], 4);
+    assert_eq!(sites[0]["column"], 15);
+    assert_eq!(sites[2]["kind"], "dynamic");
+    assert_eq!(
+        report["symbols"][1]["methods"][0]["private_review"]["reason"],
+        "possible_name"
+    );
+    assert_eq!(review(r"Csv\Tools\stored")["reason"], "possible_name");
+    for name in [r"Csv\Tools\unused", r"Other\escape", "escape"] {
+        assert_eq!(review(name)["status"], "no_reference_found");
+    }
+}
+
+#[test]
 fn literal_callbacks_distinguish_runtime_strings_from_imported_names() {
     let root = std::env::temp_dir().join(format!("briarpatch-callbacks-{}", process::id()));
     fs::create_dir(&root).unwrap();

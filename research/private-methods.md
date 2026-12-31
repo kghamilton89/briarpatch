@@ -315,9 +315,10 @@ Copying a closure to another variable can still hide its caller. Replace
 the second statement above with `$copy = $run; $copy->call(new Report());`
 and both methods return to the review list.
 
-Named functions have a similar limit. A caller can assemble a name using
-[`__NAMESPACE__`](https://www.php.net/manual/en/language.namespaces.nsconstants.php)
-and a suffix. A package can also have callers outside its source tree.
+Named functions have a similar limit. The scan can follow a
+[literal namespace suffix](file-paths.md#namespaced-callbacks-in-wp-cli),
+but a suffix supplied at runtime can still hide a caller. A package can
+also have callers outside its source tree.
 Even a [missing file path](file-paths.md#called-and-dormant-helpers) can
 mean the loader is unknown.
 

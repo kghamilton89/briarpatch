@@ -292,6 +292,13 @@ inside the string [as written](https://www.php.net/manual/en/language.namespaces
 so `'valid'` alone would look for a global function. The assignment to
 `$data` produces no entry.
 
+In `namespace Csv;`, `array_map(__NAMESPACE__ . '\escape', $rows)`
+points to `Csv\escape`. The report keeps `form` as `expression`.
+The suffix supplies the backslash. Imports do not change the result.
+A variable suffix stays dynamic. Storing the same name as data only
+gives a [possible name](#named-function-review) unless the scan can
+also link it to a callback argument.
+
 | Callback position | Supported builtins |
 | --- | --- |
 | First | [`Closure::fromCallable`](https://www.php.net/manual/en/closure.fromcallable.php), `array_map`, `call_user_func`, `call_user_func_array`, `register_shutdown_function` |

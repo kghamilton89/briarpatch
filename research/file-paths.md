@@ -228,6 +228,24 @@ lets the scanner match both files without hiding any broken references.
 These are controlled naming mistakes. Deleting the renamed declarations
 would leave the calls broken.
 
+### Namespaced callbacks in WP-CLI
+
+In the [99-file WP-CLI sample](linked.md#reproduce), `bb1aa5b` listed
+[`escape_csv_value`](https://github.com/wp-cli/wp-cli/blob/bd726eb36f91c108c2bf205504713d497ce5fb06/php/utils.php#L2708)
+for review. [Both uses](https://github.com/wp-cli/wp-cli/blob/bd726eb36f91c108c2bf205504713d497ce5fb06/php/utils.php#L555-L572)
+build the name with `__NAMESPACE__ . '\escape_csv_value'`.
+Run `briarpatch parse <tree> --symbols` on temporary copies of the sample.
+
+| Change to the original | Function review |
+| --- | --- |
+| None | `referenced` through the inline callback on line 555 |
+| Replace only the first expression with `'trim'` | `uncertain` with `possible_name` from the assignment on line 571 |
+| Replace both expressions with `'trim'` | `no_reference_found` |
+| Rename only the declaration | `no_reference_found` for the new name |
+
+The variable on line 572 remains dynamic. The scan follows local callback
+assignments inside methods. This caller is a standalone function.
+
 ## Decision
 
 Keep automatic and configured measurements separate when testing framework

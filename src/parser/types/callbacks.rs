@@ -1,11 +1,27 @@
 //! Inspect only arguments with a known callback contract. The same array or
 //! string elsewhere can be ordinary data.
 use super::{
-    Collector, Expr, ExprKind, FunctionName, Lookup, Operator, Receiver, Reference, Resolution,
-    literal_name, unwrapped,
+    BinaryOp, Collector, Expr, ExprKind, FunctionName, Lookup, Operator, Receiver, Reference,
+    Resolution, literal_name, unwrapped,
 };
 use crate::symbols::callables::{Callback, CallbackValue, Form};
 use php_ast::{Arg, ArgKind, ArrayElement, ArrayElementKind, FunctionCallExpr, MagicConstKind};
+
+pub(super) fn namespace_suffix<'a>(expr: &'a Expr<'_, '_>) -> Option<&'a [u8]> {
+    let ExprKind::Binary(op) = &unwrapped(expr).kind else {
+        return None;
+    };
+    if op.op == BinaryOp::Concat
+        && matches!(
+            unwrapped(op.left).kind,
+            ExprKind::MagicConst(MagicConstKind::Namespace)
+        )
+        && let ExprKind::String(text) = &unwrapped(op.right).kind
+    {
+        return Some(text.as_bytes());
+    }
+    None
+}
 
 impl Collector<'_> {
     pub(super) fn callback_argument(
@@ -189,6 +205,15 @@ impl Collector<'_> {
         }
     }
 
+    // PHP supplies the namespace without a trailing separator. The suffix
+    // determines the rest of the runtime name, independent of imports.
+    pub(super) fn namespace_function(&self, expr: &Expr<'_, '_>) -> Option<String> {
+        let suffix = literal_name(namespace_suffix(expr)?);
+        let namespace = self.names.namespace().unwrap_or_default();
+        let name = format!("{namespace}{suffix}");
+        qualified_literal(&name).map(str::to_owned)
+    }
+
     fn callback_value(&self, expr: &Expr<'_, '_>) -> Option<(Form, CallbackValue)> {
         match &unwrapped(expr).kind {
             ExprKind::String(text) => {
@@ -202,6 +227,13 @@ impl Collector<'_> {
                 };
                 Some((Form::String, value))
             }
+            ExprKind::Binary(_) if let Some(name) = self.namespace_function(expr) => Some((
+                Form::Expression,
+                CallbackValue::Function(FunctionName {
+                    name,
+                    resolution: Resolution::Incomplete,
+                }),
+            )),
             ExprKind::Array(items) => Some((Form::Array, self.array_callback(items)?)),
             kind if skip_callback(kind) => None,
             _ => Some((Form::Expression, CallbackValue::Dynamic)),
