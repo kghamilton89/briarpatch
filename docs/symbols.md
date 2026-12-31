@@ -353,10 +353,21 @@ argument. Its `table_entry` gives the line and column of the stored pair.
 
 This also works for local arrays and positional columns such as
 `$rows[$key][1]` copied into a property. A method can have an entry path
-even when the current configuration never selects it. Other values can
-enter the table at runtime, so the scan keeps unrelated private methods
-uncertain. It lists up to 64 distinct targets per table or column and
-adds at most 4,096 links per file.
+even when the current configuration never selects it. The scan lists up to
+64 distinct targets per table or column and adds at most 4,096 links per file.
+
+For a private `array` property, Briarpatch can sometimes rule out unrelated
+methods. Suppose the only entries are `[$this, 'save']` and `[$this, 'load']`.
+A call to `\call_user_func($this->handlers[$key])` still has a dynamic key,
+but that call alone no longer shields an unused `preview` method from review.
+
+This applies to direct calls to the global `call_user_func` and
+`call_user_func_array` builtins. All observed writes must supply literal
+pairs, reset the array or copy a column of literal pairs from a stable
+local array. Passing the table to other code, changing it through a
+reference or accessing it from an imported trait restores uncertainty.
+Runtime changes through reflection or deserialisation can escape the
+scan. Check the possible callers before removing a method.
 
 ## Function calls
 

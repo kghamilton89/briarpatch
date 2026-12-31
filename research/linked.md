@@ -182,6 +182,23 @@ calls `write_tmp_ini` and later invokes `$restore_signals` in two places.
 supplies a closure. Neither invocation can call the renamed helper by
 name. The original `write_tmp_ini` still has a direct caller.
 
+## Follow-up after checking private callback table writes
+
+The same 64 original methods retained entry paths. The scan surfaced
+**49 of 64** renamed declarations, up from 44 at `4615eb9`. Individual
+and combined runs agreed on every label. Of the 15 remaining uncertain
+renames, 13 involved dynamic dispatch and two involved traits.
+
+All five gains came from the [two tables in one class](#follow-up-after-tracing-callback-tables)
+already examined in this study. One stores literal pairs directly.
+The other copies the second column of a local array. The runtime keys
+still vary, but neither table has a visible source of other callbacks.
+The helper `containsLinebreak` also lost its entry path when its caller
+was renamed. It is outside the 64 labels and does not count as a hit.
+
+These examples exercise one implementation. The gain on this replay
+does not estimate detection rates across PHP projects.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -206,7 +223,7 @@ python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/rel
 
 Use `1a32d1a` for conditional callbacks, `68b1f27` for local callbacks
 and `c513a80` for callback tables. Use `482454b` for reused callback
-variables, `bb7ee95` for captured closures and this revision for closure
-factories. In each checkout build with
+variables, `bb7ee95` for captured closures, `fe14dab` for closure
+factories and this revision for private table writes. In each checkout build with
 `cargo build --locked --release` and repeat
 `python3.12 -B research/calibration/linked.py "$study"` using the same archives.
