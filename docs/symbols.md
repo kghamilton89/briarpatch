@@ -177,10 +177,15 @@ to `save` in `Bill::save()` or `Bill::save(...)` and names
 `Billing\Invoice::save`. The same check works inside closures because
 the imported name stays fixed.
 
-Briarpatch needs one matching class and a complete lookup through its
-parents and traits. It skips enums, computed names and classes where
-`__call` or `__callStatic` might handle the call. A warning means no
-declaration was found. Check version guards before changing the caller.
+Briarpatch needs one matching class or enum and a complete lookup through
+its parents and traits. It skips computed names and calls that `__call`
+or `__callStatic` might handle. A warning means no declaration was found.
+Check version guards before changing the caller.
+
+If you remove `Status::fromLabel()` from an enum, review can point you to
+calls that still use it. It recognises `cases()` on every enum and `from()`
+and `tryFrom()` on enums backed by `int` or `string`. On an enum without
+backing values, `from()` needs a declaration of its own.
 
 For example, if `PaymentFailed` extends `\RuntimeException`, review can flag
 a removed `PaymentFailed::declined()` factory while recognising inherited
@@ -209,10 +214,11 @@ unused. It can also surface when a dynamic callback makes the new method's
 usage uncertain.
 
 This covers literal `self::name()` calls and `self::name(...)` callable
-references inside methods of concrete classes. In abstract classes, review
-checks these references only inside static methods. There, `self::` uses
-the declaring class even when a subclass defines a method with the same
-name. Late-bound `static::` calls stay out of this check.
+references inside methods of concrete classes and enums. In abstract
+classes, review checks these references only inside static methods.
+There, `self::` uses the declaring class even when a subclass defines a
+method with the same name. Late-bound `static::` calls stay out of this
+check.
 
 Lookup must find no declaration for the name, `__call` or `__callStatic`
 across the class, its parents and its traits. Closures can change scope,
@@ -237,7 +243,8 @@ The same review checks `$this->name()`, `$this?->name()` and first-class
 callables such as `$this->name(...)`. A subclass could supply the method.
 Briarpatch skips classes with a known subclass and requires either a
 `final` class or a direct construction such as `new Receipt()` or
-`new self()` in the scan. The same lookup and closure limits apply.
+`new self()` in the scan. Enums are always final. The same lookup and
+closure limits apply.
 
 ```php
 <?php
