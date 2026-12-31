@@ -14,6 +14,8 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   fs.writeFileSync(path.join(project, 'briarpatch.toml'), 'max_parameters = 0');
   fs.writeFileSync(path.join(project, 'a%,:\n::warning::b.php'), '<?php function f($x) {}');
 
+  fs.writeFileSync(path.join(project, 'Worker.php'), '<?php class Worker { function run() { self::oldName(); } }');
+
   function check(reportOnly, expected, review = false) {
     const summary = path.join(temp, 'summary');
     fs.writeFileSync(summary, '');
@@ -52,6 +54,7 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   const advisory = check(true, 0, true);
   assert.deepEqual(advisory.annotations, ['::warning ' + violation]);
   assert.equal(advisory.reviewStatus, 'complete');
+  assert.match(advisory.preview, /^    Worker\.php:1:\d+: No declaration found for Worker::oldName/m);
   assert.match(fs.readFileSync(advisory.reviewFile, 'utf8'), /f\(\) — No recognised reference/);
   assert.match(advisory.preview, /^    a%,:.*::warning::b\.php:1:16: f\(\)/m);
   const enforced = check(false, 1, true);

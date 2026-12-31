@@ -41,7 +41,10 @@ while still failing incomplete scans.
   raised it to 44. [Checking private table writes](research/linked.md#follow-up-after-checking-private-callback-table-writes)
   raised it to 49 with all 64 originals still clear. All five additional
   cases came from one class. [Checking paths to dynamic callbacks](research/linked.md#follow-up-after-checking-paths-to-dynamic-callbacks)
-  raised it to 51 with all 64 originals still clear.
+  raised it to 51 with all 64 originals still clear. [Checking the original
+  call sites](research/linked.md#follow-up-at-the-original-call-sites)
+  surfaced six more broken references, bringing combined coverage to 57/64.
+  The declaration review alone remains at 51/64.
 - A [callback study on ten more projects](research/callback-holdout.md)
   found no change to the private review lists across 9,233 files.
   Controlled changes exposed four missed links when a local variable

@@ -144,6 +144,33 @@ caller has access, whether a static invocation is legal or whether magic
 methods handle a missing name. See [first-class callable references](#first-class-callable-references)
 for expressions such as `Item::label(...)`.
 
+## Missing self references
+
+Run `briarpatch review .` after a rename. For example, a class can still
+call `self::format()` after the method became `render()`.
+
+```php
+<?php
+class Receipt {
+    public function printTotal() {
+        return self::format();
+    }
+    private static function render() { return 'total'; }
+}
+```
+
+The review points to `format` on line 4. Check whether the caller should
+use `render`. A missing reference can explain why a new method appears
+unused. It can also surface when a dynamic callback makes the new method's
+usage uncertain.
+
+This covers literal `self::name()` calls and `self::name(...)` callable
+references inside methods of concrete classes. Lookup must find no
+declaration for the name, `__call` or `__callStatic` across the class,
+its parents and its traits. Closures can change scope, so their references
+stay out of this list. Check conditional code and generated methods before
+acting. The review cannot tell whether the line runs.
+
 ## Trait conflicts and aliases
 
 Consider two traits that both provide `label`. Save this as a separate

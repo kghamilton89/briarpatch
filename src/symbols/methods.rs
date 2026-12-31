@@ -54,6 +54,10 @@ pub(crate) enum CallbackInput {
 #[derive(Serialize)]
 pub struct Call {
     #[serde(skip)]
+    pub(crate) direct_self: bool,
+    #[serde(skip)]
+    pub(crate) missing_self: bool,
+    #[serde(skip)]
     pub(crate) callback_input: CallbackInput,
     #[serde(skip)]
     pub file_scope: bool,
@@ -108,8 +112,28 @@ pub struct Candidate {
 }
 
 impl Call {
-    pub(super) fn resolve(&self, symbols: &[Symbol], index: &TypeIndex) -> Lookup {
-        self.receiver.lookup(self.name.as_deref(), symbols, index)
+    pub(super) fn resolve(&mut self, symbols: &[Symbol], index: &TypeIndex) {
+        self.lookup = self.receiver.lookup(self.name.as_deref(), symbols, index);
+        self.missing_self = self.direct_self
+            && self.lookup == Lookup::NotFound
+            && self.has_no_fallback(symbols, index);
+    }
+
+    fn has_no_fallback(&self, symbols: &[Symbol], index: &TypeIndex) -> bool {
+        let Receiver::Current { scope: Some(scope) } = &self.receiver else {
+            return false;
+        };
+        let Some([(target, Kind::Class)]) =
+            index.get(&scope.to_ascii_lowercase()).map(Vec::as_slice)
+        else {
+            return false;
+        };
+        // A self:: call inside an instance method can also reach __call.
+        // Require complete lookup for both hooks, including parents and traits.
+        !symbols[*target].declaration.is_abstract
+            && ["__call", "__callStatic"]
+                .iter()
+                .all(|hook| self.receiver.lookup(Some(hook), symbols, index) == Lookup::NotFound)
     }
 }
 

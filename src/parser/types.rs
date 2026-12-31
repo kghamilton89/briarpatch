@@ -497,6 +497,12 @@ impl Collector<'_> {
             }
         }
         Call {
+            direct_self: matches!(operator, Operator::Scoped)
+                && matches!(receiver, Receiver::Current { .. })
+                && matches!(method.kind, ExprKind::Identifier(_))
+                && self.scope.method.is_some()
+                && !self.scope.in_closure,
+            missing_self: false,
             callback_input: CallbackInput::Unknown,
             file_scope: self.scope.file_scope,
             caller: self.scope.method,

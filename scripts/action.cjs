@@ -87,7 +87,7 @@ function writeReviewSummary(file) {
   const text = buffer.toString('utf8', 0, Math.min(length, limit)).trimEnd();
   const note = length > limit ? '\n\nPreview shortened. The review-report output points to the full file.' : '';
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-    '## Briarpatch dead code review\n\n    ' + text.replaceAll('\n', '\n    ') + note + '\n');
+    '## Briarpatch advisory review\n\n    ' + text.replaceAll('\n', '\n    ') + note + '\n');
 }
 
 function scan(binary, args, file) {
@@ -113,7 +113,7 @@ function review(binary, root, temp) {
   fs.appendFileSync(process.env.GITHUB_OUTPUT,
     'review-status=' + (status === 0 ? 'complete' : 'incomplete') + '\nreview-report=' + file + '\n');
   writeReviewSummary(file);
-  if (status === 2) throw new Error('Dead code review incomplete. See the job summary.');
+  if (status === 2) throw new Error('Advisory review incomplete. See the job summary.');
 }
 
 function run() {

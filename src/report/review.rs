@@ -1,7 +1,7 @@
 use super::{Format, Report, single_line};
 use crate::symbols::{
-    callables::FunctionReview,
-    methods::Method,
+    callables::{FunctionReview, Reference},
+    methods::{Method, Receiver},
     private::{Reachability, Review},
 };
 use std::collections::{HashMap, HashSet};
@@ -21,9 +21,48 @@ impl Report {
             );
         }
         if matches!(format, Format::Review) {
+            self.write_missing_methods(out)?;
             self.write_functions(out)?;
         }
         self.write_private_methods(out)
+    }
+
+    fn write_missing_methods(&self, out: &mut impl Write) -> io::Result<()> {
+        let calls = self
+            .static_calls
+            .iter()
+            .map(|site| (&site.path, &site.item, "call"));
+        let references = self
+            .callables
+            .callable_references
+            .iter()
+            .filter_map(|site| {
+                let Reference::ScopedMethod(call) = &site.item else {
+                    return None;
+                };
+                Some((&site.path, call, "callable"))
+            });
+        let mut sites: Vec<_> = calls
+            .chain(references)
+            .filter(|(_, call, _)| call.missing_self)
+            .collect();
+        sites.sort_unstable_by_key(|(path, call, _)| (*path, call.line, call.column));
+        for (path, call, kind) in sites {
+            if let (Receiver::Current { scope: Some(class) }, Some(name)) =
+                (&call.receiver, &call.name)
+            {
+                writeln!(
+                    out,
+                    "{}:{}:{}: No declaration found for {}::{} (self:: {kind}).",
+                    single_line(path),
+                    call.line,
+                    call.column,
+                    single_line(class),
+                    single_line(name)
+                )?;
+            }
+        }
+        Ok(())
     }
 
     fn write_functions(&self, out: &mut impl Write) -> io::Result<()> {

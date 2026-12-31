@@ -162,7 +162,7 @@ pub fn resolve(
         reference.resolution = lookup(&index, reference.name.as_deref(), expected);
     }
     for site in calls.iter_mut() {
-        site.item.lookup = site.item.resolve(symbols, &index);
+        site.item.resolve(symbols, &index);
     }
     callables.resolve(symbols, &index);
     private::review(symbols, &index, calls, callables, includes);
