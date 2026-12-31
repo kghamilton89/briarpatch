@@ -1,6 +1,7 @@
 //! Root-package Composer evidence for the symbol report. All lookups use the
-//! discovery snapshot. A manifest can never cause another PHP file to be read.
+//! project discovery snapshot. Optional dependency review is isolated in vendor.
 mod autoload;
+pub(crate) mod vendor;
 
 use crate::project::{Entry, Outcome};
 use serde::Serialize;

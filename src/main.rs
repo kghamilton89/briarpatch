@@ -21,7 +21,7 @@ const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
        briarpatch baseline <directory>
-       briarpatch review <directory>
+       briarpatch review <directory> [--with-vendor]
        briarpatch parse <directory> [--list|--symbols|--private-methods]
        briarpatch [OPTIONS]
 
@@ -34,6 +34,7 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
   --report-only      Show violations without failing a complete check
   --list             Show parsed and ignored paths as well as errors
   --symbols          Write PHP relationships and file paths from entry points as JSON
+  --with-vendor      Check inherited methods using installed Composer dependencies
   --private-methods  Show private methods to review and their callers (advisory)
   -h, --help         Show this help
   -V, --version      Print the version
@@ -52,7 +53,10 @@ fn main() -> ExitCode {
             return check(Path::new(root), options);
         }
         [command, root] if command == "review" => {
-            return inspect_symbols(Path::new(root), Format::Review);
+            return inspect_symbols(Path::new(root), Format::Review { with_vendor: false });
+        }
+        [command, root, flag] if command == "review" && flag == "--with-vendor" => {
+            return inspect_symbols(Path::new(root), Format::Review { with_vendor: true });
         }
         [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),

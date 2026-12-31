@@ -243,7 +243,7 @@ pub struct Evidence {
 }
 
 impl Evidence {
-    pub(super) fn resolve(&mut self, symbols: &mut [Symbol], types: &TypeIndex) {
+    pub(super) fn resolve_functions(&mut self, symbols: &mut [Symbol]) {
         if self.functions.is_empty()
             && self.function_calls.is_empty()
             && self.callable_references.is_empty()
@@ -263,17 +263,11 @@ impl Evidence {
             .iter_mut()
             .chain(&mut self.callable_references)
         {
-            match &mut site.item {
-                Reference::ScopedMethod(call) | Reference::InstanceMethod(call) => {
-                    call.resolve(symbols, types);
+            if let Reference::Function { names, .. } = &mut site.item {
+                // Conditional declarations can make either fallback path relevant.
+                for name in names {
+                    name.resolve(&index, &mut self.functions);
                 }
-                Reference::Function { names, .. } => {
-                    // Conditional declarations can make either fallback path relevant.
-                    for name in names {
-                        name.resolve(&index, &mut self.functions);
-                    }
-                }
-                Reference::Dynamic { .. } => {}
             }
         }
         // A namespaced function can replace PHP's builtin with an unrelated API.
@@ -295,9 +289,27 @@ impl Evidence {
                 .is_none_or(|name| !index.contains_key(&name.to_ascii_lowercase()))
         });
         for site in &mut self.callback_arguments {
+            if let CallbackValue::Function(name) = &mut site.item.value {
+                name.resolve(&index, &mut self.functions);
+            }
+        }
+        self.review_functions(index);
+    }
+
+    pub(super) fn resolve_methods(&mut self, symbols: &[Symbol], types: &TypeIndex) {
+        for site in self
+            .function_calls
+            .iter_mut()
+            .chain(&mut self.callable_references)
+        {
+            if let Reference::ScopedMethod(call) | Reference::InstanceMethod(call) = &mut site.item
+            {
+                call.resolve(symbols, types);
+            }
+        }
+        for site in &mut self.callback_arguments {
             match &mut site.item.value {
-                CallbackValue::Dynamic => {}
-                CallbackValue::Function(name) => name.resolve(&index, &mut self.functions),
+                CallbackValue::Function(_) | CallbackValue::Dynamic => {}
                 CallbackValue::Method {
                     receiver,
                     name,
@@ -312,7 +324,6 @@ impl Evidence {
                 }
             }
         }
-        self.review_functions(index);
     }
 
     fn review_functions(&mut self, index: FunctionIndex) {

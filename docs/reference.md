@@ -7,6 +7,7 @@
 - [Duplication](#duplication)
 - [File discovery](#check-project-discovery-and-parsing)
 - [Dead code review](#review-functions-and-private-methods)
+- [Composer dependencies](#check-methods-inherited-from-composer-packages)
 - [PHP type relationships](#inspect-php-type-relationships)
 
 ## Check results
@@ -165,6 +166,8 @@ briarpatch parse /path/to/project --list
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
   and directories named `.git`, `vendor` or `node_modules`. Each skipped
   directory counts once. Git ignore rules do not affect selection.
+  [Optional dependency review](#check-methods-inherited-from-composer-packages)
+  can read selected source in the root `vendor` directory separately.
 - The symbol scans (`review`, `parse --symbols` and `parse --private-methods`)
   also recognise [extensionless PHP commands](symbols.md#scope) and
   read the root `composer.json`. Its mappings never change file selection.
@@ -201,6 +204,31 @@ Check for callers outside the project, in templates and in dynamic code.
 The [review is advisory in CI](ci.md#dead-code-review). It exits `0` on a
 complete scan or `2` with diagnostics and no candidates on an incomplete
 one. No configuration is required.
+
+### Check methods inherited from Composer packages
+
+**Available after beta.2.** Run this from a project with its Composer 2
+dependencies installed in `vendor/`.
+
+```sh
+briarpatch review . --with-vendor
+```
+
+If your class extends a package class, a missing method might be inherited.
+This option reads the parent and its traits so review can distinguish an
+inherited method from a broken call. It prints the number of dependency
+types loaded. Only your project's call sites appear in the report.
+
+Briarpatch reads `vendor/composer/installed.json` and matching PHP source
+offline. It never runs Composer or application code. Use the same installed
+versions locally and in CI. Missing or invalid metadata and failures reading
+or parsing a selected file withhold the review and return exit `2`.
+
+This covers conventional PSR-4 packages with one directory for the matching
+namespace prefix. Shared prefixes, custom install paths, symlinks, missing
+files and uncertain declarations can leave a call unresolved. Classmaps and
+generated loaders are outside this lookup. The option leaves unused-code
+analysis and `check` unchanged.
 
 ### Review private methods
 

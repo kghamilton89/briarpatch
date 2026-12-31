@@ -31,13 +31,15 @@ pub enum Format {
     Json,
     Parse,
     PrivateMethods,
-    Review,
+    Review { with_vendor: bool },
 }
 
 #[derive(Serialize)]
 pub struct Report {
     schema_version: u32,
     status: Status,
+    #[serde(skip)]
+    dependency_types: usize,
     parsed: usize,
     ignored: usize,
     findings: Vec<Violation>,
@@ -143,7 +145,7 @@ impl Report {
                 }
             }
         });
-        let review_routes = composer.requires_laravel && matches!(format, Format::Review);
+        let review_routes = composer.requires_laravel && matches!(format, Format::Review { .. });
         let inspect_laravel = composer.requires_laravel && roots.is_some();
         let mut laravel = if inspect_laravel {
             laravel::collect(&entries)
@@ -218,6 +220,22 @@ impl Report {
             }
             wrapper_calls.retain(|site| site.item.plausible(&symbols, &types));
             callables.possible_wrapper_calls = wrapper_calls;
+            if matches!(format, Format::Review { with_vendor: true }) {
+                match composer::vendor::link(root, &mut symbols, &types) {
+                    Ok(count) => {
+                        report.dependency_types = count;
+                        if count != 0 {
+                            symbols::resolve_methods(&symbols, &types, &mut calls, &mut callables);
+                        }
+                    }
+                    Err(message) => {
+                        report.status = Status::Incomplete;
+                        report
+                            .errors
+                            .push(Problem::new("vendor".into(), None, message));
+                    }
+                }
+            }
             drop(types);
             report.file_reachability = roots.map(|roots| {
                 files::trace(
@@ -296,6 +314,7 @@ impl Report {
         Self {
             schema_version: 1,
             status,
+            dependency_types: 0,
             parsed,
             ignored,
             findings,
@@ -330,7 +349,7 @@ impl Report {
             return writeln!(out);
         }
 
-        if matches!(format, Format::Review | Format::PrivateMethods) {
+        if matches!(format, Format::Review { .. } | Format::PrivateMethods) {
             self.write_review(out, format)?;
         }
         for finding in &self.findings {
