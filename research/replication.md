@@ -122,6 +122,22 @@ declarations remain uncertain. The original methods now have recognised
 callers. Both individual and combined changes agreed. The older study
 remained at 62/64.
 
+## Follow-up on literal callback arrays
+
+At `a9f65d6`, the analyser recorded missing methods in the symbol report
+but omitted the literal callback arrays from `review`. Reporting the
+arrays brought the replay to **116/125 (92.8%)**. Matching sites rose
+from 69 to 77. Six of those eight additional sites already had a
+declaration finding. The two new cases were Kanboard's
+`Csv::neutralizeFormula` at line 173 and Grav's `PageIdentity::normalize`
+at line 554, both passed to `array_map`.
+
+Callback cases rose from 47/52 to 49/52. Direct calls stayed at 67/73
+and declaration findings at 97/125. Individual and combined runs
+agreed. All 16 complete selections gave identical review output on the
+original code before and after the change. The PHPactor exclusion and
+the first-run score remain unchanged.
+
 ## Reproduce
 
 Run from the repository root with Python 3.12 and the pinned Rust

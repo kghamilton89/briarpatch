@@ -187,10 +187,11 @@ briarpatch review /path/to/project
 ```
 
 After renaming a method, look for missing [`self::`](symbols.md#missing-self-references),
-[`$this->`](symbols.md#missing-instance-references) and
+[`$this->`](symbols.md#missing-instance-references),
+[literal callback array](symbols.md#literal-callback-arrays) and
 [private static instance callback](symbols.md#callbacks-on-a-private-static-instance)
-references at the top of the report. Check the caller before removing the renamed
-method. The report then lists [named functions](symbols.md#named-function-review) with no
+references at the top of the report. Check the caller before removing
+the renamed method. The report then lists [named functions](symbols.md#named-function-review) with no
 recognised reference in the scan. Where possible, it shows which other
 files include their declarations. The private method review follows.
 Check for callers outside the project, in templates and in dynamic code.

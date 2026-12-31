@@ -409,6 +409,13 @@ target unless an explicit named callback supplies the value. Treat a literal
 method name in braces as a single reference. Counting it again as an
 unrelated string would hide isolated recursive calls.
 
+For missing method warnings, keep the distinction between an array
+written directly in a callback argument and one traced back to a
+variable or table. Only the former gives a literal site in the calling
+method. Exclude closures that can change scope. After removing shadowed
+builtins, apply the same receiver, inheritance and magic method checks
+as for direct calls. Leave declaration review independent of the warning.
+
 For a literal `Closure::fromCallable([self::$one, 'run'])`, the
 [instance collector](src/parser/types/instances.rs) keeps the callback
 index until the whole file has been visited. Only consider a private

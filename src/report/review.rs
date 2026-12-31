@@ -69,16 +69,22 @@ impl Report {
                 return None;
             }
             let CallbackValue::Method {
-                receiver:
-                    Receiver::StaticInstance {
-                        name: class,
-                        property,
-                    },
+                receiver,
                 name: Some(name),
                 ..
             } = &callback.value
             else {
                 return None;
+            };
+            let (class, origin) = match receiver {
+                Receiver::This { scope: Some(class) } => (class, "$this callback".to_owned()),
+                Receiver::Current { scope: Some(class) } => {
+                    (class, "current class callback".to_owned())
+                }
+                Receiver::StaticInstance { name, property } => {
+                    (name, format!("self::${property} callback"))
+                }
+                _ => return None,
             };
             Some((
                 &site.path,
@@ -86,7 +92,7 @@ impl Report {
                 callback.column,
                 class,
                 name,
-                format!("self::${property} callback"),
+                origin,
             ))
         });
         let mut sites: Vec<_> = direct.chain(callbacks).collect();

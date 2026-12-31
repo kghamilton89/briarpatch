@@ -256,6 +256,15 @@ Two labels remain outside the count.
 We investigated the original misses before making this change. These
 counts measure the replay and do not predict performance on new projects.
 
+## Follow-up on literal callback arrays
+
+Reporting [literal callback arrays](../docs/symbols.md#literal-callback-arrays)
+raised the replay from 62/64 to **63/64**. The report now points to
+the selected Dompdf callback on line 1660. Exact matches rose from 38
+to 46, including seven cases already flagged at their declarations.
+The declaration count stayed at 51. The eight original review reports
+were unchanged. The mPDF case remains uncertain.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use

@@ -4965,3 +4965,69 @@ final class Listener {
     assert!(warning.contains(r"Listener.php:8:39: No declaration found for App\Listener::listen (self::$one callback)."), "{warning}");
     assert!(!magic.contains("No declaration found"));
 }
+
+#[test]
+fn review_checks_literal_callback_arrays_only_at_known_callback_sites() {
+    let root = std::env::temp_dir().join(format!("briarpatch-array-callback-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php
+namespace App;
+final class Formatter {
+    public function run($rows, $name) {
+        array_map([$this, 'oldName'], $rows);
+        \array_map([self::class, 'oldStatic'], $rows);
+        array_filter($rows, callback: [1 => 'oldName', 0 => $this]);
+        array_map([$this, $name], $rows);
+        $data = [$this, 'other'];
+        array_map($data, $rows);
+        return fn() => array_map([self::class, 'rebound'], $rows);
+    }
+    private function render() {}
+    private static function clean() {}
+}
+class Base {
+    function run($rows) { array_map([$this, 'hook'], $rows); }
+}
+class Child extends Base { function hook() {} }
+new Base();
+final class Proxy {
+    function __call($method, $args) {}
+    function run($rows) { array_map([$this, 'virtual'], $rows); }
+}";
+    let sites = |php: &str| {
+        fs::write(root.join("Formatter.php"), php).unwrap();
+        let review = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(review.status.success());
+        String::from_utf8(review.stdout)
+            .unwrap()
+            .lines()
+            .filter(|s| s.contains("No declaration found"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let broken = sites(source);
+    let repaired = sites(
+        &source
+            .replace("oldName", "render")
+            .replace("oldStatic", "clean"),
+    );
+    fs::write(
+        root.join("local.php"),
+        "<?php namespace App; function array_map($data, $rows) {}",
+    )
+    .unwrap();
+    let shadowed = sites(source);
+    fs::remove_dir_all(&root).unwrap();
+    let expected = [
+        r"Formatter.php:5:19: No declaration found for App\Formatter::oldName ($this callback).",
+        r"Formatter.php:6:20: No declaration found for App\Formatter::oldStatic (current class callback).",
+        r"Formatter.php:7:39: No declaration found for App\Formatter::oldName ($this callback).",
+    ];
+    assert_eq!(broken, expected);
+    assert!(repaired.is_empty());
+    assert_eq!(shadowed, expected[1..]);
+}

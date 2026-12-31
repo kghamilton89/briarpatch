@@ -253,6 +253,7 @@ impl Collector<'_> {
                 budget -= 1;
                 let scope = self.parsed.types[read.owner].name.clone();
                 self.parsed.callbacks.push(Callback {
+                    direct_array: false,
                     missing_method: false,
                     caller: site.caller,
                     owner: site.owner,
