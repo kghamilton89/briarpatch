@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: kghamilton89/briarpatch@2ab81bc3286b33d013a8cd53c1bacabf397363fb
+      - uses: kghamilton89/briarpatch@6834d31425512a2d854f6172b14397ae7e196c3b
         id: health
         with:
           report-only: 'true'
@@ -39,7 +39,7 @@ jobs:
 Commit both files and open a pull request. Look for warnings on the
 diff and [possible dead code](#dead-code-review) in the job summary.
 
-The workflow pins [Briarpatch v0.9.0-beta.2](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.2)
+The workflow pins [Briarpatch v0.9.0-beta.3](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.3)
 to the same commit as the [local install](../README.md#build-locally).
 To upgrade, review the changes and replace the commit after `@`.
 
@@ -62,7 +62,7 @@ For example, to try a baseline in a subdirectory without blocking merges
 on violations, use this step after checkout.
 
 ```yaml
-      - uses: kghamilton89/briarpatch@2ab81bc3286b33d013a8cd53c1bacabf397363fb
+      - uses: kghamilton89/briarpatch@6834d31425512a2d854f6172b14397ae7e196c3b
         id: health
         with:
           path: apps/api
