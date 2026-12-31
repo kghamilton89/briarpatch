@@ -104,3 +104,22 @@ selected files per revision. We selected one recent merged change per
 project, preferring the default branch. The replay measures local
 behaviour. Hosted runner integration, developer responses and the
 frequency of real defects remain unmeasured.
+
+## Upgrading from beta.1 to beta.2
+
+We repeated the comparison with the released source revisions for
+[beta.1](https://github.com/kghamilton89/briarpatch/commit/78d306b4fd42b09170da54cdcec85591975ff4c9)
+and [beta.2](https://github.com/kghamilton89/briarpatch/commit/2ab81bc3286b33d013a8cd53c1bacabf397363fb).
+
+For each pair above, start with fresh copies of the selected files and
+the same five limits. Generate the baseline on the parent with beta.1
+and copy it unchanged to the merge. Run both binaries on each revision
+with `check . --baseline --format json`. Compare exit codes and decoded
+reports. On the merge, repeat without `--baseline` to check findings
+that a saved allowance could hide.
+
+Beta.2 read all nine beta.1 baselines (1,252 entries). Both versions
+passed every parent and flagged the same three increases on Larastan.
+The exit codes and JSON objects matched in all 27 comparisons. This
+exercise covers the five function rules. It excludes duplication,
+reviewed exceptions and advisory review.
