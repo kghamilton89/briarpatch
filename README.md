@@ -100,6 +100,10 @@ briarpatch review .
 and calls built at runtime can hide real uses. These suggestions never block
 a pull request.
 
+[Share feedback](https://github.com/kghamilton89/briarpatch/issues/new?template=feedback.md)
+on your first run. One useful finding, false alarm or confusing step is
+enough. GitHub issues are public, so keep private code out of your report.
+
 ### Function health
 
 Create `briarpatch.toml` in your PHP project. Pick the limits that matter
