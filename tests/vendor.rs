@@ -66,6 +66,31 @@ $callback = Child::oldName(...);
     let default = review(&root, false, 0);
     assert!(!default.contains("No declaration found"), "{default}");
     let result = review(&root, true, 0);
+    let json = |options: &[&str], code| {
+        let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .args(options)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        assert!(output.stderr.is_empty());
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let flags = ["--with-vendor", "--format", "json"];
+    let report = json(&flags, 0);
+    assert_eq!(report, json(&["--format", "json", "--with-vendor"], 0));
+    assert_eq!(report["parsed"], 1);
+    assert_eq!(report["dependency_types"], 3);
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 4);
+    assert_eq!(
+        findings[1],
+        serde_json::json!({
+            "kind":"missing_method","path":"app.php","line":8,"column":19,
+            "class":"Child","name":"removed","origin":"$this callback"
+        })
+    );
     let sites: Vec<_> = result
         .lines()
         .filter(|l| l.contains("No declaration found"))
@@ -92,6 +117,10 @@ $callback = Child::oldName(...);
     assert!(!review(&root, true, 0).contains("No declaration found"));
     fs::write(&helpers, "<?php function (").unwrap();
     assert!(review(&root, true, 2).contains("review withheld"));
+    let incomplete = json(&flags, 2);
+    assert_eq!(incomplete["status"], "incomplete");
+    assert_eq!(incomplete["findings"], serde_json::json!([]));
+    assert!(incomplete.get("dependency_types").is_none());
     assert_eq!(review(&root, false, 0), default);
     fs::remove_dir_all(&root).unwrap();
 }

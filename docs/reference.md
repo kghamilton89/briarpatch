@@ -205,6 +205,35 @@ The [review is advisory in CI](ci.md#dead-code-review). It exits `0` on a
 complete scan or `2` with diagnostics and no candidates on an incomplete
 one. No configuration is required.
 
+### Give a review to a coding agent
+
+**Available after beta.2.** Run from the project root. Add `--with-vendor`
+if you have installed Composer dependencies.
+
+```sh
+briarpatch review . --format json > review.json
+```
+
+Check the exit code and `status` first. Exit `0` with `complete` means the
+scan finished. Exit `2` with `incomplete` means you need to address `errors`
+and rerun. Briarpatch withholds findings and hints and sets `uncertain`
+to `null` on incomplete scans.
+
+The report has `schema_version: 1` and `advisory: true`. Each item in
+`findings` has a `kind`, a `name`, a project-relative `path`, a one-based
+`line` and a one-based byte `column`.
+
+- For `missing_method`, check the call or callback described by `origin`.
+  For `laravel_action`, distinguish a `missing` method from `unresolved`
+  inheritance. Check `unindexed_parents` for files to inspect.
+- For `function`, check `possible_file_loads` whose `target` matches the
+  declaration path. For `private_method`, follow `private_callers` in the
+  same class and inspect any `possible_wrapper` before proposing a change.
+
+The report counts uncertain functions and private methods separately in
+`uncertain`. Ask the agent to verify callers and explain its evidence before
+removing anything.
+
 ### Check methods inherited from Composer packages
 
 **Available after beta.2.** Run this from a project with its Composer 2

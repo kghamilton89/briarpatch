@@ -1,4 +1,4 @@
-use super::{Format, Report, single_line};
+use super::{Format, Problem, Report, single_line};
 use crate::symbols::{
     Link,
     callables::{CallbackValue, FunctionReview, Reference},
@@ -6,10 +6,147 @@ use crate::symbols::{
     methods::{Lookup, Method, Operator, Receiver, UnindexedParent},
     private::{Reachability, Review},
 };
+use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 
+// Both renderers consume the same selection, ordering and evidence. Text
+// streams directly, while JSON retains only the advisory items and hints.
+enum Output<'a, 'report> {
+    Text(&'a mut dyn Write),
+    Json(&'a mut ReviewJson<'report>),
+}
+
+#[derive(Serialize)]
+struct ReviewJson<'a> {
+    schema_version: u32,
+    advisory: bool,
+    status: &'static str,
+    parsed: usize,
+    ignored: usize,
+    errors: &'a [Problem],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dependency_types: Option<usize>,
+    findings: Vec<Finding<'a>>,
+    unindexed_parents: Vec<ParentHint<'a>>,
+    possible_file_loads: Vec<FileLoad<'a>>,
+    uncertain: Option<Uncertain>,
+}
+
+#[derive(Serialize)]
+struct Uncertain {
+    functions: usize,
+    private_methods: usize,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Finding<'a> {
+    MissingMethod {
+        path: &'a str,
+        line: u32,
+        column: u32,
+        class: &'a str,
+        name: &'a str,
+        origin: String,
+    },
+    LaravelAction {
+        path: &'a str,
+        line: u32,
+        column: u32,
+        class: &'a str,
+        name: &'a str,
+        reason: &'static str,
+    },
+    Function {
+        path: &'a str,
+        line: u32,
+        column: u32,
+        name: &'a str,
+        reason: &'static str,
+    },
+    PrivateMethod {
+        path: &'a str,
+        line: u32,
+        column: u32,
+        class: &'a str,
+        name: &'a str,
+        reason: PrivateReason,
+        private_callers: Vec<Caller<'a>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        possible_wrapper: Option<Wrapper<'a>>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PrivateReason {
+    NoReferenceFound,
+    OnlySelfReference,
+    NoEntryPath,
+}
+
+#[derive(Serialize)]
+struct Caller<'a> {
+    name: &'a str,
+    line: u32,
+    column: u32,
+}
+
+#[derive(Serialize)]
+struct Wrapper<'a> {
+    path: &'a str,
+    line: u32,
+    column: u32,
+    wrapper: &'a str,
+}
+
+#[derive(Serialize)]
+struct ParentHint<'a> {
+    path: &'a str,
+    line: u32,
+    column: u32,
+    required_file: &'a str,
+    parent: &'a str,
+    unresolved_references: usize,
+}
+
+#[derive(Serialize)]
+struct FileLoad<'a> {
+    path: &'a str,
+    line: u32,
+    column: u32,
+    kind: &'static str,
+    target: &'a str,
+}
+
 impl Report {
+    pub(super) fn write_review_json(
+        &self,
+        out: &mut impl Write,
+        with_vendor: bool,
+    ) -> io::Result<()> {
+        let complete = self.errors.is_empty();
+        let mut review = ReviewJson {
+            schema_version: 1,
+            advisory: true,
+            status: if complete { "complete" } else { "incomplete" },
+            parsed: self.parsed,
+            ignored: self.ignored,
+            errors: &self.errors,
+            dependency_types: (complete && with_vendor).then_some(self.dependency_types),
+            findings: Vec::new(),
+            unindexed_parents: Vec::new(),
+            possible_file_loads: Vec::new(),
+            uncertain: None,
+        };
+        if complete {
+            self.project_review(&mut Output::Json(&mut review))?;
+        }
+        serde_json::to_writer(&mut *out, &review)?;
+        writeln!(out)
+    }
+
     pub(super) fn write_review(&self, out: &mut impl Write, format: Format) -> io::Result<()> {
         if !self.errors.is_empty() {
             let scope = if matches!(format, Format::PrivateMethods) {
@@ -22,7 +159,7 @@ impl Report {
                 "{scope} review withheld because the scan is incomplete."
             );
         }
-        if let Format::Review { with_vendor } = format {
+        if let Format::Review { with_vendor, .. } = format {
             if with_vendor {
                 writeln!(
                     out,
@@ -30,14 +167,27 @@ impl Report {
                     self.dependency_types
                 )?;
             }
-            self.write_missing_methods(out)?;
-            self.write_laravel_actions(out)?;
-            self.write_functions(out)?;
+            return self.project_review(&mut Output::Text(out));
         }
-        self.write_private_methods(out)
+        self.write_private_methods(&mut Output::Text(out))
+            .map(|_| ())
     }
 
-    fn write_missing_methods(&self, out: &mut impl Write) -> io::Result<()> {
+    fn project_review<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<()> {
+        self.write_missing_methods(out)?;
+        self.write_laravel_actions(out)?;
+        let functions = self.write_functions(out)?;
+        let private_methods = self.write_private_methods(out)?;
+        if let Output::Json(report) = out {
+            report.uncertain = Some(Uncertain {
+                functions,
+                private_methods,
+            });
+        }
+        Ok(())
+    }
+
+    fn write_missing_methods<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<()> {
         let calls = self
             .static_calls
             .iter()
@@ -127,21 +277,31 @@ impl Report {
         let mut sites: Vec<_> = direct.chain(callbacks).collect();
         sites.sort_unstable_by_key(|(path, line, column, ..)| (*path, *line, *column));
         for (path, line, column, class, name, origin) in sites {
-            writeln!(
-                out,
-                "{}:{line}:{column}: No declaration found for {}::{} ({}).",
-                single_line(path),
-                single_line(class),
-                single_line(name),
-                single_line(&origin)
-            )?;
+            match out {
+                Output::Json(report) => report.findings.push(Finding::MissingMethod {
+                    path,
+                    line,
+                    column,
+                    class,
+                    name,
+                    origin,
+                }),
+                Output::Text(out) => writeln!(
+                    out,
+                    "{}:{line}:{column}: No declaration found for {}::{} ({}).",
+                    single_line(path),
+                    single_line(class),
+                    single_line(name),
+                    single_line(&origin)
+                )?,
+            }
         }
         Ok(())
     }
 
-    fn write_parent_hints(
-        &self,
-        out: &mut impl Write,
+    fn write_parent_hints<'a>(
+        &'a self,
+        out: &mut Output<'_, 'a>,
         lookups: impl Iterator<Item = Lookup>,
     ) -> io::Result<()> {
         // External parents are common. Only point to a matching local require
@@ -194,19 +354,29 @@ impl Report {
             }
         }
         for ((source, line, column, path, parent), count) in hints {
-            writeln!(
-                out,
-                "{}:{line}:{column}: Check required file {}. Parent {} was not indexed ({count} unresolved method reference{}).",
-                single_line(source),
-                single_line(path),
-                single_line(parent),
-                if count == 1 { "" } else { "s" }
-            )?;
+            match out {
+                Output::Json(report) => report.unindexed_parents.push(ParentHint {
+                    path: source,
+                    line,
+                    column,
+                    required_file: path,
+                    parent,
+                    unresolved_references: count,
+                }),
+                Output::Text(out) => writeln!(
+                    out,
+                    "{}:{line}:{column}: Check required file {}. Parent {} was not indexed ({count} unresolved method reference{}).",
+                    single_line(source),
+                    single_line(path),
+                    single_line(parent),
+                    if count == 1 { "" } else { "s" }
+                )?,
+            }
         }
         Ok(())
     }
 
-    fn write_laravel_actions(&self, out: &mut impl Write) -> io::Result<()> {
+    fn write_laravel_actions<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<()> {
         for site in &self.laravel_actions {
             let action = &site.item;
             let (Some(review), Receiver::Named { name: controller }, Some(method)) =
@@ -214,26 +384,37 @@ impl Report {
             else {
                 continue;
             };
-            let reason = match review {
-                ActionReview::Missing => "no method declaration found",
-                ActionReview::Unresolved => {
-                    "could not verify the method because a parent or trait was unresolved"
-                }
+            let (reason, description) = match review {
+                ActionReview::Missing => ("missing", "no method declaration found"),
+                ActionReview::Unresolved => (
+                    "unresolved",
+                    "could not verify the method because a parent or trait was unresolved",
+                ),
             };
-            writeln!(
-                out,
-                "{}:{}:{}: Laravel route to {}::{} — {reason}.",
-                single_line(&site.path),
-                action.line,
-                action.column,
-                single_line(controller),
-                single_line(method)
-            )?;
+            match out {
+                Output::Json(report) => report.findings.push(Finding::LaravelAction {
+                    path: &site.path,
+                    line: action.line,
+                    column: action.column,
+                    class: controller,
+                    name: method,
+                    reason,
+                }),
+                Output::Text(out) => writeln!(
+                    out,
+                    "{}:{}:{}: Laravel route to {}::{} — {description}.",
+                    single_line(&site.path),
+                    action.line,
+                    action.column,
+                    single_line(controller),
+                    single_line(method)
+                )?,
+            }
         }
         Ok(())
     }
 
-    fn write_functions(&self, out: &mut impl Write) -> io::Result<()> {
+    fn write_functions<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<usize> {
         let mut candidates = 0;
         let mut uncertain = 0;
         let mut candidate_files = HashSet::new();
@@ -248,14 +429,23 @@ impl Report {
                     if !site.path.contains(char::REPLACEMENT_CHARACTER) {
                         candidate_files.insert(site.path.as_str());
                     }
-                    writeln!(
-                        out,
-                        "{}:{}:{}: {}() — No recognised reference in this scan.",
-                        single_line(&site.path),
-                        function.line,
-                        function.column,
-                        single_line(&function.name)
-                    )?;
+                    match out {
+                        Output::Json(report) => report.findings.push(Finding::Function {
+                            path: &site.path,
+                            line: function.line,
+                            column: function.column,
+                            name: &function.name,
+                            reason: "no_reference_found",
+                        }),
+                        Output::Text(out) => writeln!(
+                            out,
+                            "{}:{}:{}: {}() — No recognised reference in this scan.",
+                            single_line(&site.path),
+                            function.line,
+                            function.column,
+                            single_line(&function.name)
+                        )?,
+                    }
                 }
                 None => return Err(io::Error::other("Missing function review.")),
             }
@@ -267,31 +457,42 @@ impl Report {
                 && target != site.path
                 && candidate_files.contains(target)
             {
+                match out {
+                    Output::Json(report) => report.possible_file_loads.push(FileLoad {
+                        path: &site.path,
+                        line: link.line,
+                        column: link.column,
+                        kind: link.kind,
+                        target,
+                    }),
+                    Output::Text(out) => writeln!(
+                        out,
+                        "  Possible file load at {}:{}:{} — {} {}",
+                        single_line(&site.path),
+                        link.line,
+                        link.column,
+                        link.kind,
+                        single_line(target)
+                    )?,
+                }
+            }
+        }
+        if let Output::Text(out) = out {
+            writeln!(
+                out,
+                "Named functions for review (advisory): {candidates}, uncertain: {uncertain}"
+            )?;
+            if candidates > 0 {
                 writeln!(
                     out,
-                    "  Possible file load at {}:{}:{} — {} {}",
-                    single_line(&site.path),
-                    link.line,
-                    link.column,
-                    link.kind,
-                    single_line(target)
+                    "Check public APIs, dynamic calls and framework hooks before removing functions."
                 )?;
             }
         }
-        writeln!(
-            out,
-            "Named functions for review (advisory): {candidates}, uncertain: {uncertain}"
-        )?;
-        if candidates > 0 {
-            writeln!(
-                out,
-                "Check public APIs, dynamic calls and framework hooks before removing functions."
-            )?;
-        }
-        Ok(())
+        Ok(uncertain)
     }
 
-    fn write_private_methods(&self, out: &mut impl Write) -> io::Result<()> {
+    fn write_private_methods<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<usize> {
         let symbols = self
             .symbols
             .as_deref()
@@ -339,74 +540,110 @@ impl Report {
                     } => continue,
                 };
                 candidates += 1;
-                write_candidate(out, &symbol.path, class, methods, index, callers)?;
-                if !wrappers.is_empty() {
+                let wrapper = if wrappers.is_empty() {
+                    None
+                } else {
                     let name = method.name.to_ascii_lowercase();
-                    if let Some(site) = wrappers
+                    wrappers
                         .get(&(name.clone(), Some(class.to_ascii_lowercase())))
                         .or_else(|| wrappers.get(&(name, None)))
-                    {
-                        writeln!(
-                            out,
-                            "  Possible reflection wrapper {} at {}:{}:{} (same method name, target unknown)",
-                            single_line(&site.item.wrapper),
-                            single_line(&site.path),
-                            site.item.line,
-                            site.item.column
-                        )?;
-                    }
-                }
+                        .map(|site| Wrapper {
+                            path: &site.path,
+                            line: site.item.line,
+                            column: site.item.column,
+                            wrapper: &site.item.wrapper,
+                        })
+                };
+                write_candidate(out, &symbol.path, class, methods, index, callers, wrapper)?;
             }
         }
-        writeln!(
-            out,
-            "Private methods for review (advisory): {candidates}, uncertain: {uncertain}"
-        )?;
-        if candidates > 0 {
+        if let Output::Text(out) = out {
             writeln!(
                 out,
-                "Check for naming mistakes, indirect calls and framework hooks before removing code."
+                "Private methods for review (advisory): {candidates}, uncertain: {uncertain}"
             )?;
+            if candidates > 0 {
+                writeln!(
+                    out,
+                    "Check for naming mistakes, indirect calls and framework hooks before removing code."
+                )?;
+            }
         }
-        Ok(())
+        Ok(uncertain)
     }
 }
 
-fn write_candidate(
-    out: &mut impl Write,
-    path: &str,
-    class: &str,
-    methods: &[Method],
+fn write_candidate<'a>(
+    out: &mut Output<'_, 'a>,
+    path: &'a str,
+    class: &'a str,
+    methods: &'a [Method],
     index: usize,
     callers: &[usize],
+    possible_wrapper: Option<Wrapper<'a>>,
 ) -> io::Result<()> {
     let method = &methods[index];
-    write!(
-        out,
-        "{}:{}:{}: {}::{} — ",
-        single_line(path),
-        method.line,
-        method.column,
-        single_line(class),
-        single_line(&method.name),
-    )?;
-    match callers {
-        [] => return writeln!(out, "No recognised reference."),
-        [only] if *only == index => return writeln!(out, "Only referenced by itself."),
-        _ => writeln!(
-            out,
-            "No entry path from outside this private chain or cycle."
-        )?,
-    }
-    for &caller in callers {
-        let caller = &methods[caller];
-        writeln!(
-            out,
-            "  Referenced by {} (declared at {}:{})",
-            single_line(&caller.name),
-            caller.line,
-            caller.column
-        )?;
+    let (reason, description) = match callers {
+        [] => (PrivateReason::NoReferenceFound, "No recognised reference."),
+        [only] if *only == index => (
+            PrivateReason::OnlySelfReference,
+            "Only referenced by itself.",
+        ),
+        _ => (
+            PrivateReason::NoEntryPath,
+            "No entry path from outside this private chain or cycle.",
+        ),
+    };
+    let callers = callers.iter().map(|&i| &methods[i]);
+    match out {
+        Output::Json(report) => report.findings.push(Finding::PrivateMethod {
+            path,
+            line: method.line,
+            column: method.column,
+            class,
+            name: &method.name,
+            reason,
+            private_callers: callers
+                .map(|m| Caller {
+                    name: &m.name,
+                    line: m.line,
+                    column: m.column,
+                })
+                .collect(),
+            possible_wrapper,
+        }),
+        Output::Text(out) => {
+            writeln!(
+                out,
+                "{}:{}:{}: {}::{} — {description}",
+                single_line(path),
+                method.line,
+                method.column,
+                single_line(class),
+                single_line(&method.name),
+            )?;
+            if matches!(reason, PrivateReason::NoEntryPath) {
+                for caller in callers {
+                    writeln!(
+                        out,
+                        "  Referenced by {} (declared at {}:{})",
+                        single_line(&caller.name),
+                        caller.line,
+                        caller.column
+                    )?;
+                }
+            }
+            if let Some(hint) = possible_wrapper {
+                writeln!(
+                    out,
+                    "  Possible reflection wrapper {} at {}:{}:{} (same method name, target unknown)",
+                    single_line(hint.wrapper),
+                    single_line(hint.path),
+                    hint.line,
+                    hint.column
+                )?;
+            }
+        }
     }
     Ok(())
 }
