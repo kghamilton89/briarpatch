@@ -180,6 +180,11 @@ A complete review exits `0` regardless of the candidate count. An incomplete
 review withholds the list and exits `2`. Let that failure reach CI so a
 broken scan is visible. The review needs no rule configuration.
 
+Check the scan directory before acting on a candidate. For example,
+a scan of `src/` can miss calls in a test bootstrap at the repository
+root. If the job checks a subdirectory, run `briarpatch review .` from
+the repository root as a second check.
+
 Keep removal decisions with a reviewer. An [indirect call](../research/private-methods.md#enforcement-decision)
 can make a whole chain of live methods appear unused. The candidate list
 does not affect `check`, baselines or exceptions.
