@@ -104,7 +104,20 @@ impl Collector<'_> {
                 self.tables
                     .read(self.scope, expr, self.parsed.callbacks.len());
             }
+            if builtin == "Closure::fromCallable"
+                && matches!(
+                    value,
+                    CallbackValue::Method {
+                        receiver: Receiver::Dynamic,
+                        name: Some(_),
+                        ..
+                    }
+                )
+            {
+                self.instance_callback(expr, self.parsed.callbacks.len());
+            }
             self.parsed.callbacks.push(Callback {
+                missing_method: false,
                 table_entry: None,
                 bounded_table: false,
                 caller: self.scope.method,

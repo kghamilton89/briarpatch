@@ -4884,3 +4884,84 @@ new class extends Plugin { function hook() {} };
     assert_eq!(sites(caller), expected);
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn private_static_callback_receivers_require_consistent_writes_across_the_class() {
+    let root = std::env::temp_dir().join(format!("briarpatch-static-instance-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php
+namespace App;
+final class Listener {
+    private static $one;
+    public static function register() {
+        if (self::$one === null) { self::$one = new self(); }
+        self::$one->ready = true;
+        return \Closure::fromCallable([self::$one, 'listen']);
+    }
+    private function listen() {}
+    public static function current() { return self::$one; }
+}";
+    let scan = |php: &str| {
+        fs::write(root.join("Listener.php"), php).unwrap();
+        let report = symbols(&root, 0);
+        let review = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(review.status.success());
+        (report, String::from_utf8(review.stdout).unwrap())
+    };
+    let (original, clean) = scan(source);
+    let broken = source.replace("function listen", "function renamed");
+    let (changed, warning) = scan(&broken);
+    for extra in [
+        "function swap($other) { self::$one = $other; }",
+        "function alias() { $alias =& self::$one; }",
+        "function swap($key, $other) { self::$$key = $other; }",
+        "function swap() { replace(self::$one); }",
+        "function &reference() { return self::$one; }",
+    ] {
+        let (unknown, review) =
+            scan(&broken.replace("private function", &format!("{extra} private function")));
+        assert_eq!(
+            unknown["callback_arguments"][0]["status"], "dynamic",
+            "{extra}"
+        );
+        assert!(!review.contains("No declaration found"), "{extra}");
+    }
+    for other in [
+        broken.replace("private static", "public static"),
+        broken.replace("final class", "class"),
+        broken.replace("new self()", "new Other()"),
+        broken.replace(r"return \Closure", r"return fn() => \Closure"),
+        broken.replace("private static", "use OtherTrait; private static"),
+        broken.replace("private static $one;", "private static $one = 'Other';"),
+    ] {
+        let (unknown, review) = scan(&other);
+        assert_eq!(
+            unknown["callback_arguments"][0]["status"], "dynamic",
+            "{other}"
+        );
+        assert!(!review.contains("No declaration found"), "{other}");
+    }
+    let (_, magic) = scan(
+        &broken
+            .replace("function renamed()", "function __call($key, $args)")
+            .replace("private function", "public function"),
+    );
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(original["callback_arguments"][0]["status"], "candidate");
+    assert_eq!(
+        original["callback_arguments"][0]["receiver"]["kind"],
+        "static_instance"
+    );
+    assert_eq!(
+        original["symbols"][0]["methods"][1]["private_review"]["reachability"],
+        "entry_path"
+    );
+    assert!(!clean.contains("No declaration found"));
+    assert_eq!(changed["callback_arguments"][0]["status"], "not_found");
+    assert!(warning.contains(r"Listener.php:8:39: No declaration found for App\Listener::listen (self::$one callback)."), "{warning}");
+    assert!(!magic.contains("No declaration found"));
+}

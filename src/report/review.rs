@@ -1,6 +1,6 @@
 use super::{Format, Report, single_line};
 use crate::symbols::{
-    callables::{FunctionReview, Reference},
+    callables::{CallbackValue, FunctionReview, Reference},
     methods::{Method, Operator, Receiver},
     private::{Reachability, Review},
 };
@@ -44,29 +44,62 @@ impl Report {
                 };
                 Some((&site.path, call, "callable"))
             });
-        let mut sites: Vec<_> = calls
-            .chain(references)
-            .filter(|(_, call, _)| call.missing_method)
-            .collect();
-        sites.sort_unstable_by_key(|(path, call, _)| (*path, call.line, call.column));
-        for (path, call, kind) in sites {
+        let direct = calls.chain(references).filter_map(|(path, call, kind)| {
+            if !call.missing_method {
+                return None;
+            }
             let (class, prefix) = match (&call.receiver, &call.operator) {
                 (Receiver::Current { scope: Some(class) }, _) => (class, "self::"),
                 (Receiver::This { scope: Some(class) }, Operator::Nullsafe) => (class, "$this?->"),
                 (Receiver::This { scope: Some(class) }, _) => (class, "$this->"),
-                _ => continue,
+                _ => return None,
             };
-            if let Some(name) = &call.name {
-                writeln!(
-                    out,
-                    "{}:{}:{}: No declaration found for {}::{} ({prefix} {kind}).",
-                    single_line(path),
-                    call.line,
-                    call.column,
-                    single_line(class),
-                    single_line(name)
-                )?;
+            Some((
+                path,
+                call.line,
+                call.column,
+                class,
+                call.name.as_ref()?,
+                format!("{prefix} {kind}"),
+            ))
+        });
+        let callbacks = self.callables.callback_arguments.iter().filter_map(|site| {
+            let callback = &site.item;
+            if !callback.missing_method {
+                return None;
             }
+            let CallbackValue::Method {
+                receiver:
+                    Receiver::StaticInstance {
+                        name: class,
+                        property,
+                    },
+                name: Some(name),
+                ..
+            } = &callback.value
+            else {
+                return None;
+            };
+            Some((
+                &site.path,
+                callback.line,
+                callback.column,
+                class,
+                name,
+                format!("self::${property} callback"),
+            ))
+        });
+        let mut sites: Vec<_> = direct.chain(callbacks).collect();
+        sites.sort_unstable_by_key(|(path, line, column, ..)| (*path, *line, *column));
+        for (path, line, column, class, name, origin) in sites {
+            writeln!(
+                out,
+                "{}:{line}:{column}: No declaration found for {}::{} ({}).",
+                single_line(path),
+                single_line(class),
+                single_line(name),
+                single_line(&origin)
+            )?;
         }
         Ok(())
     }

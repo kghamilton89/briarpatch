@@ -100,6 +100,28 @@ another instance can be assigned. Keep ambiguous receivers advisory.
   original call sites were flagged. The score above uses the original
   exclusion rule.
 
+## Follow-up on private static instances
+
+After tracing `Closure::fromCallable` on a private static instance, the
+same replay caught **114/125 (91.2%)**. All three gains came from the
+same Sentry class. This is a follow-up on known misses. Preserve the
+original 111/125 result as the first score on new projects.
+
+| Signal | First run | Follow-up |
+| --- | ---: | ---: |
+| Original methods traced to an entry path | 122/125 | 125/125 |
+| Original methods flagged as unused | 0/125 | 0/125 |
+| Renamed declarations flagged | 97/125 | 97/125 |
+| Exact uses flagged | 66/125 | 69/125 |
+| Direct calls with either signal | 67/73 | 67/73 |
+| Callbacks with either signal | 44/52 | 47/52 |
+
+The three new warnings point to callback arrays at lines 189, 233 and
+254 of `src/ErrorHandler.php` in the pinned Sentry sample. Their renamed
+declarations remain uncertain. The original methods now have recognised
+callers. Both individual and combined changes agreed. The older study
+remained at 62/64.
+
 ## Reproduce
 
 Run from the repository root with Python 3.12 and the pinned Rust
@@ -120,3 +142,7 @@ while read -r sample repo revision source digest; do
 done < research/calibration/replication.txt
 python3.12 -B research/calibration/linked.py "$study" --replication --binary "$study/build/release/briarpatch"
 ```
+
+For the follow-up, keep the same archives, build the current checkout
+with `cargo build --locked --release` and run
+`python3.12 -B research/calibration/linked.py "$study" --replication`.

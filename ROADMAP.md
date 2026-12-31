@@ -50,6 +50,8 @@ while still failing incomplete scans.
   changes across 15 projects. Declaration review caught 97 and exact
   call-site warnings caught 66, with 52 in common. None of the 125
   original methods was flagged. One incomplete project was excluded.
+  [Tracing private static instances](research/replication.md#follow-up-on-private-static-instances)
+  added three callback warnings for 114/125 on the same sample.
 - A [callback study on ten more projects](research/callback-holdout.md)
   found no change to the private review lists across 9,233 files.
   Controlled changes exposed four missed links when a local variable

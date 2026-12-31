@@ -154,6 +154,8 @@ pub struct TableEntry {
 #[derive(Serialize)]
 pub struct Callback {
     #[serde(skip)]
+    pub(crate) missing_method: bool,
+    #[serde(skip)]
     pub caller: Option<(u32, u32)>,
     #[serde(skip)]
     pub owner: Option<(u32, u32)>,
@@ -288,6 +290,11 @@ impl Evidence {
                     lookup,
                 } => {
                     *lookup = receiver.lookup(name.as_deref(), symbols, types);
+                    if *lookup == Lookup::NotFound
+                        && let Receiver::StaticInstance { name, .. } = &*receiver
+                    {
+                        site.item.missing_method = receiver.no_magic_fallback(name, symbols, types);
+                    }
                 }
             }
         }

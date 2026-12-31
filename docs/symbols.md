@@ -192,6 +192,33 @@ final class Receipt {
 Here the review points to `format` on line 4. Check for an optional hook
 or a subclass outside the scan before changing the caller.
 
+### Callbacks on a private static instance
+
+A renamed method can leave an old name inside a callback array.
+
+```php
+<?php
+final class Listener {
+    private static $one;
+    public static function register() {
+        if (self::$one === null) { self::$one = new self(); }
+        return \Closure::fromCallable([self::$one, 'listen']);
+    }
+    private function receive() {}
+}
+```
+
+Here `briarpatch review .` points to the array on line 6. Check whether
+`listen` should be `receive`. The symbols report identifies a
+`static_instance` receiver with class `name` and `property`.
+
+This check covers a literal pair passed to `Closure::fromCallable` in a
+final class. Briarpatch looks for an earlier assignment of `new self()`
+to the private static property in the same method. Another possible
+write or reference alias anywhere in the class can prevent the match.
+The warning has the same magic method safeguards as a direct call.
+It cannot establish which branch ran or whether the property was set.
+
 ## Trait conflicts and aliases
 
 Consider two traits that both provide `label`. Save this as a separate
