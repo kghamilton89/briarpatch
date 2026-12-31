@@ -18,6 +18,10 @@ pub enum Outcome {
 }
 
 pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
+    scan_excluding(root, analysis, None)
+}
+
+pub fn scan_excluding(root: &Path, analysis: Analysis<'_>, excluded: Option<&Path>) -> Vec<Entry> {
     let symbols = matches!(analysis, Analysis::Symbols(_));
     let mut parser = Parser::new(analysis);
     let mut results = Vec::new();
@@ -49,10 +53,12 @@ pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
                 Err(error) => Outcome::Failed(error.to_string()),
                 Ok(kind) if kind.is_symlink() => Outcome::Ignored("symlink"),
                 Ok(kind) if kind.is_dir() => {
-                    if !matches!(
-                        entry.file_name().to_str(),
-                        Some(".git" | "vendor" | "node_modules")
-                    ) {
+                    if Some(path.as_path()) != excluded
+                        && !matches!(
+                            entry.file_name().to_str(),
+                            Some(".git" | "vendor" | "node_modules")
+                        )
+                    {
                         pending.push(path);
                         continue;
                     }

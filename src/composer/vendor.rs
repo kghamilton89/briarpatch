@@ -13,7 +13,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const INSTALLED: &str = "vendor/composer/installed.json";
+pub(crate) fn directory(manifest: Option<&Value>) -> Result<String, String> {
+    let Some(value) = manifest.and_then(|m| m["config"].get("vendor-dir")) else {
+        return Ok("vendor".into());
+    };
+    match Directory::parse(value) {
+        Ok(Directory::Local(path)) if !path.is_empty() => Ok(path.trim_end_matches('/').into()),
+        _ => Err("expected a project-relative directory for config.vendor-dir".into()),
+    }
+}
 
 // Match components against directory entries, even on case-insensitive
 // filesystems. Manifest strings never supply a path to open directly.
@@ -68,7 +76,7 @@ impl Snapshot {
 
 type Prefixes = HashMap<String, Option<String>>;
 
-fn prefixes(path: &Path) -> Result<Prefixes, String> {
+fn prefixes(path: &Path, vendor: &str) -> Result<Prefixes, String> {
     let bytes = fs::read(path).map_err(|err| err.to_string())?;
     let installed: Value = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
     let packages = installed["packages"]
@@ -83,7 +91,7 @@ fn prefixes(path: &Path) -> Result<Prefixes, String> {
             // A shared prefix, multiple directories or a custom install
             // location leaves no unique conventional package to inspect.
             let dir = match dirs.as_slice() {
-                [Directory::Local(dir)] if ordinary => Some(format!("vendor/{name}/{dir}")),
+                [Directory::Local(dir)] if ordinary => Some(format!("{vendor}/{name}/{dir}")),
                 _ => None,
             };
             prefixes
@@ -128,14 +136,16 @@ fn required(edge: &Relation<Link>, owner: Kind) -> Option<Kind> {
 
 pub(crate) fn link(
     root: &Path,
+    vendor: &str,
     symbols: &mut Vec<Symbol>,
     project: &TypeIndex,
 ) -> Result<usize, String> {
     let mut snapshot = Snapshot::default();
+    let metadata = format!("{vendor}/composer/installed.json");
     let installed = snapshot
-        .file(root, INSTALLED)?
-        .ok_or("expected a regular Composer 2 vendor/composer/installed.json")?;
-    let prefixes = prefixes(&installed).map_err(|err| format!("{INSTALLED}: {err}"))?;
+        .file(root, &metadata)?
+        .ok_or_else(|| format!("expected a regular Composer 2 {metadata}"))?;
+    let prefixes = prefixes(&installed, vendor).map_err(|err| format!("{metadata}: {err}"))?;
     let mut hints = ProjectHints::default();
     let mut parser = Parser::new(Analysis::Symbols(&mut hints));
     let mut seen = HashSet::new();

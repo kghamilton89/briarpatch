@@ -197,10 +197,10 @@ impl Files<'_> {
     }
 }
 
-pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
+pub fn manifest(root: &Path) -> Result<Option<Value>, String> {
     let path = root.join("composer.json");
     match fs::symlink_metadata(&path) {
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Evidence::default()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err.to_string()),
         Ok(meta) if !meta.is_file() => return Err("expected a regular manifest file".into()),
         Ok(_) => {}
@@ -210,6 +210,13 @@ pub fn inspect(root: &Path, entries: &[Entry]) -> Result<Evidence, String> {
     if !manifest.is_object() {
         return Err("expected a Composer manifest object".into());
     }
+    Ok(Some(manifest))
+}
+
+pub fn inspect(manifest: Option<Value>, entries: &[Entry]) -> Result<Evidence, String> {
+    let Some(manifest) = manifest else {
+        return Ok(Evidence::default());
+    };
     let production = mappings(&manifest, "autoload")?;
     let dev = mappings(&manifest, "autoload-dev")?;
     let rules = autoload::Rules::parse(&manifest, "autoload")?;

@@ -120,9 +120,21 @@ impl Report {
         } else {
             None
         };
+        // Discovery and lookup must agree on which tree belongs to Composer.
+        let mut vendor = None;
+        let manifest = composer::manifest(root).and_then(|value| {
+            if matches!(format, Format::Review { with_vendor: true }) {
+                vendor = Some(composer::vendor::directory(value.as_ref())?);
+            }
+            Ok(value)
+        });
         let mut callables = callables::Evidence::default();
-        let mut entries = project::scan(root, Analysis::Symbols(&mut callables.hints));
-        let composer = match composer::inspect(root, &entries) {
+        let mut entries = project::scan_excluding(
+            root,
+            Analysis::Symbols(&mut callables.hints),
+            vendor.as_deref().map(Path::new),
+        );
+        let composer = match manifest.and_then(|value| composer::inspect(value, &entries)) {
             Ok(evidence) => evidence,
             Err(error) => {
                 entries.push(Entry {
@@ -220,8 +232,8 @@ impl Report {
             }
             wrapper_calls.retain(|site| site.item.plausible(&symbols, &types));
             callables.possible_wrapper_calls = wrapper_calls;
-            if matches!(format, Format::Review { with_vendor: true }) {
-                match composer::vendor::link(root, &mut symbols, &types) {
+            if let Some(vendor) = vendor {
+                match composer::vendor::link(root, &vendor, &mut symbols, &types) {
                     Ok(count) => {
                         report.dependency_types = count;
                         if count != 0 {
@@ -230,9 +242,7 @@ impl Report {
                     }
                     Err(message) => {
                         report.status = Status::Incomplete;
-                        report
-                            .errors
-                            .push(Problem::new("vendor".into(), None, message));
+                        report.errors.push(Problem::new(vendor, None, message));
                     }
                 }
             }

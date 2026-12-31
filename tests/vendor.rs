@@ -147,3 +147,75 @@ fn ambiguous_or_unsafe_composer_paths_cannot_supply_a_parent() {
     }
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn configured_vendor_directory_is_used_for_both_discovery_and_lookup() {
+    let root = std::env::temp_dir().join(format!("briarpatch-vendor-dir-{}", process::id()));
+    let deps = root.join("libraries/deps");
+    fs::create_dir_all(deps.join("composer")).unwrap();
+    fs::create_dir_all(deps.join("acme/lib/src")).unwrap();
+    fs::create_dir_all(root.join("vendor/composer")).unwrap();
+    fs::write(
+        root.join("vendor/composer/installed.json"),
+        r#"{"packages":[]}"#,
+    )
+    .unwrap();
+    fs::write(
+        deps.join("composer/installed.json"),
+        r#"{"packages":[
+        {"name":"acme/lib","install-path":"../acme/lib","autoload":{"psr-4":{"Lib\\":"src/"}}}
+    ]}"#,
+    )
+    .unwrap();
+    fs::write(
+        deps.join("acme/lib/src/Base.php"),
+        r"<?php namespace Lib; class Base { static function kept() {} }",
+    )
+    .unwrap();
+    fs::write(deps.join("unrelated.php"), "<?php function (").unwrap();
+    fs::write(
+        root.join("libraries/app.php"),
+        r"<?php class Child extends Lib\Base {} Child::kept(); Child::gone();",
+    )
+    .unwrap();
+
+    let configure = |dir: &str| {
+        fs::write(
+            root.join("composer.json"),
+            serde_json::json!({"config":{"vendor-dir":dir}}).to_string(),
+        )
+        .unwrap();
+    };
+    configure("./libraries/deps/");
+    let result = review(&root, true, 0);
+    assert!(
+        result.contains("Child::gone") && !result.contains("Child::kept"),
+        "{result}"
+    );
+    assert!(result.contains("PHP files parsed: 1"), "{result}");
+    assert!(review(&root, false, 2).contains("review withheld"));
+
+    fs::rename(&deps, root.join("libraries/vendor")).unwrap();
+    configure("libraries/vendor");
+    assert_eq!(review(&root, true, 0), result);
+    assert!(!review(&root, false, 0).contains("Child::gone"));
+    for dir in [
+        "",
+        ".",
+        "/vendor",
+        "libraries/../vendor",
+        "missing",
+        "libraries/VENDOR",
+    ] {
+        configure(dir);
+        assert!(review(&root, true, 2).contains("review withheld"), "{dir}");
+        assert!(!review(&root, false, 0).contains("Child::gone"));
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("libraries", root.join("alias")).unwrap();
+        configure("alias/vendor");
+        assert!(review(&root, true, 2).contains("review withheld"));
+    }
+    fs::remove_dir_all(&root).unwrap();
+}

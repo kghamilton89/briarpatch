@@ -718,7 +718,10 @@ project's calls, first-class callables and callback arrays. Dependency calls
 and function hints stay out of the project. The PHP file count still describes
 the project scan. Report loaded dependency types separately.
 
-Read Composer 2 metadata at the fixed `vendor/composer/installed.json` path.
+Read the root manifest once. With the option enabled, exclude the exact
+project-relative `config.vendor-dir` (default `vendor`) from discovery.
+Use that same directory for Composer 2 `composer/installed.json` and package
+sources. Never fall back to a potentially stale install at the default path.
 Require a conventional package installation and an unambiguous directory for
 the longest matching nonempty PSR-4 prefix. Match each component against
 directory entries with exact spelling, refuse symlinks and require regular
