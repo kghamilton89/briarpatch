@@ -1,7 +1,8 @@
 //! Collect call sites only for bindings that survive a whole-body check.
 //! A later write could reach an earlier invocation through a loop.
 use super::{
-    Collector, Expr, ExprKind, NameContext, NameResolver, ResolvedName, callbacks, unwrapped,
+    Collector, Expr, ExprKind, NameContext, NamePattern, NameResolver, ResolvedName, callbacks,
+    method_pattern, unwrapped,
 };
 use php_ast::{
     Arg, ArgKind, AssignOp, BinaryOp, Block, BuiltinType, CallableCreateKind, CatchClause, Param,
@@ -18,21 +19,22 @@ pub(super) enum Body<'arena, 'src> {
 
 impl Collector<'_> {
     pub(super) fn collect_bindings(&mut self, params: &[Param<'_, '_>], body: Body<'_, '_>) {
+        let review_private = matches!(body, Body::Method(_))
+            && self
+                .scope
+                .owner
+                .is_some_and(|i| self.parsed.types[i].hints.tracks_names());
         let mut uses = Uses {
             names: &self.names,
             captures: Vec::new(),
             bindings: HashMap::new(),
             depth: 0,
+            track_method_names: review_private,
         };
-        let review_closures = matches!(body, Body::Method(_))
-            && self
-                .scope
-                .owner
-                .is_some_and(|i| self.parsed.types[i].hints.tracks_names());
         // Only seed local assignments in methods. A closure may already
         // have captured a variable by reference.
         if let Body::Method(block) = body {
-            uses.seed_locals(block, review_closures.then_some(self));
+            uses.seed_locals(block, review_private.then_some(self));
         }
         for param in params {
             let Some(name) = param.name.as_str() else {
@@ -43,7 +45,7 @@ impl Collector<'_> {
             if !param.by_ref
                 && !param.variadic
                 && !NON_LOCALS.contains(&name)
-                && let Some(binding) = self.parameter_binding(param, review_closures)
+                && let Some(binding) = self.parameter_binding(param, review_private)
             {
                 uses.bindings.insert(name, binding);
             }
@@ -51,7 +53,7 @@ impl Collector<'_> {
         if uses.bindings.is_empty() {
             return;
         }
-        if review_closures {
+        if review_private {
             uses.collect_captures();
         }
         if uses.visit_body(body).is_break() {
@@ -60,6 +62,10 @@ impl Collector<'_> {
         for binding in uses.bindings.into_values() {
             match binding {
                 Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
+                Binding::MethodName { pattern, calls, .. } => {
+                    self.method_patterns
+                        .extend(calls.into_iter().map(|pos| (pos, pattern)));
+                }
                 Binding::Callback { calls, .. } => {
                     for (pos, value) in calls {
                         if let Some(target) = self.stable_callback(value) {
@@ -78,7 +84,7 @@ impl Collector<'_> {
     fn parameter_binding(
         &self,
         param: &Param<'_, '_>,
-        review_closures: bool,
+        review_private: bool,
     ) -> Option<Binding<'static>> {
         let hint = param.type_hint.as_ref()?;
         // Null cannot supply a private method name. Any other union
@@ -96,7 +102,7 @@ impl Collector<'_> {
             self.declared_type(hint)?
         };
         if class.eq_ignore_ascii_case("Closure") {
-            return review_closures.then(|| Binding::closure(param.name.span));
+            return review_private.then(|| Binding::closure(param.name.span));
         }
         Some(Binding::Parameter {
             class,
@@ -142,6 +148,12 @@ enum Binding<'a> {
         calls: Vec<(u32, &'a Expr<'a, 'a>)>,
         fallback: Option<String>,
     },
+    MethodName {
+        span: Span,
+        block_end: u32,
+        pattern: NamePattern,
+        calls: Vec<u32>,
+    },
     Closure {
         span: Span,
         calls: Vec<u32>,
@@ -155,7 +167,7 @@ enum Binding<'a> {
 impl Binding<'_> {
     fn is_assignment(&self, pos: u32) -> bool {
         match self {
-            Self::Closure { span, .. } => span.start == pos,
+            Self::Closure { span, .. } | Self::MethodName { span, .. } => span.start == pos,
             Self::Callback { assignments, .. } => {
                 assignments.binary_search_by_key(&pos, |a| a.start).is_ok()
             }
@@ -176,6 +188,7 @@ struct Uses<'a> {
     bindings: HashMap<&'a str, Binding<'a>>,
     captures: Vec<(&'a str, Span)>,
     depth: usize,
+    track_method_names: bool,
 }
 
 impl<'a> Uses<'a> {
@@ -216,6 +229,7 @@ impl<'a> Uses<'a> {
             bindings: HashMap::new(),
             captures: Vec::new(),
             depth: self.depth,
+            track_method_names: false,
         };
         for &(name, span) in &self.captures {
             if span.end <= pos && captures(name) {
@@ -314,7 +328,42 @@ impl<'a> Uses<'a> {
             {
                 assignments.push(Assignment { start, value });
             }
+        } else if self.track_method_names
+            && value.span.len() <= 512
+            && let Some(pattern) = method_pattern(value)
+        {
+            // Any other assignment, even one in a later loop iteration,
+            // invalidates this binding during the whole-method visit.
+            self.bindings.insert(
+                name,
+                Binding::MethodName {
+                    span: expr.span,
+                    block_end: end,
+                    pattern,
+                    calls: Vec::new(),
+                },
+            );
         }
+    }
+
+    fn visit_dispatch(&mut self, method: &Expr<'_, '_>, args: &[Arg<'_, '_>]) -> ControlFlow<()> {
+        if let ExprKind::Variable(var) = &unwrapped(method).kind
+            && let Some(Binding::MethodName {
+                span,
+                block_end,
+                calls,
+                ..
+            }) = self.bindings.get_mut(var.as_str())
+            && (span.end..*block_end).contains(&method.span.start)
+        {
+            calls.push(method.span.start);
+        } else {
+            self.visit_expr(method)?;
+        }
+        for arg in args {
+            self.visit_arg(arg)?;
+        }
+        ControlFlow::Continue(())
     }
 
     fn closure_variable(&self, expr: &Expr<'_, '_>) -> bool {
@@ -485,19 +534,44 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
         }
         self.depth += 1;
         match &expr.kind {
-            ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call)
-                if self.record_receiver(call.object) =>
-            {
-                self.visit_expr(call.method)?;
-                for arg in call.args.iter() {
-                    self.visit_arg(arg)?;
+            ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) => {
+                if !self.record_receiver(call.object) {
+                    self.visit_expr(call.object)?;
                 }
+                self.visit_dispatch(call.method, &call.args)?;
             }
-            ExprKind::CallableCreate(call)
-                if let CallableCreateKind::Method { object, method } = &call.kind
-                    && self.record_receiver(object) =>
+            ExprKind::StaticMethodCall(call) => {
+                self.visit_expr(call.class)?;
+                self.visit_dispatch(call.method, &call.args)?;
+            }
+            ExprKind::StaticMethodCallDynamic(call) => {
+                self.visit_expr(call.class)?;
+                self.visit_dispatch(call.method, &call.args)?;
+            }
+            ExprKind::CallableCreate(call) => match &call.kind {
+                CallableCreateKind::Method { object, method } => {
+                    if !self.record_receiver(object) {
+                        self.visit_expr(object)?;
+                    }
+                    self.visit_dispatch(method, &[])?;
+                }
+                CallableCreateKind::StaticMethod { class, method } => {
+                    self.visit_expr(class)?;
+                    self.visit_dispatch(method, &[])?;
+                }
+                _ => visitor::walk_expr(self, expr)?,
+            },
+            // Looking up a handler by name reads the key, even when the
+            // selected element itself is passed by reference.
+            ExprKind::ArrayAccess(access)
+                if let Some(key) = access.index
+                    && let ExprKind::Variable(var) = &unwrapped(key).kind
+                    && matches!(
+                        self.bindings.get(var.as_str()),
+                        Some(Binding::MethodName { .. })
+                    ) =>
             {
-                self.visit_expr(method)?;
+                self.visit_expr(access.array)?;
             }
             ExprKind::FunctionCall(call) => {
                 let callback = self.callee(call.name, &call.args)?;
