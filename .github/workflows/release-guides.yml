@@ -1,0 +1,61 @@
+name: Update release guides
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published tag to verify and link
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: release-guides
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'kghamilton89/briarpatch' &&
+      (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the published downloads and update the install examples
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/release_guides.py "$TAG"
+      - name: Prepare the docs branch for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- README.md docs/ci.md; then
+            echo "The guides already point to $TAG." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          branch="docs/install-$TAG"
+          git add README.md docs/ci.md
+          if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+            # A rerun may reuse an identical branch, but must never overwrite edits.
+            git diff --cached --exit-code "refs/remotes/origin/$branch"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Update Briarpatch installation examples to $TAG"
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+              push origin "HEAD:refs/heads/$branch"
+          fi
+          echo "[Open the $TAG installation PR]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"

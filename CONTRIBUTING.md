@@ -100,11 +100,27 @@ Review the draft assets against the exact tagged commit using the
 the release notes and publish manually. A failed upload can leave a partial
 draft. Inspect it before retrying and never publish an incomplete set.
 
+## Update the installation guides
+
+Publishing a release or prerelease starts [Update release guides](.github/workflows/release-guides.yml).
+It checks the tag against the history of `main` and the tagged Cargo version,
+verifies the signature on `SHA256SUMS` and matches every published download
+against that list. It prepares a `docs/install-TAG` branch with the exact
+commit for Cargo and the Action, the expected version and the release links.
+Write any upgrade notes separately in the release preparation PR.
+
+Follow the link in the run summary to create the pull request. Review the
+two files and merge after checks pass. The website deploys from `main`.
+To retry, run **Update release guides** on `main` with the published tag.
+A matching install needs no changes. The workflow refuses downgrades and
+stops if an existing branch has different contents. Review that branch
+before retrying.
+
 ## Preview the website
 
 Edit a guide in `docs/` or the quickstart in the [README](README.md).
 The [site builder](site/build.py) renders them from the checkout, checks
-links between guides and uses the Homebrew guide for the copy button.
+links between guides and links the homepage to the CI and local install guides.
 Add new usage guides to `GUIDES`. Run from the repository root with Python 3.12.
 
 ```sh

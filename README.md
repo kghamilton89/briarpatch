@@ -158,7 +158,7 @@ project, including existing copies, even with a baseline.
 [upgrade an existing installation](docs/compatibility.md#upgrading-from-beta1-to-beta2).
 
 With [Rust and Cargo](https://rustup.rs/) installed, run this command to
-install the same beta.2 build as the [GitHub Action](docs/ci.md).
+install the same build as the [GitHub Action](docs/ci.md).
 
 ```sh
 cargo install --locked --git https://github.com/kghamilton89/briarpatch --rev 2ab81bc3286b33d013a8cd53c1bacabf397363fb briarpatch
@@ -167,7 +167,7 @@ cargo install --locked --git https://github.com/kghamilton89/briarpatch --rev 2a
 Run `briarpatch --version` to confirm `0.9.0-beta.2`. The build downloads
 dependencies. Scans run offline.
 
-Prefer a prebuilt binary? [Download beta.2](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.2)
+Prefer a prebuilt binary? [Download the release](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.2)
 and [verify it](docs/verify.md) before unpacking it. You can also install
 with [Composer](docs/composer.md).
 
