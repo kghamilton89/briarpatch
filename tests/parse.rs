@@ -4769,6 +4769,18 @@ class External extends Unknown { function run() { self::external(); } }
 abstract class Base { function run() { self::hook(); } }
 class Example { use UnknownTrait; function run() { self::helper(); } }
 enum State { case Ready; public static function all() { return self::cases(); } }
+abstract class Tools {
+    public static function run() {
+        self::oldName();
+        static::late();
+        return self::oldName(...);
+    }
+    public static function newName() {}
+    public static function defer() { return static fn() => self::rebound(); }
+}
+class MoreTools extends Tools { public static function oldName() {} }
+abstract class Magic extends Proxy { static function run() { self::virtual(); } }
+abstract class UnknownBase extends Unknown { static function run() { self::external(); } }
 ";
     let path = root.join("Worker.php");
     fs::write(&path, source).unwrap();
@@ -4794,6 +4806,8 @@ enum State { case Ready; public static function all() { return self::cases(); } 
             r"Worker.php:7:15: No declaration found for App\Worker::oldName (self:: call).",
             r"Worker.php:9:22: No declaration found for App\Worker::oldName (self:: callable).",
             r"Worker.php:17:16: No declaration found for App\Worker::oldName ($this-> call).",
+            r"Worker.php:31:15: No declaration found for App\Tools::oldName (self:: call).",
+            r"Worker.php:33:22: No declaration found for App\Tools::oldName (self:: callable).",
         ]
     );
     assert!(!text.contains("newName"));

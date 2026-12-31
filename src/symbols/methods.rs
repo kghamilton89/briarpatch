@@ -129,12 +129,17 @@ impl Call {
                         Operator::Instance | Operator::Nullsafe
                     )
             )
-            && self.receiver.no_magic_fallback(symbols, index);
+            && self.receiver.no_magic_fallback(symbols, index, self.caller);
     }
 }
 
 impl Receiver {
-    pub(super) fn no_magic_fallback(&self, symbols: &[Symbol], index: &TypeIndex) -> bool {
+    pub(super) fn no_magic_fallback(
+        &self,
+        symbols: &[Symbol],
+        index: &TypeIndex,
+        direct_caller: Option<(u32, u32)>,
+    ) -> bool {
         let scope = match self {
             Self::Current { scope: Some(name) }
             | Self::This { scope: Some(name) }
@@ -155,12 +160,21 @@ impl Receiver {
         {
             return false;
         }
+        // In a static method, self:: is bound to the declaring class. A
+        // subclass cannot supply the missing method, even on an abstract base.
+        if class.is_abstract
+            && !(matches!(self, Receiver::Current { .. })
+                && class.methods.iter().any(|method| {
+                    method.is_static && direct_caller == Some((method.line, method.column))
+                }))
+        {
+            return false;
+        }
         // A self:: call inside an instance method can also reach __call.
         // Require complete lookup for both hooks, including parents and traits.
-        !class.is_abstract
-            && ["__call", "__callStatic"]
-                .iter()
-                .all(|hook| self.lookup(Some(hook), symbols, index) == Lookup::NotFound)
+        ["__call", "__callStatic"]
+            .iter()
+            .all(|hook| self.lookup(Some(hook), symbols, index) == Lookup::NotFound)
     }
 
     pub(super) fn lookup(

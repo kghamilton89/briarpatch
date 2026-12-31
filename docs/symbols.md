@@ -5,6 +5,11 @@ within the selected project. It needs no configuration file or PHP runtime.
 It follows [project discovery](reference.md#check-project-discovery-and-parsing)
 and never loads application code.
 
+**Using beta.2?** The [parent file hints](#when-a-parent-class-is-unavailable),
+[Laravel route advisories](#laravel-controller-actions) and checks for
+[`self::` in abstract classes](#missing-self-references) described below
+were added after beta.2.
+
 ## Example
 
 Save this as `Example.php` in an otherwise empty directory.
@@ -183,10 +188,14 @@ unused. It can also surface when a dynamic callback makes the new method's
 usage uncertain.
 
 This covers literal `self::name()` calls and `self::name(...)` callable
-references inside methods of concrete classes. Lookup must find no
-declaration for the name, `__call` or `__callStatic` across the class,
-its parents and its traits. Closures can change scope, so their references
-stay out of this list. Check conditional code and generated methods before
+references inside methods of concrete classes. In abstract classes, review
+checks these references only inside static methods. There, `self::` uses
+the declaring class even when a subclass defines a method with the same
+name. Late-bound `static::` calls stay out of this check.
+
+Lookup must find no declaration for the name, `__call` or `__callStatic`
+across the class, its parents and its traits. Closures can change scope,
+so their references stay out of this list. Check conditional code and generated methods before
 acting. The review cannot tell whether the line runs.
 
 ## Missing instance references
