@@ -532,6 +532,12 @@ complete. Apply the hint to a unique class or trait. A computed name puts
 all its potential targets in doubt. Metadata inspection alone creates no
 call edge.
 
+For a stored reflector, pair a plain variable assignment with the next
+statement in the same list. Follow the receiver chain back to that variable
+so a chained invocation keeps the position of the lookup. Never search
+arguments or closure bodies for a matching variable. Reuse the inline
+lookup rules for class names, method names and visibility filters.
+
 [Wrapper leads](docs/symbols.md#calls-through-wrappers) stay outside
 the call graph. Require a unique wrapper class that constructs a PHP
 reflector and calls `invoke` or `invokeArgs` inside `__call`. For a

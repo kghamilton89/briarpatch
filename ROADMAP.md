@@ -7,8 +7,10 @@ alpha builds from source and supports baselines, reviewed exceptions,
 
 **M11 is complete for advisory dead-code review.** No current category
 proves a declaration unused. The [enforcement decision](research/private-methods.md#enforcement-decision)
-shows how a stored reflector can hide a live private method and the helpers
-it calls. [CI can report candidates](docs/ci.md#dead-code-review)
+shows how indirect calls can hide a live private method and its helpers.
+[Adjacent reflection lookups](research/private-methods.md#stored-reflectors)
+now keep those methods off the list when the inspected class is known.
+[CI can report candidates](docs/ci.md#dead-code-review)
 while still failing incomplete scans.
 
 - [Controlled changes](research/private-methods.md#listing-methods-through-reflection)

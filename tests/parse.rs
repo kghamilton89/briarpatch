@@ -2704,6 +2704,82 @@ class Access {
 }
 
 #[test]
+fn stored_reflectors_protect_only_adjacent_lookups_and_their_callees() {
+    let root = std::env::temp_dir().join(format!("briarpatch-stored-reflection-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("report.php"),
+        r"<?php
+namespace App;
+final class Report {
+    private function entry() { $this->detail(); }
+    private function detail() {}
+    private function spare() {}
+}
+class Plugin { private function hook() {} }
+class Worker { private function work() {} }
+",
+    )
+    .unwrap();
+    let file = root.join("inspect.php");
+    let source = r"<?php
+namespace Test;
+use ReflectionClass as Reader;
+use App\Report as Target;
+$reader = new Reader(Target::class);
+$reader->getMethod(name: 'entry')->invoke(new Target());
+$reader = new \ReflectionObject(new \App\Plugin());
+foreach ($reader->getMethods() as $method) {}
+$reader = new Reader(Target::class);
+$public = $reader->getMethods(\ReflectionMethod::IS_PUBLIC);
+$reader = new Reader(Target::class);
+$other->getMethod('spare');
+$reader = new Reader(Target::class);
+$reader = other();
+$reader->getMethod('spare');
+$reader = new Reader(\App\Worker::class);
+$method = $reader->getMethod($name);
+";
+    fs::write(&file, source).unwrap();
+    let report = symbols(&root, 0);
+    fs::write(
+        file,
+        source.replace(
+            "$reader->getMethod(name: 'entry')->invoke(new Target());",
+            "",
+        ),
+    )
+    .unwrap();
+    let removed = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["reflected_methods"].as_array().unwrap();
+    assert_eq!(sites.len(), 3);
+    assert_eq!(sites[0]["path"], "inspect.php");
+    assert_eq!(sites[0]["line"], 6);
+    assert_eq!(sites[0]["column"], 1);
+    assert_eq!(sites[0]["name"], "entry");
+    assert_eq!(sites[1]["class"], r"App\Plugin");
+    assert!(sites[1]["name"].is_null());
+    assert_eq!(sites[2]["class"], r"App\Worker");
+    assert_eq!(sites[2]["column"], 11);
+    assert!(sites[2]["name"].is_null());
+    let methods = &report["symbols"][0]["methods"];
+    assert_eq!(methods[0]["private_review"]["reason"], "reflection");
+    assert_eq!(methods[1]["private_review"]["reason"], "uncertain_caller");
+    assert_eq!(methods[2]["private_review"]["status"], "no_reference_found");
+    let original = &removed["symbols"][0]["methods"];
+    assert_eq!(
+        original[0]["private_review"]["status"],
+        "no_reference_found"
+    );
+    assert_eq!(
+        original[1]["private_review"]["reachability"],
+        "no_entry_path"
+    );
+}
+
+#[test]
 fn private_reflection_guards_only_the_inspected_class_and_propagates_uncertainty() {
     let root = std::env::temp_dir().join(format!("briarpatch-reflection-{}", process::id()));
     fs::create_dir(&root).unwrap();
