@@ -163,8 +163,19 @@ report-only mode. An incomplete check skips the review.
 The summary previews up to 64 KiB. Later steps can read the full text
 file on the runner at `steps.health.outputs.review-report` and the
 outcome at `steps.health.outputs.review-status` (`complete` or
-`incomplete`). Both outputs are empty when skipped. The original
-`status`, counts and JSON report describe the check alone.
+`incomplete`). The original `status`, counts and JSON report describe
+the check alone.
+
+**Available after beta.2.** The same review produces two more outputs.
+
+- `steps.health.outputs.review-json` points to the
+  [JSON review](reference.md#give-a-review-to-a-coding-agent) on the runner.
+  On an incomplete review, use `if: always()` to inspect its diagnostics.
+- `steps.health.outputs.review-findings` counts advisory findings across
+  all categories. A complete review with no findings returns `0`. An
+  incomplete review leaves the count empty.
+
+All review outputs are empty when the review is skipped.
 
 If you use the [manual build](#manual-build), add this step after the
 existing check to see the review in the job log.

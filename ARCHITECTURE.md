@@ -124,8 +124,11 @@ check. The [adapter](scripts/action.cjs) translates the JSON report into
 file and line annotations, prefixes paths for nested projects and preserves
 the CLI exit code. The original report retains source byte columns and
 evidence. An opt-in review reuses the binary for a second pass after
-a complete check. Keep its diagnostics and results in a separate text
-file and render a limited preview as literal code in the job summary.
+a complete check. The CLI writes a new JSON file with `--json-report`
+and renders the same scan as text. Keep text and diagnostics together
+and render a limited preview as literal code in the job summary.
+Check the JSON status against the exit code before publishing its path.
+Only a complete review supplies an advisory count.
 Candidate names and paths can contain workflow commands or Markdown.
 Review candidates stay advisory. Incomplete analysis fails either pass.
 The native jobs exercise the Action against the sample project.

@@ -26,6 +26,10 @@ outputs:
     description: Review outcome (complete or incomplete), empty when skipped
   review-report:
     description: Absolute path to the plain text review on this runner, empty when skipped
+  review-json:
+    description: Absolute path to the advisory JSON review on this runner, empty when skipped
+  review-findings:
+    description: Number of advisory findings, empty when skipped or incomplete
 runs:
   using: node24
   main: scripts/action.cjs

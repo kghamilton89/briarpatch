@@ -109,10 +109,24 @@ function scan(binary, args, file) {
 
 function review(binary, root, temp) {
   const file = path.join(temp, 'review.txt');
-  const status = scan(binary, ['review', root], file);
-  fs.appendFileSync(process.env.GITHUB_OUTPUT,
-    'review-status=' + (status === 0 ? 'complete' : 'incomplete') + '\nreview-report=' + file + '\n');
+  const json = path.join(temp, 'review.json');
+  const status = scan(binary, ['review', root, '--json-report', json], file);
   writeReviewSummary(file);
+  const outcome = status === 0 ? 'complete' : 'incomplete';
+  // A file write failure also exits 2. Never publish a partial report.
+  let report;
+  try {
+    report = JSON.parse(fs.readFileSync(json, 'utf8'));
+  } catch {
+    throw new Error('Could not read the JSON review. See the job summary.');
+  }
+  if (report?.schema_version !== 1 || report.advisory !== true || report.status !== outcome
+      || !Array.isArray(report.findings)) {
+    throw new Error('Unsupported or inconsistent Briarpatch review');
+  }
+  const outputs = ['review-status=' + outcome, 'review-report=' + file, 'review-json=' + json];
+  if (status === 0) outputs.push('review-findings=' + report.findings.length);
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, outputs.join('\n') + '\n');
   if (status === 2) throw new Error('Advisory review incomplete. See the job summary.');
 }
 

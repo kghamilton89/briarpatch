@@ -214,6 +214,11 @@ if you have installed Composer dependencies.
 briarpatch review . --format json > review.json
 ```
 
+To keep the terminal summary and save JSON from the same scan, run
+`briarpatch review . --json-report review.json`. Choose a new file each
+time. This option refuses to overwrite an existing file and works only
+with text output.
+
 Check the exit code and `status` first. Exit `0` with `complete` means the
 scan finished. Exit `2` with `incomplete` means you need to address `errors`
 and rerun. Briarpatch withholds findings and hints and sets `uncertain`

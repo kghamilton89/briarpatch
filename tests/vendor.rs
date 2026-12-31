@@ -77,8 +77,28 @@ $callback = Child::oldName(...);
         assert!(output.stderr.is_empty());
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
+    let file = root.join("review output.json");
+    let both = || {
+        Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .args(["--with-vendor", "--json-report"])
+            .arg(&file)
+            .output()
+            .unwrap()
+    };
+    let combined = both();
+    assert!(combined.status.success());
+    assert_eq!(combined.stdout, result.as_bytes());
+    let saved = fs::read(&file).unwrap();
+    assert_eq!(both().status.code(), Some(2));
+    assert_eq!(fs::read(&file).unwrap(), saved);
     let flags = ["--with-vendor", "--format", "json"];
     let report = json(&flags, 0);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
+        report
+    );
     assert_eq!(report, json(&["--format", "json", "--with-vendor"], 0));
     assert_eq!(report["parsed"], 1);
     assert_eq!(report["dependency_types"], 3);
