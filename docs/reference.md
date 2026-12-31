@@ -44,7 +44,7 @@ Missing files, symlinks in place of the configuration file, unknown keys and
 duplicate settings fail the check. File selection follows the rules below.
 Very deep expression trees can exceed the visitor's 512-level recursion
 budget and produce an incomplete result. Configuration and rule names may
-change during alpha.
+change during the beta. [Compare results before upgrading](compatibility.md#upgrading-from-beta1-to-beta2).
 
 ## Function health
 

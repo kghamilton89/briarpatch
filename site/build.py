@@ -17,6 +17,7 @@ GUIDES = {
     "Get started": {
         "README.md": "Run your first check",
         "docs/ci.md": "Add GitHub Actions",
+        "docs/compatibility.md": "Compatibility and upgrades",
     },
     "Common tasks": {
         "docs/ci.md#baselines": "Set a baseline",
