@@ -136,6 +136,20 @@ a known path. Individual and combined runs agreed on every label.
 These five examples share a single implementation, so they give limited
 evidence about how other projects use callback tables.
 
+## Follow-up after tracing reused callback variables
+
+Renaming the declarations now surfaced **42 of 64**, up from 40.
+All 64 original methods retained entry paths and stayed off the review
+list. Individual and combined runs agreed on every label. Dynamic
+dispatch still left 20 renames uncertain and trait use left two.
+
+Both gains came from the same class. In PhpSpreadsheet's `getBreaks`,
+the two calls to `uksort` now point to `compareRowBreaks` and
+`compareColumnBreaks` respectively. This rules out those calls as
+possible uses of the renamed `columnDimensionCompare` and `comparePriority`.
+The private review lists stayed unchanged on the eight original projects
+and the [ten additional projects](callback-holdout.md).
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use
@@ -159,6 +173,7 @@ python3.12 -B research/calibration/linked.py "$study" --binary "$study/build/rel
 ```
 
 Use `1a32d1a` for conditional callbacks, `68b1f27` for local callbacks
-and this revision for callback tables. In each checkout build with
+and `c513a80` for callback tables. Use this revision for reused callback
+variables. In each checkout build with
 `cargo build --locked --release` and repeat
 `python3.12 -B research/calibration/linked.py "$study"` using the same archives.

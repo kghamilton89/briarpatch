@@ -60,8 +60,8 @@ impl Collector<'_> {
         for binding in uses.bindings.into_values() {
             match binding {
                 Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
-                Binding::Callback { value, calls, .. } => {
-                    for pos in calls {
+                Binding::Callback { calls, .. } => {
+                    for (pos, value) in calls {
                         if let Some(target) = self.stable_callback(value) {
                             self.local_callbacks.insert(pos, target);
                         }
@@ -108,41 +108,6 @@ const NON_LOCALS: &[&str] = &[
     "php_errormsg",
 ];
 
-fn local_binding<'a>(
-    stmt: &'a Stmt<'_, '_>,
-    block_end: u32,
-    review_closures: bool,
-) -> Option<(&'a str, Binding<'a>)> {
-    let StmtKind::Expression(expr) = &stmt.kind else {
-        return None;
-    };
-    let ExprKind::Assign(assign) = &expr.kind else {
-        return None;
-    };
-    let ExprKind::Variable(var) = &assign.target.kind else {
-        return None;
-    };
-    if assign.op != AssignOp::Assign || assign.by_ref || NON_LOCALS.contains(&var.as_str()) {
-        return None;
-    }
-    let start = assign.target.span.start;
-    let value = assign.value;
-    let binding = match &value.kind {
-        ExprKind::Closure(_) | ExprKind::ArrowFunction(_) if review_closures => {
-            Binding::closure(start)
-        }
-        _ if callback_literal(value) => Binding::Callback {
-            start,
-            block_end,
-            value,
-            calls: Vec::new(),
-            fallback: None,
-        },
-        _ => return None,
-    };
-    Some((var.as_str(), binding))
-}
-
 // Bound repeated decoding when the same callback is used many times.
 fn callback_literal(value: &Expr<'_, '_>) -> bool {
     value.span.len() <= 512
@@ -153,12 +118,16 @@ fn callback_literal(value: &Expr<'_, '_>) -> bool {
         }
 }
 
+struct Assignment<'a> {
+    start: u32,
+    value: &'a Expr<'a, 'a>,
+}
+
 enum Binding<'a> {
     Callback {
-        start: u32,
+        assignments: Vec<Assignment<'a>>,
         block_end: u32,
-        value: &'a Expr<'a, 'a>,
-        calls: Vec<u32>,
+        calls: Vec<(u32, &'a Expr<'a, 'a>)>,
         fallback: Option<String>,
     },
     Closure {
@@ -172,6 +141,16 @@ enum Binding<'a> {
 }
 
 impl Binding<'_> {
+    fn is_assignment(&self, pos: u32) -> bool {
+        match self {
+            Self::Closure { start, .. } => *start == pos,
+            Self::Callback { assignments, .. } => {
+                assignments.binary_search_by_key(&pos, |a| a.start).is_ok()
+            }
+            Self::Parameter { .. } => false,
+        }
+    }
+
     fn closure(start: u32) -> Self {
         Self::Closure {
             start,
@@ -217,10 +196,56 @@ impl<'a> Uses<'a> {
         pending: &mut Vec<&'a Stmt<'a, 'a>>,
     ) {
         for stmt in block.stmts.iter() {
-            if let Some((name, binding)) = local_binding(stmt, block.span.end, review_closures) {
-                self.bindings.insert(name.to_owned(), binding);
-            } else if !matches!(stmt.kind, StmtKind::Expression(_)) {
+            if let StmtKind::Expression(expr) = &stmt.kind {
+                self.seed_assignment(expr, block.span.end, review_closures);
+            } else {
                 pending.push(stmt);
+            }
+        }
+    }
+
+    fn seed_assignment(&mut self, expr: &'a Expr<'a, 'a>, end: u32, review_closures: bool) {
+        let ExprKind::Assign(assign) = &expr.kind else {
+            return;
+        };
+        let ExprKind::Variable(var) = &assign.target.kind else {
+            return;
+        };
+        let name = var.as_str();
+        if assign.op != AssignOp::Assign || assign.by_ref || NON_LOCALS.contains(&name) {
+            return;
+        }
+        let start = assign.target.span.start;
+        let value = assign.value;
+        if review_closures
+            && matches!(
+                value.kind,
+                ExprKind::Closure(_) | ExprKind::ArrowFunction(_)
+            )
+        {
+            self.bindings
+                .insert(name.to_owned(), Binding::closure(start));
+        } else if callback_literal(value) {
+            // Assignments from one statement list run in source order. A write
+            // in a different block stays unrecorded and invalidates the
+            // binding during the whole-method visit.
+            let binding =
+                self.bindings
+                    .entry(name.to_owned())
+                    .or_insert_with(|| Binding::Callback {
+                        assignments: Vec::new(),
+                        block_end: end,
+                        calls: Vec::new(),
+                        fallback: None,
+                    });
+            if let Binding::Callback {
+                assignments,
+                block_end,
+                ..
+            } = binding
+                && *block_end == end
+            {
+                assignments.push(Assignment { start, value });
             }
         }
     }
@@ -252,7 +277,7 @@ impl<'a> Uses<'a> {
             return None;
         };
         let Binding::Callback {
-            start,
+            assignments,
             block_end,
             calls,
             fallback,
@@ -261,8 +286,11 @@ impl<'a> Uses<'a> {
         else {
             return None;
         };
-        // A call outside the block could run even if the assignment was skipped.
-        if expr.span.start <= *start || expr.span.start >= *block_end {
+        // Reject reads inside the assignment itself or after its block,
+        // where a branch or loop could have skipped the assignment.
+        let preceding = assignments.partition_point(|a| a.start < expr.span.start);
+        let value = assignments[..preceding].last()?.value;
+        if expr.span.start < value.span.end || expr.span.start >= *block_end {
             return None;
         }
         // A local replacement might take the variable by reference. Only
@@ -271,7 +299,7 @@ impl<'a> Uses<'a> {
             return None;
         }
         *fallback = local;
-        calls.push(expr.span.start);
+        calls.push((expr.span.start, value));
         Some(arg.span.start)
     }
 
@@ -366,11 +394,11 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
             }
             ExprKind::Variable(var) => {
                 // Even a seemingly harmless argument could be passed by reference.
-                if !matches!(
-                    self.bindings.get(var.as_str()),
-                    Some(Binding::Closure { start, .. } | Binding::Callback { start, .. })
-                        if *start == expr.span.start
-                ) {
+                if !self
+                    .bindings
+                    .get(var.as_str())
+                    .is_some_and(|b| b.is_assignment(expr.span.start))
+                {
                     self.bindings.remove(var.as_str());
                 }
             }

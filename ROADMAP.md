@@ -30,6 +30,8 @@ while still failing incomplete scans.
   raised it to 40 with all 64 originals still clear. [Tracing callback
   tables](research/linked.md#follow-up-after-tracing-callback-tables)
   explained all 64 original uses and left the rename result at 40.
+  [Tracing reused callback variables](research/linked.md#follow-up-after-tracing-reused-callback-variables)
+  raised it to 42 with all 64 originals still clear.
 - A [callback study on ten more projects](research/callback-holdout.md)
   found no change to the private review lists across 9,233 files.
   Controlled changes exposed four missed links when a local variable
