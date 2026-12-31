@@ -50,7 +50,8 @@ pub enum Reason {
 
 // Keep fingerprints of the fixed bytes until trait consumers are known.
 // A collision can only withhold a review candidate.
-struct NamePattern {
+#[derive(Clone, Copy)]
+pub(crate) struct NamePattern {
     prefix_len: usize,
     prefix: u64,
     suffix_len: usize,
@@ -58,6 +59,18 @@ struct NamePattern {
 }
 
 impl NamePattern {
+    pub fn new(prefix: &[u8], suffix: &[u8]) -> Option<Self> {
+        if prefix.is_empty() && suffix.is_empty() {
+            return None;
+        }
+        Some(Self {
+            prefix_len: prefix.len(),
+            prefix: xxh3_64(&prefix.to_ascii_lowercase()),
+            suffix_len: suffix.len(),
+            suffix: xxh3_64(&suffix.to_ascii_lowercase()),
+        })
+    }
+
     fn matches(&self, name: &[u8]) -> bool {
         // An unknown middle can be empty, but the fixed parts cannot overlap.
         name.len() >= self.prefix_len + self.suffix_len
@@ -128,21 +141,18 @@ impl Hints {
         }
     }
 
-    pub fn computed_use(&mut self, prefix: &[u8], suffix: &[u8]) {
+    pub fn computed_use(&mut self, pattern: Option<NamePattern>) {
         if !self.tracks_names() || self.dynamic {
             return;
         }
         // Bound comparisons per method even on generated input.
-        if (prefix.is_empty() && suffix.is_empty()) || self.patterns.len() >= 32 {
+        if let Some(pattern) = pattern
+            && self.patterns.len() < 32
+        {
+            self.patterns.push(pattern);
+        } else {
             self.dynamic = true;
-            return;
         }
-        self.patterns.push(NamePattern {
-            prefix_len: prefix.len(),
-            prefix: xxh3_64(&prefix.to_ascii_lowercase()),
-            suffix_len: suffix.len(),
-            suffix: xxh3_64(&suffix.to_ascii_lowercase()),
-        });
     }
 
     fn matches_pattern(&self, name: &str) -> bool {

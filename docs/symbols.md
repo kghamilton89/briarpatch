@@ -920,8 +920,14 @@ A computed method name can have a fixed beginning or ending. For example,
 `getArguments`. Both get a `dynamic_dispatch` hint. This call alone leaves
 `getConnection` available for review. The same applies to concatenation
 such as `'get' . $driver . 'Arguments'`. The call itself remains dynamic
-with no resolved target. A bare `$this->$method()` still puts all private
-methods in doubt.
+with no resolved target.
+
+Briarpatch also follows a local name such as
+`$method = 'get' . ucfirst($field);` followed by `$this->$method();`.
+Only names starting with `get` can match that call. The assignment must
+run before the call in the same block or an enclosing block. Looking up
+`$handlers[$method]` is fine. Reassigning the variable, passing it to a
+function or creating a reference to it leaves all private methods in doubt.
 
 A call like `$next($request)` still appears as `dynamic` in `function_calls`.
 It can leave unrelated private methods available for review when the method

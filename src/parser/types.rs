@@ -18,7 +18,10 @@ use crate::symbols::includes::{Context, Include, Operand};
 use crate::symbols::methods::{
     Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
-use crate::symbols::{ClassUse, Declaration, Kind, Link, Relation, Resolution, private::Hints};
+use crate::symbols::{
+    ClassUse, Declaration, Kind, Link, Relation, Resolution,
+    private::{Hints, NamePattern},
+};
 use bindings::Body;
 use php_ast::{
     Arg, ArgKind, BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind,
@@ -50,6 +53,7 @@ pub(super) fn collect(
         },
         depth: 0,
         closure_calls: HashSet::new(),
+        method_patterns: HashMap::new(),
         closure_factories: HashMap::new(),
         local_callbacks: HashMap::new(),
         tables: tables::Tables::default(),
@@ -103,6 +107,7 @@ struct Collector<'a> {
     depth: usize,
     // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
+    method_patterns: HashMap<u32, NamePattern>,
     closure_factories: HashMap<usize, factories::Factories>,
     local_callbacks: HashMap<u32, CallbackValue>,
     tables: tables::Tables,
@@ -163,10 +168,10 @@ fn include_operand(expr: &Expr<'_, '_>) -> Operand {
 
 // Inspect only the first and last operands of concatenation or interpolation.
 // A conversion, variable or conditional at either end leaves that end open.
-fn method_edges<'a>(method: &'a Expr<'_, '_>) -> (&'a [u8], &'a [u8]) {
+fn method_pattern<'a>(method: &'a Expr<'_, '_>) -> Option<NamePattern> {
     // A standalone literal that failed identifier validation stays unknown.
     if matches!(unwrapped(method).kind, ExprKind::String(_)) {
-        return (&[], &[]);
+        return None;
     }
     let edge = |mut expr: &'a Expr<'_, '_>, first: bool| -> &'a [u8] {
         loop {
@@ -186,7 +191,10 @@ fn method_edges<'a>(method: &'a Expr<'_, '_>) -> (&'a [u8], &'a [u8]) {
             }
         }
     };
-    (edge(method, true), edge(method, false))
+    NamePattern::new(
+        literal_name(edge(method, true)).as_bytes(),
+        literal_name(edge(method, false)).as_bytes(),
+    )
 }
 
 fn visibility(value: php_ast::Visibility) -> Visibility {
@@ -439,6 +447,7 @@ impl Collector<'_> {
                     | Receiver::LateStatic
                     | Receiver::This { scope: None }
             );
+        let local = self.method_patterns.remove(&method.span.start);
         if let Some(hints) = self.method_hints() {
             if let Some(name) = &name {
                 // A parameter or property can hold a subclass even when lookup
@@ -447,11 +456,7 @@ impl Collector<'_> {
                     hints.possible_use(Some(name));
                 }
             } else {
-                let (prefix, suffix) = method_edges(method);
-                hints.computed_use(
-                    literal_name(prefix).as_bytes(),
-                    literal_name(suffix).as_bytes(),
-                );
+                hints.computed_use(local.or_else(|| method_pattern(method)));
             }
         }
         Call {

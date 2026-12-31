@@ -3037,6 +3037,88 @@ fn private_review_limits_computed_calls_to_names_that_fit_both_literals() {
 }
 
 #[test]
+fn private_review_follows_fixed_name_parts_only_for_stable_local_dispatch() {
+    let root = std::env::temp_dir().join(format!("briarpatch-local-names-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("names.php"),
+        r#"<?php
+        class Query {
+            function dispatch($keys, $handlers) {
+                foreach ($keys as $key) {
+                    $name = "get{$key}Rows";
+                    if (isset($handlers[$name])) { $this->{$name}(); }
+                }
+            }
+            private function GETactiveROWS() { $this->format(); }
+            private function format() {}
+            private function getColumn() {}
+            private function countRows() {}
+        }
+        class Hooks {
+            function bind($key) {
+                $method = 'on' . ucfirst($key);
+                self::{$method}();
+                return self::$method(...);
+            }
+            private static function onSave() {}
+            private static function spare() {}
+        }
+        class Escaped {
+            function run($key) {
+                $method = 'get' . $key;
+                while (ready()) {
+                    $this->$method();
+                    change($method);
+                }
+            }
+            private function spare() {}
+        }
+        class Skipped {
+            function run($key) {
+                if ($key) { $method = 'get' . $key; }
+                $this->$method();
+            }
+            private function spare() {}
+        }
+        class Aliased {
+            function run($key) {
+                $alias =& $method;
+                $method = 'get' . $key;
+                $alias = $key;
+                $this->$method();
+            }
+            private function spare() {}
+        }
+        class Reassigned {
+            function run($key) {
+                $method = 'get' . $key;
+                if ($key) { $method = $key; }
+                $this->$method();
+            }
+            private function spare() {}
+        }
+    "#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let review = |ty: usize, i: usize| &report["symbols"][ty]["methods"][i]["private_review"];
+    assert_eq!(review(0, 1)["reason"], "dynamic_dispatch");
+    assert_eq!(review(0, 2)["reason"], "uncertain_caller");
+    assert_eq!(review(1, 1)["reason"], "dynamic_dispatch");
+    for (ty, i) in [(0, 3), (0, 4), (1, 2)] {
+        assert_eq!(review(ty, i)["status"], "no_reference_found");
+    }
+    for ty in 2..=5 {
+        assert_eq!(review(ty, 1)["reason"], "dynamic_dispatch");
+    }
+    assert_eq!(report["instance_calls"][0]["status"], "dynamic");
+    assert_eq!(report["callable_references"][0]["status"], "dynamic");
+}
+
+#[test]
 fn eager_includes_protect_helpers_through_cycles_without_invoking_php() {
     let root = std::env::temp_dir().join(format!("briarpatch-eager-links-{}", process::id()));
     fs::create_dir(&root).unwrap();

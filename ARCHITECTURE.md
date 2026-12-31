@@ -455,7 +455,15 @@ string hints still apply independently.
 
 A call with no fixed part, or more than 32 such patterns in one class or
 trait, restores uncertainty for all names in that scope. This bounds
-comparisons for generated code. The name matcher does not follow assignments.
+comparisons for generated code.
+
+Apply the same matcher to a single local assignment in a method statement
+list. Limit the right-hand side to 512 source bytes and store the pattern
+once. Check the whole method for conflicting uses before associating the
+pattern with each call offset. A read as an array key cannot change the
+name. Passing the variable as an argument can. Reject dispatch before the
+assignment ends or outside its block, where execution could skip the write.
+The ordinary visitor still records the original dynamic call.
 
 A [bounded pass](src/parser/types/bindings.rs) recognises by-value,
 non-variadic `\Closure` parameters and local closures or arrows assigned

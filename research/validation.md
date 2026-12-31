@@ -159,7 +159,26 @@ three original calibration projects.
   supplies a default arrow function when the parameter is null.
 
 To repeat this comparison, run the script below with release binaries
-from `fe14dab` and this revision against the same archives.
+from `fe14dab` and `0d79ed9` against the same archives.
+
+### Method names assembled in local variables
+
+Replaying the same 13 projects surfaced **998 of 1,172** planted unused
+methods, up from 996 at `0d79ed9`. All 3,516 active controls stayed clear.
+Both gains came from the original calibration projects.
+
+- [Laravel's query grammar](https://github.com/laravel/framework/blob/bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97/src/Illuminate/Database/Query/Grammars/Grammar.php#L108-L117)
+  builds a method name starting with `compile` inside a loop.
+- [Composer's ArrayDumper](https://github.com/composer/composer/blob/3e38919bc9a2c3c026f2151b5e56d04084ce8f0b/src/Composer/Package/Dumper/ArrayDumper.php#L155-L164)
+  builds a getter name starting with `get`.
+
+Adding the corresponding prefix to each planted method restored
+`dynamic_dispatch` uncertainty in both classes. In CakePHP, one probe
+remained uncertain with the reason changing from `trait_use` to
+`reflection`. The [rename study](linked.md) stayed at 44 of 64.
+
+To repeat the comparison, use the same archives with release binaries
+from `0d79ed9` and this revision.
 
 ## Reproduce
 
