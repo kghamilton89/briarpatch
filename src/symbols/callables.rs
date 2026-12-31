@@ -153,6 +153,9 @@ pub struct TableEntry {
 
 #[derive(Serialize)]
 pub struct Callback {
+    // A stored callback can move between scopes before it runs.
+    #[serde(skip)]
+    pub(crate) direct_array: bool,
     #[serde(skip)]
     pub(crate) missing_method: bool,
     #[serde(skip)]
@@ -290,11 +293,9 @@ impl Evidence {
                     lookup,
                 } => {
                     *lookup = receiver.lookup(name.as_deref(), symbols, types);
-                    if *lookup == Lookup::NotFound
-                        && let Receiver::StaticInstance { name, .. } = &*receiver
-                    {
-                        site.item.missing_method = receiver.no_magic_fallback(name, symbols, types);
-                    }
+                    site.item.missing_method = site.item.direct_array
+                        && *lookup == Lookup::NotFound
+                        && receiver.no_magic_fallback(symbols, types);
                 }
             }
         }

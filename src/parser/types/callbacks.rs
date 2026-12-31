@@ -117,6 +117,9 @@ impl Collector<'_> {
                 self.instance_callback(expr, self.parsed.callbacks.len());
             }
             self.parsed.callbacks.push(Callback {
+                direct_array: matches!(form, Form::Array)
+                    && self.scope.method.is_some()
+                    && !self.scope.in_closure,
                 missing_method: false,
                 table_entry: None,
                 bounded_table: false,

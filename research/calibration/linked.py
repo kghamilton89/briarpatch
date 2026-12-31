@@ -59,7 +59,11 @@ def score(binary, tree, cases, prefix=""):
 
 def missing_sites(binary, tree):
     output = subprocess.check_output([binary, "review", tree], text=True)
-    pattern = r"^(.+?):(\d+):\d+: No declaration found for (.+) \((?:(?:self::|\$this\??->) (?:call|callable)|self::\$\w+ callback)\)\.$"
+    pattern = (
+        r"^(.+?):(\d+):\d+: No declaration found for (.+) "
+        r"\((?:(?:self::|\$this\??->) (?:call|callable)|"
+        r"(?:self::\$\w+|\$this|current class) callback)\)\.$"
+    )
     return set(re.findall(pattern, output, re.MULTILINE))
 
 

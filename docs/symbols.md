@@ -192,6 +192,31 @@ final class Receipt {
 Here the review points to `format` on line 4. Check for an optional hook
 or a subclass outside the scan before changing the caller.
 
+### Literal callback arrays
+
+After renaming a method, check for old names passed as strings to
+[callback parameters](#string-and-array-callbacks).
+
+```php
+<?php
+final class Formatter {
+    public function labels($rows) {
+        return array_map([$this, 'format'], $rows);
+    }
+    private function render($row) { return trim($row); }
+}
+```
+
+Here `review` points to the opening bracket on line 4. Check whether
+`format` should be `render`. The same check covers current class callbacks
+such as `[self::class, 'format']`. The receiver and magic method checks
+above still apply.
+
+The array must appear directly in a recognised callback position inside
+a method. Stored arrays, computed method names and callbacks inside
+closures stay out of these warnings. A project function that overrides
+a builtin in the current namespace also suppresses the warning.
+
 ### Callbacks on a private static instance
 
 A renamed method can leave an old name inside a callback array.

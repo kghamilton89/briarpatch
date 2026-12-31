@@ -117,28 +117,26 @@ impl Call {
         self.lookup = self.receiver.lookup(self.name.as_deref(), symbols, index);
         self.missing_method = self.direct_method
             && self.lookup == Lookup::NotFound
-            && self.has_no_fallback(symbols, index);
-    }
-
-    fn has_no_fallback(&self, symbols: &[Symbol], index: &TypeIndex) -> bool {
-        let scope = match (&self.receiver, &self.operator) {
-            (Receiver::Current { scope: Some(scope) }, Operator::Scoped)
-            | (Receiver::This { scope: Some(scope) }, Operator::Instance | Operator::Nullsafe) => {
-                scope
-            }
-            _ => return false,
-        };
-        self.receiver.no_magic_fallback(scope, symbols, index)
+            && matches!(
+                (&self.receiver, &self.operator),
+                (Receiver::Current { .. }, Operator::Scoped)
+                    | (
+                        Receiver::This { .. },
+                        Operator::Instance | Operator::Nullsafe
+                    )
+            )
+            && self.receiver.no_magic_fallback(symbols, index);
     }
 }
 
 impl Receiver {
-    pub(super) fn no_magic_fallback(
-        &self,
-        scope: &str,
-        symbols: &[Symbol],
-        index: &TypeIndex,
-    ) -> bool {
+    pub(super) fn no_magic_fallback(&self, symbols: &[Symbol], index: &TypeIndex) -> bool {
+        let scope = match self {
+            Self::Current { scope: Some(name) }
+            | Self::This { scope: Some(name) }
+            | Self::StaticInstance { name, .. } => name,
+            _ => return false,
+        };
         let Some([(target, Kind::Class)]) =
             index.get(&scope.to_ascii_lowercase()).map(Vec::as_slice)
         else {
