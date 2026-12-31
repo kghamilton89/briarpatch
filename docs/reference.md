@@ -187,6 +187,7 @@ briarpatch review /path/to/project
 ```
 
 After renaming a method, look for missing [`self::`](symbols.md#missing-self-references),
+[`parent::`](symbols.md#missing-parent-references),
 [`$this->`](symbols.md#missing-instance-references),
 [literal callback array](symbols.md#literal-callback-arrays) and
 [private static instance callback](symbols.md#callbacks-on-a-private-static-instance)

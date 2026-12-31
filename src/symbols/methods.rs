@@ -56,7 +56,7 @@ pub struct Call {
     #[serde(skip)]
     pub(crate) direct_method: bool,
     #[serde(skip)]
-    pub(crate) missing_method: bool,
+    pub(crate) missing_on: Option<usize>,
     #[serde(skip)]
     pub(crate) callback_input: CallbackInput,
     #[serde(skip)]
@@ -119,37 +119,44 @@ pub struct Candidate {
 impl Call {
     pub(super) fn resolve(&mut self, symbols: &[Symbol], index: &TypeIndex) {
         self.lookup = self.receiver.lookup(self.name.as_deref(), symbols, index);
-        self.missing_method = self.direct_method
+        self.missing_on = if self.direct_method
             && self.lookup == Lookup::NotFound
             && matches!(
                 (&self.receiver, &self.operator),
-                (Receiver::Current { .. }, Operator::Scoped)
-                    | (
-                        Receiver::This { .. },
-                        Operator::Instance | Operator::Nullsafe
-                    )
-            )
-            && self.receiver.no_magic_fallback(symbols, index, self.caller);
+                (
+                    Receiver::Current { .. } | Receiver::Parent { .. },
+                    Operator::Scoped
+                ) | (
+                    Receiver::This { .. },
+                    Operator::Instance | Operator::Nullsafe
+                )
+            ) {
+            self.receiver
+                .scope_without_magic(symbols, index, self.caller)
+        } else {
+            None
+        };
     }
 }
 
 impl Receiver {
-    pub(super) fn no_magic_fallback(
+    pub(super) fn scope_without_magic(
         &self,
         symbols: &[Symbol],
         index: &TypeIndex,
         direct_caller: Option<(u32, u32)>,
-    ) -> bool {
+    ) -> Option<usize> {
         let scope = match self {
             Self::Current { scope: Some(name) }
+            | Self::Parent { scope: Some(name) }
             | Self::This { scope: Some(name) }
             | Self::StaticInstance { name, .. } => name,
-            _ => return false,
+            _ => return None,
         };
         let Some([(target, Kind::Class)]) =
             index.get(&scope.to_ascii_lowercase()).map(Vec::as_slice)
         else {
-            return false;
+            return None;
         };
         let class = &symbols[*target].declaration;
         // A base class may rely on hooks provided only by its consumers.
@@ -158,23 +165,31 @@ impl Receiver {
             Receiver::This { .. } | Receiver::StaticInstance { .. }
         ) && (class.has_subclass || !(class.is_final || class.constructed))
         {
-            return false;
+            return None;
         }
-        // In a static method, self:: is bound to the declaring class. A
+        // In a static method, self:: and parent:: have fixed scopes. A
         // subclass cannot supply the missing method, even on an abstract base.
         if class.is_abstract
-            && !(matches!(self, Receiver::Current { .. })
+            && !(matches!(self, Receiver::Current { .. } | Receiver::Parent { .. })
                 && class.methods.iter().any(|method| {
                     method.is_static && direct_caller == Some((method.line, method.column))
                 }))
         {
-            return false;
+            return None;
         }
-        // A self:: call inside an instance method can also reach __call.
-        // Require complete lookup for both hooks, including parents and traits.
-        ["__call", "__callStatic"]
-            .iter()
-            .all(|hook| self.lookup(Some(hook), symbols, index) == Lookup::NotFound)
+        // A parent:: call starts at the parent, but a magic handler on the
+        // calling class can still intercept it. Check from the child down
+        // the entire lookup chain, with a fresh budget for each hook.
+        for hook in ["__call", "__callStatic"] {
+            if Search::new(symbols).find(*target, hook) != Lookup::NotFound {
+                return None;
+            }
+        }
+        if matches!(self, Self::Parent { .. }) {
+            parent_index(symbols, *target).ok()
+        } else {
+            Some(*target)
+        }
     }
 
     pub(super) fn lookup(
@@ -208,10 +223,7 @@ impl Receiver {
         if !matches!(kind, Kind::Class | Kind::Enum) {
             return Lookup::UnknownScope;
         }
-        let mut search = Search {
-            symbols,
-            remaining: 128,
-        };
+        let mut search = Search::new(symbols);
         if matches!(self, Receiver::Parent { .. }) {
             search.parent(*target, name)
         } else {
@@ -227,7 +239,14 @@ struct Search<'a> {
     remaining: usize,
 }
 
-impl Search<'_> {
+impl<'a> Search<'a> {
+    fn new(symbols: &'a [Symbol]) -> Self {
+        Self {
+            symbols,
+            remaining: 128,
+        }
+    }
+
     fn find(&mut self, target: usize, name: &str) -> Lookup {
         if self.remaining == 0 {
             return Lookup::LimitReached;
@@ -261,18 +280,9 @@ impl Search<'_> {
     }
 
     fn parent(&mut self, child: usize, name: &str) -> Lookup {
-        let ty = &self.symbols[child].declaration;
-        let Some(parent) = ty
-            .relations
-            .iter()
-            .find(|r| matches!(r.kind, Link::Extends))
-        else {
-            return Lookup::NotFound;
-        };
-        let Resolution::Unique { target } = parent.resolution else {
-            return Lookup::UnresolvedRelation {
-                parent_of: matches!(parent.resolution, Resolution::NotIndexed).then_some(child),
-            };
+        let target = match parent_index(self.symbols, child) {
+            Ok(target) => target,
+            Err(reason) => return reason,
         };
         let result = self.find(target, name);
         if let Lookup::Candidate(candidate) = result {
@@ -283,4 +293,21 @@ impl Search<'_> {
         }
         result
     }
+}
+
+fn parent_index(symbols: &[Symbol], child: usize) -> Result<usize, Lookup> {
+    let ty = &symbols[child].declaration;
+    let Some(parent) = ty
+        .relations
+        .iter()
+        .find(|r| matches!(r.kind, Link::Extends))
+    else {
+        return Err(Lookup::NotFound);
+    };
+    let Resolution::Unique { target } = parent.resolution else {
+        return Err(Lookup::UnresolvedRelation {
+            parent_of: matches!(parent.resolution, Resolution::NotIndexed).then_some(child),
+        });
+    };
+    Ok(target)
 }
