@@ -306,7 +306,7 @@ impl Evidence {
                     *lookup = receiver.lookup(name.as_deref(), symbols, types);
                     site.item.missing_method = site.item.direct_array
                         && *lookup == Lookup::NotFound
-                        && receiver.no_magic_fallback(symbols, types, None);
+                        && receiver.scope_without_magic(symbols, types, None).is_some();
                 }
             }
         }

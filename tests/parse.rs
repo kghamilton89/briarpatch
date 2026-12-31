@@ -4916,6 +4916,72 @@ abstract class UnknownBase extends Unknown { static function run() { self::exter
 }
 
 #[test]
+fn missing_parent_references_start_at_the_parent_and_respect_magic_on_both_classes() {
+    let root = std::env::temp_dir().join(format!("briarpatch-parent-calls-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("base.php"),
+        r"<?php namespace Lib;
+        trait Helpers { function helper() {} }
+        class RootType { protected function inherited() {} }
+        class Base extends RootType { use Helpers; private function hidden() {} }
+        class Proxy { public static function __callStatic($name, $args) {} }",
+    )
+    .unwrap();
+    fs::write(
+        root.join("child.php"),
+        r"<?php
+namespace App;
+use Lib\Base as ParentType;
+class Child extends ParentType {
+    function run() {
+        parent::removed();
+        parent::INHERITED();
+        parent::helper();
+        parent::hidden();
+        parent::{'computed'}();
+        $later = fn() => parent::rebound();
+        return parent::removed(...);
+    }
+    function removed() {}
+}
+class LocalProxy extends ParentType {
+    function __call($name, $args) {}
+    function run() { parent::virtual(); }
+}
+class Forward extends \Lib\Proxy { static function run() { parent::virtual(); } }
+class Partial extends ParentType { use Unknown; function run() { parent::maybe(); } }
+class External extends Missing { function run() { parent::external(); } }
+abstract class AbstractChild extends ParentType {
+    function run() { parent::maybe(); }
+    static function create() { parent::oldFactory(); }
+}
+",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("No declaration found"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"child.php:6:17: No declaration found for Lib\Base::removed (parent:: call).",
+            r"child.php:12:24: No declaration found for Lib\Base::removed (parent:: callable).",
+            r"child.php:25:40: No declaration found for Lib\Base::oldFactory (parent:: call).",
+        ]
+    );
+}
+
+#[test]
 fn missing_this_references_need_a_concrete_receiver_and_no_known_subclass() {
     let root = std::env::temp_dir().join(format!("briarpatch-instance-{}", process::id()));
     fs::create_dir(&root).unwrap();

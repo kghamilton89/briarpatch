@@ -6,7 +6,8 @@ It follows [project discovery](reference.md#check-project-discovery-and-parsing)
 and never loads application code.
 
 **Using beta.2?** The [parent file hints](#when-a-parent-class-is-unavailable),
-[Laravel route advisories](#laravel-controller-actions) and checks for
+[Laravel route advisories](#laravel-controller-actions),
+[`parent::` checks](#missing-parent-references) and checks for
 [`self::` in abstract classes](#missing-self-references) described below
 were added after beta.2.
 
@@ -197,6 +198,18 @@ Lookup must find no declaration for the name, `__call` or `__callStatic`
 across the class, its parents and its traits. Closures can change scope,
 so their references stay out of this list. Check conditional code and generated methods before
 acting. The review cannot tell whether the line runs.
+
+## Missing parent references
+
+After a change to a base class, check calls such as `parent::save()`
+and first-class callables such as `parent::save(...)`. Even if the child
+defines `save`, lookup starts at its parent. The report names that parent
+and points to the call in the child.
+
+Briarpatch skips the warning when it cannot follow the inheritance chain
+or when the child or an ancestor might handle the call through `__call`
+or `__callStatic`. The same closure and abstract class limits apply as
+for [`self::`](#missing-self-references).
 
 ## Missing instance references
 
