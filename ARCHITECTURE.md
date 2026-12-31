@@ -409,6 +409,19 @@ target unless an explicit named callback supplies the value. Treat a literal
 method name in braces as a single reference. Counting it again as an
 unrelated string would hide isolated recursive calls.
 
+For a literal `Closure::fromCallable([self::$one, 'run'])`, the
+[instance collector](src/parser/types/instances.rs) keeps the callback
+index until the whole file has been visited. Only consider a private
+static slot on a named final class without trait imports or methods
+returning by reference. Require an earlier `new self()` assignment in
+the same method. Accept strict comparisons, access to the object's
+properties, returns by value and recognised callback reads. Invalidate
+the slot on an unrecognised use, even in a later method. Computed
+static properties, includes and eval invalidate all slots in that class.
+Resolve surviving receivers with the existing method and magic hook
+lookup. This is local source evidence. External reflection and code
+rebound to the class can still change a private property at runtime.
+
 Keep the callback site even when the argument is computed. A method
 array can provide a receiver while leaving the method name unknown.
 Record both facts. For a local callback variable, collect literal

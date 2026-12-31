@@ -79,6 +79,7 @@ pub enum Receiver {
     Named { name: String },
     Parameter { name: String },
     Property { name: String },
+    StaticInstance { name: String, property: String },
     Current { scope: Option<String> },
     This { scope: Option<String> },
     Parent { scope: Option<String> },
@@ -127,6 +128,17 @@ impl Call {
             }
             _ => return false,
         };
+        self.receiver.no_magic_fallback(scope, symbols, index)
+    }
+}
+
+impl Receiver {
+    pub(super) fn no_magic_fallback(
+        &self,
+        scope: &str,
+        symbols: &[Symbol],
+        index: &TypeIndex,
+    ) -> bool {
         let Some([(target, Kind::Class)]) =
             index.get(&scope.to_ascii_lowercase()).map(Vec::as_slice)
         else {
@@ -134,8 +146,10 @@ impl Call {
         };
         let class = &symbols[*target].declaration;
         // A base class may rely on hooks provided only by its consumers.
-        if matches!(self.receiver, Receiver::This { .. })
-            && (class.has_subclass || !(class.is_final || class.constructed))
+        if matches!(
+            self,
+            Receiver::This { .. } | Receiver::StaticInstance { .. }
+        ) && (class.has_subclass || !(class.is_final || class.constructed))
         {
             return false;
         }
@@ -144,11 +158,9 @@ impl Call {
         !class.is_abstract
             && ["__call", "__callStatic"]
                 .iter()
-                .all(|hook| self.receiver.lookup(Some(hook), symbols, index) == Lookup::NotFound)
+                .all(|hook| self.lookup(Some(hook), symbols, index) == Lookup::NotFound)
     }
-}
 
-impl Receiver {
     pub(super) fn lookup(
         &self,
         name: Option<&str>,
@@ -161,7 +173,8 @@ impl Receiver {
         let scope = match self {
             Receiver::Named { name }
             | Receiver::Parameter { name }
-            | Receiver::Property { name } => name,
+            | Receiver::Property { name }
+            | Receiver::StaticInstance { name, .. } => name,
             Receiver::Current { scope } | Receiver::This { scope } | Receiver::Parent { scope } => {
                 let Some(scope) = scope else {
                     return Lookup::UnknownScope;

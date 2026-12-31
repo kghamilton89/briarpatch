@@ -5,6 +5,7 @@ mod callbacks;
 mod classes;
 mod factories;
 mod guarded;
+mod instances;
 mod laravel;
 mod reflection;
 mod tables;
@@ -59,6 +60,7 @@ pub(super) fn collect(
         method_patterns: HashMap::new(),
         closure_factories: HashMap::new(),
         local_callbacks: HashMap::new(),
+        instances: instances::Instances::default(),
         tables: tables::Tables::default(),
         bound_closures: HashMap::new(),
         parameter_receivers: HashMap::new(),
@@ -67,6 +69,7 @@ pub(super) fn collect(
     if let ControlFlow::Break(error) = collector.statements(&program.stmts) {
         return Err(error);
     }
+    collector.link_instances();
     collector.link_tables();
     let mut parsed = collector.parsed;
     parsed.provider_list = laravel::provider_list(program);
@@ -115,6 +118,7 @@ struct Collector<'a> {
     method_patterns: HashMap<u32, NamePattern>,
     closure_factories: HashMap<usize, factories::Factories>,
     local_callbacks: HashMap<u32, CallbackValue>,
+    instances: instances::Instances,
     tables: tables::Tables,
     bound_closures: HashMap<u32, bound::BoundScope>,
     parameter_receivers: HashMap<u32, String>,
@@ -564,6 +568,7 @@ impl Collector<'_> {
         if let Some(owner) = self.scope.owner {
             self.parsed.types[owner].is_abstract = class.modifiers.is_abstract;
             self.parsed.types[owner].is_final = class.modifiers.is_final;
+            self.instances.declare(owner, class);
             self.laravel_policy_class(owner, class);
             if class.name.is_some()
                 && let Some(factories) = factories::collect(class)
@@ -615,6 +620,14 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.names.observe_stmt(stmt);
         let outer = self.scope;
         match &stmt.kind {
+            StmtKind::Return(Some(value))
+                if self
+                    .scope
+                    .owner
+                    .is_some_and(|owner| self.instances.tracks(owner)) =>
+            {
+                self.instances.allow(value)
+            }
             StmtKind::Foreach(iter) => self.table_iteration(iter),
             StmtKind::Function(function) => {
                 self.scope = Scope::default();
@@ -662,6 +675,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.expression_class(expr);
         self.observe_binding(expr);
         self.observe_table_access(expr);
+        self.observe_instance(expr);
         if let Some(reflection) = self.reflected_method(expr) {
             self.parsed.reflections.push(reflection);
         }
