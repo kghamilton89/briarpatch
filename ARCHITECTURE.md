@@ -493,7 +493,15 @@ unindexed parent, match its expanded name against PHP's [Exception](https://www.
 [ErrorException](https://www.php.net/manual/en/class.errorexception.php)
 and [SPL exceptions](https://www.php.net/manual/en/spl.exceptions.php).
 These classes share the same method names except for `ErrorException::getSeverity`.
-Check that list for calls, callables, callback arrays and magic handlers.
+
+For `DateTime`, `DateTimeImmutable` and `DateTimeZone`, use the union of methods
+per class in PHP 8.0 through 8.5. Keep the two conversion factories separate.
+When updating the list in `src/symbols/methods/parents.rs`, check the
+[PHP date declarations](https://github.com/php/php-src/blob/PHP-8.5/ext/date/php_date.stub.php)
+for additions. This keeps review independent of the installed PHP runtime
+and can hide a version-specific incompatibility.
+
+Check these lists for calls, callables, callback arrays and magic handlers.
 Keep `unresolved_relation` in the source index and skip file hints for
 these built-ins. An unknown parent or trait still withholds the finding.
 
