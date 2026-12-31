@@ -929,10 +929,14 @@ takes a by-value `\Closure $next` or assigns a closure directly at the top
 level, such as `$next = fn($x) => $this->format($x);`. The call to
 `format` still counts. An unrelated `catch` variable is safe.
 
+Briarpatch can follow the same closure one level into an arrow function
+such as `fn($item) => $next($item)`, or into a function that explicitly
+captures it with `use ($next)`. A parameter named `$next` in the nested
+function shadows the outer variable.
+
 Reassigning the variable, capturing it by reference or passing it as an
 argument can hide a method pair. Those cases stay uncertain, as do
-conditional assignments and general `callable` parameters. Calls inside
-nested functions cannot borrow the outer variable's type.
+conditional assignments and general `callable` parameters.
 
 If a trait calls `$this->run()`, a private `run` in the consuming class
 gets a `trait_use` hint. An unrelated private `spare` can still come up for
