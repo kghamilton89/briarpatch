@@ -483,11 +483,19 @@ exclude reflective writes from elsewhere.
 Use the same method lookup for ordinary calls and first-class callables.
 Record literal `self::`, `parent::` and `$this->` sites in methods outside
 closures, since closures can be rebound. For an abstract caller, only
-check `self::` and `parent::` inside static methods. Require `not_found` for
-the target and both magic call handlers. This excludes unresolved
-parents, ambiguous traits and built-in enum methods. The advisory review
+check `self::` and `parent::` inside static methods. Require evidence that
+the target and both magic call handlers are absent. The advisory review
 prints the reference location independently of the private method graph.
 It never infers a rename or changes reachability from a missing target.
+
+Normally only `not_found` establishes absence. When lookup stops at an
+unindexed parent, match its expanded name against PHP's [Exception](https://www.php.net/manual/en/class.exception.php),
+[ErrorException](https://www.php.net/manual/en/class.errorexception.php)
+and [SPL exceptions](https://www.php.net/manual/en/spl.exceptions.php).
+These classes share the same method names except for `ErrorException::getSeverity`.
+Check that list for calls, callables, callback arrays and magic handlers.
+Keep `unresolved_relation` in the source index and skip file hints for
+these built-ins. An unknown parent or trait still withholds the finding.
 
 For a literal static call on a named class, use the expanded class name
 even at file scope or inside a closure. Rebinding cannot change that

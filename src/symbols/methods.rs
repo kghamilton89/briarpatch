@@ -98,7 +98,7 @@ pub enum Lookup {
     UnresolvedRelation {
         // Keep the edge where lookup stopped, even through multiple ancestors.
         #[serde(skip)]
-        parent_of: Option<usize>,
+        parent: Option<UnindexedParent>,
     },
     TraitAdaptation,
     NoBody,
@@ -116,10 +116,81 @@ pub struct Candidate {
     visibility_override: Option<Visibility>,
 }
 
+// Only classify fully expanded names when the project has no declaration.
+// A namespaced class with the same short name may add arbitrary methods.
+#[derive(Clone, Copy, PartialEq)]
+pub enum UnindexedParent {
+    Project(usize),
+    Exception,
+    ErrorException,
+}
+
+impl UnindexedParent {
+    fn classify(child: usize, name: &str) -> Self {
+        // The SPL exceptions inherit Exception's methods without adding any.
+        const EXCEPTIONS: &[&str] = &[
+            "Exception",
+            "LogicException",
+            "BadFunctionCallException",
+            "BadMethodCallException",
+            "DomainException",
+            "InvalidArgumentException",
+            "LengthException",
+            "OutOfRangeException",
+            "RuntimeException",
+            "OutOfBoundsException",
+            "OverflowException",
+            "RangeException",
+            "UnderflowException",
+            "UnexpectedValueException",
+        ];
+        if name.eq_ignore_ascii_case("ErrorException") {
+            Self::ErrorException
+        } else if EXCEPTIONS.iter().any(|ty| name.eq_ignore_ascii_case(ty)) {
+            Self::Exception
+        } else {
+            Self::Project(child)
+        }
+    }
+}
+
+impl Lookup {
+    // Built-ins have no source index. Preserve unresolved_relation in the
+    // symbol report even when we can rule out a method for advisory review.
+    pub(super) fn missing_for_review(self, name: Option<&str>) -> bool {
+        let Some(name) = name else { return false };
+        match self {
+            Self::NotFound => true,
+            Self::UnresolvedRelation {
+                parent: Some(UnindexedParent::ErrorException),
+            } if name.eq_ignore_ascii_case("getSeverity") => false,
+            Self::UnresolvedRelation {
+                parent: Some(UnindexedParent::Exception | UnindexedParent::ErrorException),
+            } => ![
+                "__clone",
+                "__construct",
+                "__wakeup",
+                "__toString",
+                "getMessage",
+                "getCode",
+                "getFile",
+                "getLine",
+                "getTrace",
+                "getPrevious",
+                "getTraceAsString",
+            ]
+            .iter()
+            .any(|method| name.eq_ignore_ascii_case(method)),
+            _ => false,
+        }
+    }
+}
+
 impl Call {
     pub(super) fn resolve(&mut self, symbols: &[Symbol], index: &TypeIndex) {
-        self.lookup = self.receiver.lookup(self.name.as_deref(), symbols, index);
-        self.missing_on = if !self.direct_method || self.lookup != Lookup::NotFound {
+        let name = self.name.as_deref();
+        self.lookup = self.receiver.lookup(name, symbols, index);
+        self.missing_on = if !self.direct_method || !self.lookup.missing_for_review(name) {
             None
         } else {
             match (&self.receiver, &self.operator) {
@@ -224,7 +295,10 @@ fn class_without_magic(scope: &str, symbols: &[Symbol], index: &TypeIndex) -> Op
         return None;
     };
     for hook in ["__call", "__callStatic"] {
-        if Search::new(symbols).find(*target, hook) != Lookup::NotFound {
+        if !Search::new(symbols)
+            .find(*target, hook)
+            .missing_for_review(Some(hook))
+        {
             return None;
         }
     }
@@ -305,7 +379,12 @@ fn parent_index(symbols: &[Symbol], child: usize) -> Result<usize, Lookup> {
     };
     let Resolution::Unique { target } = parent.resolution else {
         return Err(Lookup::UnresolvedRelation {
-            parent_of: matches!(parent.resolution, Resolution::NotIndexed).then_some(child),
+            parent: match (&parent.resolution, parent.name.as_deref()) {
+                (Resolution::NotIndexed, Some(name)) => {
+                    Some(UnindexedParent::classify(child, name))
+                }
+                _ => None,
+            },
         });
     };
     Ok(target)

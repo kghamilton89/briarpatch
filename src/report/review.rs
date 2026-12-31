@@ -3,7 +3,7 @@ use crate::symbols::{
     Link,
     callables::{CallbackValue, FunctionReview, Reference},
     laravel::ActionReview,
-    methods::{Lookup, Method, Operator, Receiver},
+    methods::{Lookup, Method, Operator, Receiver, UnindexedParent},
     private::{Reachability, Review},
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -156,7 +156,7 @@ impl Report {
         let mut blocked = HashMap::new();
         for lookup in lookups {
             if let Lookup::UnresolvedRelation {
-                parent_of: Some(child),
+                parent: Some(UnindexedParent::Project(child)),
             } = lookup
             {
                 *blocked.entry(child).or_insert(0usize) += 1;

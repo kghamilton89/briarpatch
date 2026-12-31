@@ -4980,6 +4980,66 @@ class Caller {
 }
 
 #[test]
+fn exception_review_distinguishes_removed_factories_from_inherited_methods() {
+    let root = std::env::temp_dir().join(format!("briarpatch-exceptions-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("failure.php"),
+        r"<?php
+namespace App;
+use \RuntimeException as Base;
+require __DIR__ . '/RuntimeException.php';
+class Failure extends Base { static function create() {} }
+final class Rejected extends Failure {
+    function explain() {
+        $this->getMESSAGE();
+        return $this->missing();
+    }
+}
+Rejected::oldFactory();
+Rejected::create();
+$factory = Rejected::oldFactory(...);
+final class Warning extends \ErrorException {
+    function severity() { return $this->getSeverity(); }
+}
+class Local extends RuntimeException {}
+Local::unknown();
+class Proxy extends \Exception { static function __callStatic($name, $args) {} }
+Proxy::virtual();
+class Partial extends \LogicException { use UnknownTrait; }
+Partial::unknown();",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("No declaration found"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"failure.php:9:23: No declaration found for App\Rejected::missing ($this-> call).",
+            r"failure.php:12:11: No declaration found for App\Rejected::oldFactory (named static call).",
+            r"failure.php:14:22: No declaration found for App\Rejected::oldFactory (named static callable).",
+        ]
+    );
+    assert!(
+        text.contains(r"Parent App\RuntimeException was not indexed"),
+        "{text}"
+    );
+    assert_eq!(text.matches("Check required file").count(), 1);
+    assert_eq!(report["static_calls"][0]["status"], "unresolved_relation");
+}
+
+#[test]
 fn missing_parent_references_start_at_the_parent_and_respect_magic_on_both_classes() {
     let root = std::env::temp_dir().join(format!("briarpatch-parent-calls-{}", process::id()));
     fs::create_dir(&root).unwrap();
