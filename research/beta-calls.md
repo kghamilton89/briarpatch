@@ -24,8 +24,8 @@ each repository and kept every selected file.
   on lines 31, 41, 111, 175, 189 and 229. The fix also removed a parent
   class reference. The original source tree lacks the parent file.
 - [Vacante](https://github.com/management-euph/Vacante/commit/b022c2c8ad164970d04e76f67005cff3dc82a988) restored `ConfigProvider::getSetting`.
-  Both scans failed to parse a namespace declaration in
-  [a separate script](https://github.com/management-euph/Vacante/blob/dc1fa33ae3ec918064f547e77797d5931a4d0a5a/addon-novoton-holidays/scripts/test_price_change_detector.php#L20).
+  Both scans rejected code before the first namespace declaration in
+  [a separate script](https://github.com/management-euph/Vacante/blob/dc1fa33ae3ec918064f547e77797d5931a4d0a5a/addon-novoton-holidays/scripts/test_price_change_detector.php#L20-L33).
   Exclude this pair from scoring and keep the error visible.
 
 Run beta.2 with `briarpatch review .` on the [pinned selections](calibration/beta-calls.txt).
@@ -33,3 +33,47 @@ A hit must name the right file, line, class and method before the fix and
 clear afterwards. Count class and method pairs separately from call sites
 so six calls to the same method cannot dominate both measures. Check both
 known valid calls on each side.
+
+## Results
+
+Three projects completed both reviews, covering 866 PHP files per
+revision. Beta.2 flagged **three of four distinct broken methods** and
+**three of nine calls**. Both known valid calls stayed clear.
+
+| Project | PHP files per revision | Before the fix | After the fix |
+| --- | ---: | --- | --- |
+| BuddyNext | 458 | One obsolete call flagged | Cleared |
+| Y-Not Radio | 205 | Both calls flagged | Both cleared with the trait in place |
+| SGS | 203 | Six calls to one method missed | Calls removed |
+| Vacante | 311 | Review withheld, exit 2 | Review withheld, exit 2 |
+
+Y-Not Radio is particularly useful. Three classes made the same call.
+Briarpatch singled out the two that lacked the trait and accepted all
+three once the trait was available. This small sample tells us about
+these specific fixes. It cannot establish a general detection rate.
+
+### Why all six SGS calls stayed quiet
+
+The [original controller](https://github.com/hassane-dev/SGS/blob/ea08ac8743ed40a833b6ee4c4fbe2812b074c886/src/controllers/PaiementController.php#L3-L16)
+requires `src/core/Controller.php` on line 3 and extends `Controller`.
+The file is absent from the source archive. Without the parent declaration,
+Briarpatch cannot tell whether the class inherits `redirect`.
+
+In two temporary copies of the original selection, we added just the
+parent file. With `<?php class Controller {}` all six calls were flagged.
+With `<?php class Controller { public static function redirect($url) {} }`
+all six stayed clear. Neither experiment contributes to the score.
+
+There was a clue in the original scan. Running `briarpatch parse . --symbols`
+showed the line 3 `require_once` as [`not_indexed`](../docs/symbols.md#file-includes).
+The review did not surface that clue. Showing an unresolved dependency
+once could help explain several missed calls. The status alone cannot
+prove the file is absent at runtime.
+
+## Reproduce
+
+Use the [replay example](beta-history.md#reproduce) with
+`research/calibration/beta-calls.txt` in place of
+`research/calibration/beta-history.txt`. The dot in the directory column
+selects the repository root. To repeat the parser check, replace
+`"review"` with `"parse"` in the command list. No application PHP was run.
