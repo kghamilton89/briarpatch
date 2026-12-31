@@ -7,6 +7,7 @@ and never loads application code.
 
 **Using beta.2?** The [parent file hints](#when-a-parent-class-is-unavailable),
 [Laravel route advisories](#laravel-controller-actions),
+[named static calls](#missing-named-static-references),
 [`parent::` checks](#missing-parent-references) and checks for
 [`self::` in abstract classes](#missing-self-references) described below
 were added after beta.2.
@@ -167,6 +168,19 @@ subclass, with one [unindexed path](#file-includes) anchored to `__DIR__`
 whose PHP filename matches the parent's short name. The filename is a clue.
 The method may still be inherited at runtime. The advisory leaves the exit
 code unchanged.
+
+## Missing named static references
+
+After renaming a static method, run `briarpatch review .` to find callers
+in other files. Given `use Billing\Invoice as Bill;`, the report points
+to `save` in `Bill::save()` or `Bill::save(...)` and names
+`Billing\Invoice::save`. The same check works inside closures because
+the imported name stays fixed.
+
+Briarpatch needs one matching class and a complete lookup through its
+parents and traits. It skips enums, computed names and classes where
+`__call` or `__callStatic` might handle the call. A warning means no
+declaration was found. Check version guards before changing the caller.
 
 ## Missing self references
 

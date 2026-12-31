@@ -489,6 +489,12 @@ parents, ambiguous traits and built-in enum methods. The advisory review
 prints the reference location independently of the private method graph.
 It never infers a rename or changes reachability from a missing target.
 
+For a literal static call on a named class, use the expanded class name
+even at file scope or inside a closure. Rebinding cannot change that
+name. Require one indexed class and check both magic handlers starting
+at that class. A named receiver on an instance call such as
+`(new Item())->save()` is outside this rule.
+
 For `parent::`, start method lookup at the direct parent and check both
 magic handlers from the calling class. Keep the parent index for the
 diagnostic so a child method with the same name cannot hide the broken

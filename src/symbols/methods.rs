@@ -119,22 +119,19 @@ pub struct Candidate {
 impl Call {
     pub(super) fn resolve(&mut self, symbols: &[Symbol], index: &TypeIndex) {
         self.lookup = self.receiver.lookup(self.name.as_deref(), symbols, index);
-        self.missing_on = if self.direct_method
-            && self.lookup == Lookup::NotFound
-            && matches!(
-                (&self.receiver, &self.operator),
-                (
-                    Receiver::Current { .. } | Receiver::Parent { .. },
-                    Operator::Scoped
-                ) | (
-                    Receiver::This { .. },
-                    Operator::Instance | Operator::Nullsafe
-                )
-            ) {
-            self.receiver
-                .scope_without_magic(symbols, index, self.caller)
-        } else {
+        self.missing_on = if !self.direct_method || self.lookup != Lookup::NotFound {
             None
+        } else {
+            match (&self.receiver, &self.operator) {
+                (Receiver::Named { name }, Operator::Scoped) => {
+                    class_without_magic(name, symbols, index)
+                }
+                (Receiver::Current { .. } | Receiver::Parent { .. }, Operator::Scoped)
+                | (Receiver::This { .. }, Operator::Instance | Operator::Nullsafe) => self
+                    .receiver
+                    .scope_without_magic(symbols, index, self.caller),
+                _ => None,
+            }
         };
     }
 }
@@ -153,12 +150,8 @@ impl Receiver {
             | Self::StaticInstance { name, .. } => name,
             _ => return None,
         };
-        let Some([(target, Kind::Class)]) =
-            index.get(&scope.to_ascii_lowercase()).map(Vec::as_slice)
-        else {
-            return None;
-        };
-        let class = &symbols[*target].declaration;
+        let target = class_without_magic(scope, symbols, index)?;
+        let class = &symbols[target].declaration;
         // A base class may rely on hooks provided only by its consumers.
         if matches!(
             self,
@@ -177,18 +170,10 @@ impl Receiver {
         {
             return None;
         }
-        // A parent:: call starts at the parent, but a magic handler on the
-        // calling class can still intercept it. Check from the child down
-        // the entire lookup chain, with a fresh budget for each hook.
-        for hook in ["__call", "__callStatic"] {
-            if Search::new(symbols).find(*target, hook) != Lookup::NotFound {
-                return None;
-            }
-        }
         if matches!(self, Self::Parent { .. }) {
-            parent_index(symbols, *target).ok()
+            parent_index(symbols, target).ok()
         } else {
-            Some(*target)
+            Some(target)
         }
     }
 
@@ -230,6 +215,20 @@ impl Receiver {
             search.find(*target, name)
         }
     }
+}
+
+// Check both hooks from the calling class for parent:: and from the
+// named class for explicit calls. Each lookup has its own visit budget.
+fn class_without_magic(scope: &str, symbols: &[Symbol], index: &TypeIndex) -> Option<usize> {
+    let [(target, Kind::Class)] = index.get(&scope.to_ascii_lowercase())?.as_slice() else {
+        return None;
+    };
+    for hook in ["__call", "__callStatic"] {
+        if Search::new(symbols).find(*target, hook) != Lookup::NotFound {
+            return None;
+        }
+    }
+    Some(*target)
 }
 
 // Bound total visits per call, including diamonds, cycles and deep hierarchies.

@@ -69,6 +69,7 @@ impl Report {
                 .name
                 .as_ref()?;
             let prefix = match (&call.receiver, &call.operator) {
+                (Receiver::Named { .. }, Operator::Scoped) => "named static",
                 (Receiver::Current { .. }, _) => "self::",
                 (Receiver::Parent { .. }, _) => "parent::",
                 (Receiver::This { .. }, Operator::Nullsafe) => "$this?->",

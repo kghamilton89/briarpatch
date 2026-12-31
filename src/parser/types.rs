@@ -503,10 +503,13 @@ impl Collector<'_> {
                 hints.computed_use(local.or_else(|| method_pattern(method)));
             }
         }
+        // Rebinding a closure can change self or $this, but an explicit
+        // class name still uses the imports at the declaration site.
+        let named_static =
+            matches!(receiver, Receiver::Named { .. }) && matches!(operator, Operator::Scoped);
         Call {
             direct_method: matches!(method.kind, ExprKind::Identifier(_))
-                && self.scope.method.is_some()
-                && !self.scope.in_closure,
+                && (named_static || (self.scope.method.is_some() && !self.scope.in_closure)),
             missing_on: None,
             callback_input: CallbackInput::Unknown,
             file_scope: self.scope.file_scope,
