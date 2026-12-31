@@ -59,6 +59,7 @@ impl<'a> Templates<'a> {
             for (target, callee) in methods.iter().enumerate() {
                 if eligible(callee) && names.contains(callee.name.to_ascii_lowercase().as_str()) {
                     edges.push(Edge {
+                        reference: None,
                         input: CallbackInput::Unknown,
                         caller: Some(pos),
                         target,
