@@ -2772,6 +2772,50 @@ class Unrelated { private function hidden() {} }
 }
 
 #[test]
+fn dynamic_callbacks_need_a_possible_path_to_their_caller() {
+    let root = std::env::temp_dir().join(format!("briarpatch-dispatch-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let file = root.join("worker.php");
+    for call in ["$fn()", "call_user_func($fn)"] {
+        let scan = |entry: &str| {
+            let code = format!(
+                r"<?php
+class Worker {{
+    public function run($fn) {{ {entry}; }}
+    private function start($fn) {{ $this->apply($fn); }}
+    private function apply($fn) {{ {call}; }}
+    private function spare() {{}}
+}}"
+            );
+            fs::write(&file, code).unwrap();
+            symbols(&root, 0)["symbols"][0]["methods"].take()
+        };
+
+        let isolated = scan("$this->oldName($fn)");
+        assert_eq!(
+            isolated[1]["private_review"]["status"],
+            "no_reference_found"
+        );
+        let helper = &isolated[2]["private_review"];
+        assert_eq!(helper["reachability"], "no_entry_path");
+        assert_eq!(helper["private_callers"], serde_json::json!([1]));
+        assert_eq!(
+            isolated[3]["private_review"]["status"],
+            "no_reference_found"
+        );
+
+        let connected = scan("$this->start($fn)");
+        assert_eq!(connected[2]["private_review"]["reachability"], "entry_path");
+        let hinted = scan("echo 'start'");
+        assert_eq!(hinted[1]["private_review"]["reason"], "possible_name");
+        for methods in [connected, hinted, scan(call)] {
+            assert_eq!(methods[3]["private_review"]["reason"], "dynamic_dispatch");
+        }
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn private_review_follows_nested_trait_hints_without_inventing_call_targets() {
     let root = std::env::temp_dir().join(format!("briarpatch-trait-hints-{}", process::id()));
     fs::create_dir(&root).unwrap();

@@ -969,6 +969,11 @@ An unknown replacement, a reference capture or passing the variable as
 an argument can hide a method pair. Those cases stay uncertain, as do
 general `callable` parameters and unions that also allow arrays or strings.
 
+For `$fn()` and callbacks such as `call_user_func($fn)`, check where
+the call happens. If the only such call sits in a private helper with
+no visible way in, it cannot by itself put the whole class in doubt.
+Even an indirect hint that the helper may run restores that precaution.
+
 If a trait calls `$this->run()`, a private `run` in the consuming class
 gets a `trait_use` hint. An unrelated private `spare` can still come up for
 review. Briarpatch checks nested traits too, including method declarations,
