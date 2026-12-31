@@ -4,7 +4,7 @@ use crate::symbols::{
     callables::{CallbackValue, FunctionReview, Reference},
     laravel::ActionReview,
     methods::{Lookup, Method, Operator, Receiver, UnindexedParent},
-    private::{Reachability, Review},
+    private::{PrivateCaller, Reachability, ReferenceKind, ReferenceSite, Review},
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -88,6 +88,8 @@ enum PrivateReason {
 
 #[derive(Serialize)]
 struct Caller<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first_reference: Option<ReferenceSite>,
     name: &'a str,
     line: u32,
     column: u32,
@@ -519,7 +521,7 @@ impl Report {
                 let Some(review) = &method.private_review else {
                     continue;
                 };
-                let callers: &[usize] = match review {
+                let callers: &[PrivateCaller] = match review {
                     Review::NoReferenceFound => &[],
                     Review::Referenced {
                         reachability: Reachability::NoEntryPath,
@@ -579,13 +581,13 @@ fn write_candidate<'a>(
     class: &'a str,
     methods: &'a [Method],
     index: usize,
-    callers: &[usize],
+    callers: &[PrivateCaller],
     possible_wrapper: Option<Wrapper<'a>>,
 ) -> io::Result<()> {
     let method = &methods[index];
     let (reason, description) = match callers {
         [] => (PrivateReason::NoReferenceFound, "No recognised reference."),
-        [only] if *only == index => (
+        [only] if only.method == index => (
             PrivateReason::OnlySelfReference,
             "Only referenced by itself.",
         ),
@@ -594,7 +596,15 @@ fn write_candidate<'a>(
             "No entry path from outside this private chain or cycle.",
         ),
     };
-    let callers = callers.iter().map(|&i| &methods[i]);
+    let callers = callers.iter().map(|caller| {
+        let declaration = &methods[caller.method];
+        Caller {
+            name: &declaration.name,
+            line: declaration.line,
+            column: declaration.column,
+            first_reference: caller.first_reference,
+        }
+    });
     match out {
         Output::Json(report) => report.findings.push(Finding::PrivateMethod {
             path,
@@ -603,13 +613,7 @@ fn write_candidate<'a>(
             class,
             name: &method.name,
             reason,
-            private_callers: callers
-                .map(|m| Caller {
-                    name: &m.name,
-                    line: m.line,
-                    column: m.column,
-                })
-                .collect(),
+            private_callers: callers.collect(),
             possible_wrapper,
         }),
         Output::Text(out) => {
@@ -622,16 +626,29 @@ fn write_candidate<'a>(
                 single_line(class),
                 single_line(&method.name),
             )?;
-            if matches!(reason, PrivateReason::NoEntryPath) {
-                for caller in callers {
-                    writeln!(
+            for caller in callers {
+                write!(
+                    out,
+                    "  Referenced by {} (declared at {}:{})",
+                    single_line(caller.name),
+                    caller.line,
+                    caller.column
+                )?;
+                if let Some(site) = caller.first_reference {
+                    let kind = match site.kind {
+                        ReferenceKind::Call => "call",
+                        ReferenceKind::Callable => "callable creation",
+                        ReferenceKind::Callback => "callback",
+                    };
+                    write!(
                         out,
-                        "  Referenced by {} (declared at {}:{})",
-                        single_line(&caller.name),
-                        caller.line,
-                        caller.column
+                        " — {kind} at {}:{}:{}",
+                        single_line(path),
+                        site.line,
+                        site.column
                     )?;
                 }
+                writeln!(out)?;
             }
             if let Some(hint) = possible_wrapper {
                 writeln!(

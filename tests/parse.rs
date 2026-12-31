@@ -1881,11 +1881,25 @@ class Invoice {
     assert_eq!(
         candidates[1]["private_callers"],
         serde_json::json!([
-            {"name":"prepare", "line":4, "column":22}
+            {"name":"prepare", "line":4, "column":22,
+             "first_reference":{"kind":"call","line":4,"column":41}}
         ])
     );
     assert_eq!(candidates[2]["reason"], "only_self_reference");
     assert_eq!(review["uncertain"]["private_methods"], 3);
+    // The scanner collects calls before callables, regardless of source order.
+    let path = root.join("Invoice.php");
+    let source = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        source.replacen("$this->format();", "$this->format(...);", 1),
+    )
+    .unwrap();
+    let earlier = review_json(&root, 0);
+    assert_eq!(
+        earlier["findings"][1]["private_callers"][0]["first_reference"],
+        serde_json::json!({"line":4,"column":41,"kind":"callable"})
+    );
     fs::write(root.join("Broken.php"), "<?php function (").unwrap();
     let partial = parse_with(&root, "--private-methods");
     fs::remove_dir_all(&root).unwrap();
@@ -1895,7 +1909,7 @@ class Invoice {
     assert!(text.contains(r"Invoice.php:4:22: App\Invoice::prepare — No recognised reference."));
     assert!(text.contains(r"Invoice.php:5:22: App\Invoice::format — No entry path"));
     assert_eq!(
-        text.matches("Referenced by prepare (declared at 4:22)")
+        text.matches("Referenced by prepare (declared at 4:22) — call at Invoice.php:4:41")
             .count(),
         1
     );
@@ -2622,6 +2636,16 @@ class Widget { public static function run() { self::unrelated(); } }
     .unwrap();
     let tabs = root.join("tabs.php");
     fs::write(&tabs, "<?php self::TABS();").unwrap();
+    let advisory = review_json(&root, 0);
+    let tabs_review = advisory["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["class"] == "Archive" && f["name"] == "tabs")
+        .unwrap();
+    let caller = &tabs_review["private_callers"][0];
+    assert_eq!(caller["name"], "render");
+    assert!(caller.get("first_reference").is_none());
     let report = symbols(&root, 0);
     fs::write(&tabs, "<?php").unwrap();
     let removed = symbols(&root, 0);

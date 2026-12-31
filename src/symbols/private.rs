@@ -17,7 +17,7 @@ pub enum Review {
     Referenced {
         reachability: Reachability,
         #[serde(skip_serializing_if = "Vec::is_empty")]
-        private_callers: Vec<usize>,
+        private_callers: Vec<PrivateCaller>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reason: Option<Reason>,
     },
@@ -228,9 +228,34 @@ impl Hints {
     }
 }
 
+// Keep parse --symbols compatible with its array of method indices.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct PrivateCaller {
+    pub method: usize,
+    #[serde(skip)]
+    pub first_reference: Option<ReferenceSite>,
+}
+
+#[derive(Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ReferenceSite {
+    pub line: u32,
+    pub column: u32,
+    pub kind: ReferenceKind,
+}
+
+#[derive(Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceKind {
+    Call,
+    Callable,
+    Callback,
+}
+
 // A file-local declaration position survives sorting and nested classes.
 // Included templates use the position of the method that loads them.
 struct Edge {
+    reference: Option<ReferenceSite>,
     input: CallbackInput,
     caller: Option<(u32, u32)>,
     target: usize,
@@ -268,20 +293,24 @@ pub(super) fn review(
 
     let mut templates = templates::Templates::new(includes);
     let mut incoming = HashMap::<usize, Vec<Edge>>::new();
-    let mut record =
-        |path: &str, caller: Option<(u32, u32)>, lookup: Lookup, input: CallbackInput| {
-            let Lookup::Candidate(candidate) = lookup else {
-                return;
-            };
-            let symbol = &symbols[candidate.target];
-            if eligible(&symbol.declaration.methods[candidate.method]) {
-                incoming.entry(candidate.target).or_default().push(Edge {
-                    caller: caller.filter(|_| symbol.path == path),
-                    target: candidate.method,
-                    input,
-                });
-            }
+    let mut record = |path: &str,
+                      caller: Option<(u32, u32)>,
+                      lookup: Lookup,
+                      input: CallbackInput,
+                      reference: ReferenceSite| {
+        let Lookup::Candidate(candidate) = lookup else {
+            return;
         };
+        let symbol = &symbols[candidate.target];
+        if eligible(&symbol.declaration.methods[candidate.method]) {
+            incoming.entry(candidate.target).or_default().push(Edge {
+                reference: Some(reference),
+                caller: caller.filter(|_| symbol.path == path),
+                target: candidate.method,
+                input,
+            });
+        }
+    };
     for site in calls {
         templates.observe(&site.path, &site.item);
         record(
@@ -289,12 +318,27 @@ pub(super) fn review(
             site.item.caller,
             site.item.lookup,
             site.item.callback_input,
+            ReferenceSite {
+                line: site.item.line,
+                column: site.item.column,
+                kind: ReferenceKind::Call,
+            },
         );
     }
     for site in &evidence.callable_references {
         if let Reference::ScopedMethod(call) | Reference::InstanceMethod(call) = &site.item {
             templates.observe(&site.path, call);
-            record(&site.path, call.caller, call.lookup, CallbackInput::Unknown);
+            record(
+                &site.path,
+                call.caller,
+                call.lookup,
+                CallbackInput::Unknown,
+                ReferenceSite {
+                    line: call.line,
+                    column: call.column,
+                    kind: ReferenceKind::Callable,
+                },
+            );
         }
     }
     // Only retained builtin callbacks count. A project function can shadow
@@ -318,6 +362,11 @@ pub(super) fn review(
                 site.item.caller,
                 *lookup,
                 CallbackInput::Unknown,
+                ReferenceSite {
+                    line: site.item.line,
+                    column: site.item.column,
+                    kind: ReferenceKind::Callback,
+                },
             );
         }
     }
@@ -397,7 +446,7 @@ fn eligible(method: &Method) -> bool {
 struct Node {
     reason: Option<Reason>,
     entry: bool,
-    callers: Vec<usize>,
+    callers: Vec<PrivateCaller>,
     callees: Vec<usize>,
 }
 
@@ -445,10 +494,14 @@ fn private_graph(
                 })
         };
     }
-    for &Edge { caller, target, .. } in &edges {
-        if let Some(&source) = caller.as_ref().and_then(|pos| positions.get(pos)) {
+    for edge in &edges {
+        let target = edge.target;
+        if let Some(&source) = edge.caller.as_ref().and_then(|pos| positions.get(pos)) {
             nodes[source].callees.push(target);
-            nodes[target].callers.push(source);
+            nodes[target].callers.push(PrivateCaller {
+                method: source,
+                first_reference: edge.reference,
+            });
         } else {
             // Public, protected, magic and out-of-scope callers are possible entries.
             nodes[target].entry = true;
@@ -520,8 +573,16 @@ fn review_class(ty: &mut Declaration, nodes: Vec<Node>, paths: Vec<Reachability>
             continue;
         }
         method.private_review = Some(if node.entry || !node.callers.is_empty() {
-            node.callers.sort_unstable();
-            node.callers.dedup();
+            // Calls, callables and callbacks arrive in separate passes. Prefer
+            // the earliest concrete site over an inferred template edge.
+            node.callers.sort_unstable_by_key(|caller| {
+                (
+                    caller.method,
+                    caller.first_reference.is_none(),
+                    caller.first_reference,
+                )
+            });
+            node.callers.dedup_by_key(|caller| caller.method);
             Review::Referenced {
                 reachability,
                 private_callers: node.callers,
