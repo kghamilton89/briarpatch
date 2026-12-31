@@ -155,7 +155,7 @@ project, including existing copies, even with a baseline.
 ## Build locally
 
 [Check PHP and platform compatibility](docs/compatibility.md) or
-[upgrade an existing installation](docs/compatibility.md#upgrading-from-beta1-to-beta2).
+[upgrade an existing installation](docs/compatibility.md#upgrading-from-beta2-to-beta3).
 
 With [Rust and Cargo](https://rustup.rs/) installed, run this command to
 install the same build as the [GitHub Action](docs/ci.md).

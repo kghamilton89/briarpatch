@@ -39,6 +39,29 @@ the [Laravel examples](laravel.md#verified-applications).
 For other platforms, try a [source build](../README.md#build-locally).
 The release workflow tests the three native targets above.
 
+## Upgrading from beta.2 to beta.3
+
+Keep your `briarpatch.toml` and existing baseline. Run `briarpatch --version`
+to confirm `0.9.0-beta.3`. If you use the [GitHub Action](ci.md#github-action),
+pin it to the same release commit as your local install.
+
+- **Review a rename.** Run `briarpatch review .` again. You may see new
+  warnings for named static calls, `parent::` calls and
+  [Laravel controller actions](symbols.md#laravel-controller-actions).
+  If a package might supply a missing method, try
+  [`--with-vendor`](reference.md#check-methods-inherited-from-composer-packages)
+  with your Composer 2 dependencies installed.
+- **Compare CI results.** Run `briarpatch check . --baseline --report-only --format json`
+  on the same checkout with both versions. Omit `--baseline` if you don't use one.
+  Review findings remain advisory. Incomplete scans still fail.
+
+Across [14 PHP source trees](../research/fresh.md), both versions produced
+identical JSON check reports for 3,851 files, with and without beta.2
+baselines. In a separate test on those trees, we renamed methods without
+updating their callers. Beta.3 flagged the call site in 97 of 149 cases,
+up from 72. Dynamic calls and incomplete inheritance information can still
+hide broken references.
+
 ## Upgrading from beta.1 to beta.2
 
 If you only run `briarpatch review .`, update the binary and rerun the
