@@ -1,10 +1,11 @@
 use super::{Format, Report, single_line};
 use crate::symbols::{
+    Link,
     callables::{CallbackValue, FunctionReview, Reference},
-    methods::{Method, Operator, Receiver},
+    methods::{Lookup, Method, Operator, Receiver},
     private::{Reachability, Review},
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 
 impl Report {
@@ -44,7 +45,23 @@ impl Report {
                 };
                 Some((&site.path, call, "callable"))
             });
-        let direct = calls.chain(references).filter_map(|(path, call, kind)| {
+        let sites = calls.chain(references);
+        let callback_lookups =
+            self.callables
+                .callback_arguments
+                .iter()
+                .filter_map(|site| match &site.item.value {
+                    CallbackValue::Method { lookup, .. } => Some(*lookup),
+                    _ => None,
+                });
+        self.write_parent_hints(
+            out,
+            sites
+                .clone()
+                .map(|(_, call, _)| call.lookup)
+                .chain(callback_lookups),
+        )?;
+        let direct = sites.filter_map(|(path, call, kind)| {
             if !call.missing_method {
                 return None;
             }
@@ -105,6 +122,73 @@ impl Report {
                 single_line(class),
                 single_line(name),
                 single_line(&origin)
+            )?;
+        }
+        Ok(())
+    }
+
+    fn write_parent_hints(
+        &self,
+        out: &mut impl Write,
+        lookups: impl Iterator<Item = Lookup>,
+    ) -> io::Result<()> {
+        // External parents are common. Only point to a matching local require
+        // in the file that declares the inheritance edge.
+        let mut required = HashMap::new();
+        for site in &self.file_includes {
+            if let Some((stem, path)) = site.item.unindexed_requirement() {
+                let key = (&site.path, stem.to_ascii_lowercase());
+                // Two different paths with the same basename give no unique lead.
+                let first = required.entry(key).or_insert(Some((&site.item, path)));
+                if first.is_some_and(|(_, original)| original != path) {
+                    *first = None;
+                }
+            }
+        }
+        if required.is_empty() {
+            return Ok(());
+        }
+        let mut blocked = HashMap::new();
+        for lookup in lookups {
+            if let Lookup::UnresolvedRelation {
+                parent_of: Some(child),
+            } = lookup
+            {
+                *blocked.entry(child).or_insert(0usize) += 1;
+            }
+        }
+        let Some(symbols) = &self.symbols else {
+            return Ok(());
+        };
+        // Siblings can share a parent and one require. Emit in source order.
+        let mut hints = BTreeMap::new();
+        for (child, count) in blocked {
+            let symbol = &symbols[child];
+            let Some(parent) = symbol
+                .declaration
+                .relations
+                .iter()
+                .find(|r| matches!(r.kind, Link::Extends))
+                .and_then(|r| r.name.as_deref())
+            else {
+                continue;
+            };
+            let short = parent.rsplit('\\').next().unwrap_or(parent);
+            if let Some(Some((link, path))) =
+                required.get(&(&symbol.path, short.to_ascii_lowercase()))
+            {
+                let key = (&symbol.path, link.line, link.column, path, parent);
+                *hints.entry(key).or_insert(0) += count;
+            }
+        }
+        for ((source, line, column, path, parent), count) in hints {
+            writeln!(
+                out,
+                "{}:{line}:{column}: Check required file {}. Parent {} was not indexed ({count} unresolved method reference{}).",
+                single_line(source),
+                single_line(path),
+                single_line(parent),
+                if count == 1 { "" } else { "s" }
             )?;
         }
         Ok(())
