@@ -106,6 +106,9 @@ An [eight-project replay](research/beta-history.md) found four of five
 labelled unused methods on complete scans. Four projects had parse errors,
 including all three with broken calls. In Moodle, excluding the affected
 files hid the only place in the sample that created a `file_storage` object.
+A [follow-up on recent fixes](research/beta-calls.md) caught three of four
+distinct broken methods. An unresolved parent left six calls to the fourth
+method unreported.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
