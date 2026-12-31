@@ -323,14 +323,15 @@ so `'valid'` alone would look for a global function. The assignment to
 - A local variable keeps `form` set to `expression` at the argument's
   position. For example, after `$handler = [$this, 'clean'];`,
   `array_map($handler, $rows)` can point to `clean`. This works for
-  literal names and method pairs assigned once in a method and passed
-  directly to supported builtins. Briarpatch follows assignments in
-  the method body and in nested `if` branches and loops. All uses must
-  follow the assignment within its block. A use after the block keeps
-  the variable dynamic throughout the method. The assigned expression
+  literal names and method pairs passed directly to supported builtins.
+  If you reuse `$handler` for another `array_map`, each call gets the most
+  recent assignment. All assignments must be in the same block of a
+  method, which can be a branch or loop. Each assigned expression
   must fit in 512 source bytes.
-- A reassignment anywhere in the method, a reference capture or passing
-  the variable to an unknown function keeps the argument `dynamic`.
+- Calls can be in deeper branches. A call before the first assignment
+  or outside the assigning block keeps the variable `dynamic` throughout
+  the method. So does a write in another block, a reference capture or
+  passing the variable to an unknown function.
   Repeated uses must share the same namespace fallback. Computed method
   names and assignments inside conditions stay unresolved.
 - If [argument unpacking](https://www.php.net/manual/en/functions.arguments.php)

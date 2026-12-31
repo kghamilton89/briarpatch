@@ -1989,7 +1989,10 @@ class Example {
         "$cb = 'trim'; foreach ($row as $cb) {} array_map($cb, $row);",
         "$cb = [$this, $method]; array_map($cb, $row);",
         "$cb = 'trim'; try {} catch (Error $cb) {} array_map($cb, $row);",
-        "$cb = 'trim'; $cb = 'strval'; array_map($cb, $row);",
+        "$cb = 'trim'; if ($ok) { $cb = 'strval'; } array_map($cb, $row);",
+        "$cb = 'trim'; $alias =& $cb; $cb = 'strval'; array_map($cb, $row);",
+        "$cb = 'trim'; $cb = [$this, array_map($cb, $row)];",
+        "$cb = 'trim'; array_filter($row, $cb); $cb = 'strval'; array_map($cb, $row);",
         "$cb = 'trim'; do { array_map($cb, $row); $cb = $other; } while ($ok);",
     ];
     for (i, body) in cases.iter().enumerate() {
@@ -2031,6 +2034,49 @@ class Example {
             "{body}"
         );
     }
+}
+
+#[test]
+fn reusing_a_callback_variable_selects_the_latest_assignment_in_the_same_block() {
+    let root = std::env::temp_dir().join(format!("briarpatch-reuse-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php namespace App;
+class Sheet {
+    function sort($rows, $cols) {
+        $cb = [self::class, 'byRow'];
+        uksort($rows, $cb);
+        foreach ($rows as $row) { uksort($row, $cb); }
+        $cb = [self::class, 'byColumn'];
+        uksort($cols, $cb);
+        foreach ($cols as $col) {
+            $filter = 'trim';
+            $filter = 'strval';
+            array_map($filter, $col);
+        }
+    }
+    private static function byRow($a, $b) {}
+    private static function byColumn($a, $b) {}
+    private static function spare() {}
+}";
+    fs::write(root.join("cases.php"), source).unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 4);
+    for (site, (line, name)) in
+        sites
+            .iter()
+            .zip([(5, "byRow"), (6, "byRow"), (8, "byColumn"), (12, "strval")])
+    {
+        assert_eq!(site["name"], name, "{site}");
+        assert_eq!(site["line"], line);
+    }
+    let methods = &report["symbols"][0]["methods"];
+    for i in [1, 2] {
+        assert_eq!(methods[i]["private_review"]["reachability"], "entry_path");
+    }
+    assert_eq!(methods[3]["private_review"]["status"], "no_reference_found");
 }
 
 #[test]
