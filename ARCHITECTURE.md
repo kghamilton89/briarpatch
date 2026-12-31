@@ -481,12 +481,18 @@ exclude reflective writes from elsewhere.
 ### Missing method references
 
 Use the same method lookup for ordinary calls and first-class callables.
-Record literal `self::` and `$this->` sites in methods outside closures, since
-closures can be rebound. Require `not_found` for the target and both magic
-call handlers on a uniquely indexed concrete class. This excludes unresolved
+Record literal `self::`, `parent::` and `$this->` sites in methods outside
+closures, since closures can be rebound. For an abstract caller, only
+check `self::` and `parent::` inside static methods. Require `not_found` for
+the target and both magic call handlers. This excludes unresolved
 parents, ambiguous traits and built-in enum methods. The advisory review
 prints the reference location independently of the private method graph.
 It never infers a rename or changes reachability from a missing target.
+
+For `parent::`, start method lookup at the direct parent and check both
+magic handlers from the calling class. Keep the parent index for the
+diagnostic so a child method with the same name cannot hide the broken
+reference. Keep this index out of the public symbol report.
 
 For `$this`, require a final class or evidence of direct construction.
 Record lexical `new self()` during parsing. Resolve named construction

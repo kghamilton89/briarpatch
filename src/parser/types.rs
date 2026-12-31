@@ -507,7 +507,7 @@ impl Collector<'_> {
             direct_method: matches!(method.kind, ExprKind::Identifier(_))
                 && self.scope.method.is_some()
                 && !self.scope.in_closure,
-            missing_method: false,
+            missing_on: None,
             callback_input: CallbackInput::Unknown,
             file_scope: self.scope.file_scope,
             caller: self.scope.method,

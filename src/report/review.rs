@@ -64,13 +64,15 @@ impl Report {
                 .chain(callback_lookups),
         )?;
         let direct = sites.filter_map(|(path, call, kind)| {
-            if !call.missing_method {
-                return None;
-            }
-            let (class, prefix) = match (&call.receiver, &call.operator) {
-                (Receiver::Current { scope: Some(class) }, _) => (class, "self::"),
-                (Receiver::This { scope: Some(class) }, Operator::Nullsafe) => (class, "$this?->"),
-                (Receiver::This { scope: Some(class) }, _) => (class, "$this->"),
+            let class = self.symbols.as_ref()?[call.missing_on?]
+                .declaration
+                .name
+                .as_ref()?;
+            let prefix = match (&call.receiver, &call.operator) {
+                (Receiver::Current { .. }, _) => "self::",
+                (Receiver::Parent { .. }, _) => "parent::",
+                (Receiver::This { .. }, Operator::Nullsafe) => "$this?->",
+                (Receiver::This { .. }, _) => "$this->",
                 _ => return None,
             };
             Some((
