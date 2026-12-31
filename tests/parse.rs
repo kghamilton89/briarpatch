@@ -3270,6 +3270,49 @@ fn private_review_follows_nested_trait_hints_without_inventing_call_targets() {
 }
 
 #[test]
+fn private_review_checks_every_trait_variant_without_resolving_the_import() {
+    let root = std::env::temp_dir().join(format!("briarpatch-trait-variants-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("consumer.php"),
+        r"<?php
+        class Handler {
+            use Writer;
+            private function legacy() {}
+            private function current() { $this->helper(); }
+            private function helper() {}
+            private function inspected() {}
+            private function spare() {}
+        }
+        new ReflectionMethod(Writer::class, 'inspected');
+    ",
+    )
+    .unwrap();
+    fs::write(
+        root.join("traits.php"),
+        r"<?php
+        if (VERSION < 3) {
+            trait Writer { function write() { $this->legacy(); } }
+        } else {
+            trait Writer { use Modern; }
+        }
+        trait Modern { function write() { $this->current(); } }
+    ",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let handler = &report["symbols"][0];
+    assert_eq!(handler["relations"][0]["status"], "ambiguous");
+    let review = |i: usize| &handler["methods"][i]["private_review"];
+    assert_eq!(review(4)["status"], "no_reference_found");
+    for i in [0, 1, 3] {
+        assert_eq!(review(i)["reason"], "trait_use");
+    }
+    assert_eq!(review(2)["reason"], "uncertain_caller");
+}
+
+#[test]
 fn private_review_withholds_all_names_when_trait_evidence_is_incomplete() {
     let root = std::env::temp_dir().join(format!("briarpatch-trait-unknown-{}", process::id()));
     fs::create_dir(&root).unwrap();
@@ -3287,9 +3330,10 @@ fn private_review_withholds_all_names_when_trait_evidence_is_incomplete() {
         trait Store { public function entry($name) { return [StoredPair::class, $name]; } }
         trait Wrapper { use Missing; }
         trait Duplicate {}
-        trait Duplicate {}
+        class Duplicate {}
         trait Cycle { use Cycle; }
         trait Plain { public function entry() {} }
+        trait Dispatch {}
         trait Dispatch { public function entry($name) { $this->$name(); } }
         trait Callback { public function entry($cb) { call_user_func($cb); } }
         trait Inspect { public function entry($name) { new ReflectionMethod($this, $name); } }

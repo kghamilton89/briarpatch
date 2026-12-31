@@ -2,7 +2,7 @@
 mod templates;
 
 use super::{
-    Declaration, Kind, Link, Resolution, Site, Symbol, TypeIndex,
+    Declaration, Kind, Link, Site, Symbol, TypeIndex,
     callables::{CallbackValue, Evidence, Reference},
     includes,
     methods::{Call, CallbackInput, Lookup, Method, Visibility},
@@ -235,6 +235,8 @@ struct Edge {
     target: usize,
 }
 
+const MAX_TRAIT_VISITS: usize = 128;
+
 pub(super) fn review(
     symbols: &mut [Symbol],
     types: &TypeIndex,
@@ -246,14 +248,21 @@ pub(super) fn review(
     // to the inspected class, even if the lookup is in a different file.
     for site in &evidence.reflected_methods {
         let class = site.item.class.to_ascii_lowercase();
-        let Some([(index, Kind::Class | Kind::Trait)]) = types.get(&class).map(Vec::as_slice)
-        else {
+        let Some(targets) = types.get(&class) else {
             continue;
         };
-        symbols[*index]
-            .declaration
-            .hints
-            .reflect(site.item.name.as_deref());
+        // A larger group already withholds every name in each consumer.
+        if targets.len() > MAX_TRAIT_VISITS {
+            continue;
+        }
+        for &(index, kind) in targets {
+            if kind == Kind::Trait || (kind == Kind::Class && targets.len() == 1) {
+                symbols[index]
+                    .declaration
+                    .hints
+                    .reflect(site.item.name.as_deref());
+            }
+        }
     }
 
     let mut templates = templates::Templates::new(includes);
@@ -336,14 +345,19 @@ pub(super) fn review(
         if !ambiguous {
             templates.add_edges(&symbols[index], &mut edges);
         }
-        let (nodes, paths) = private_graph(ty, symbols, ambiguous, bound, edges);
+        let imports = imported_hints(ty, symbols, types);
+        let (nodes, paths) = private_graph(ty, imports.as_deref(), ambiguous, bound, edges);
         review_class(&mut symbols[index].declaration, nodes, paths);
     }
 }
 
 // None means any private name could be used. Bound total visits like method
 // lookup so cycles, deep nesting and repeated imports all fail conservatively.
-fn imported_hints<'a>(ty: &'a Declaration, symbols: &'a [Symbol]) -> Option<Vec<&'a Hints>> {
+fn imported_hints<'a>(
+    ty: &'a Declaration,
+    symbols: &'a [Symbol],
+    types: &TypeIndex,
+) -> Option<Vec<&'a Hints>> {
     let mut imports = Vec::new();
     let mut pending = vec![ty];
     while let Some(owner) = pending.pop() {
@@ -354,15 +368,21 @@ fn imported_hints<'a>(ty: &'a Declaration, symbols: &'a [Symbol]) -> Option<Vec<
             if !matches!(relation.kind, Link::Uses) {
                 continue;
             }
-            let Resolution::Unique { target } = relation.resolution else {
-                return None;
-            };
-            let imported = &symbols[target].declaration;
-            if imported.hints.dynamic || imports.len() >= 128 {
+            // PHP can declare different versions of a trait conditionally.
+            // Any variant may use a helper. Never choose one as the call target.
+            let name = relation.name.as_ref()?.to_ascii_lowercase();
+            let targets = types.get(&name)?;
+            if targets.len() > MAX_TRAIT_VISITS - imports.len() {
                 return None;
             }
-            imports.push(&imported.hints);
-            pending.push(imported);
+            for &(target, kind) in targets {
+                let imported = &symbols[target].declaration;
+                if kind != Kind::Trait || imported.hints.dynamic {
+                    return None;
+                }
+                imports.push(&imported.hints);
+                pending.push(imported);
+            }
         }
     }
     Some(imports)
@@ -382,23 +402,22 @@ struct Node {
 
 fn private_graph(
     ty: &Declaration,
-    symbols: &[Symbol],
+    imports: Option<&[&Hints]>,
     ambiguous: bool,
     bound: Option<&Hints>,
     edges: Vec<Edge>,
 ) -> (Vec<Node>, Vec<Reachability>) {
-    let imports = imported_hints(ty, symbols);
     // An imported trait shares private storage. A closure bound to the
     // class can also write it outside the methods checked by the parser.
     let tables = &ty.hints.guarded_tables;
     let open_table = !tables.is_empty()
         && (bound.is_some()
-            || imports.as_ref().is_some_and(|traits| {
+            || imports.is_some_and(|traits| {
                 traits.iter().any(|t| {
                     t.unknown_property || tables.iter().any(|p| t.trait_properties.contains(p))
                 })
             }));
-    let possible_trait_use = |name: &str| match imports.as_deref() {
+    let possible_trait_use = |name: &str| match imports {
         None => true,
         Some(traits) => traits.iter().any(|hints| hints.may_use(name)),
     };

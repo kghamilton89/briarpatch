@@ -1162,10 +1162,15 @@ review. Briarpatch checks nested traits too, including method declarations,
 calls and possible callback names. A matching name alone cannot establish
 a call target.
 
-The hint covers the whole class if an import cannot be resolved uniquely,
-uses `as` or `insteadof`, cycles or exceeds 128 trait visits. A computed
-call, callback or reflection lookup with an unknown method name inside a
-trait can also trigger this precaution.
+Some libraries define different versions of a trait depending on which
+dependency is installed. Briarpatch checks every version in the scan. If
+any version uses `run`, it stays off the review list. The import itself
+remains `ambiguous`.
+
+The hint covers the whole class if an import is missing, matches a
+non-trait, uses `as` or `insteadof`, cycles or exceeds 128 visits across
+all versions. A computed call, callback or reflection lookup with an
+unknown method name in any version can also trigger this precaution.
 
 For a `referenced` method, inspect `reachability` to see where the chain
 of references starts. In the example above, `prepare` has an `entry_path`

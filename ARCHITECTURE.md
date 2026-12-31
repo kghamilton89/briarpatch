@@ -586,9 +586,10 @@ later invocation of the variable can still use the original object.
 
 [Reflection lookups](src/parser/types/reflection.rs) can cross files. Keep
 the inspected class and any literal method name until the type index is
-complete. Apply the hint to a unique class or trait. A computed name puts
-all its potential targets in doubt. Metadata inspection alone creates no
-call edge.
+complete. Apply the hint to a unique class or to every indexed variant
+of a trait within the visit budget. Larger groups already put all private
+names in doubt, as does a computed method name. Metadata inspection alone
+creates no call edge.
 
 For a stored reflector, pair a plain variable assignment with the next
 statement in the same list. Follow the receiver chain back to that variable
@@ -610,9 +611,10 @@ per trait. This keeps arbitrary string contents out of the index. A hash
 collision can only withhold a candidate. Resolve dynamic callback and
 reflection hints before reviewing any consumer so file order has no effect.
 
-Follow plain, uniquely resolved trait imports iteratively. Check each
-private name against the imported sets without copying them into each
-consumer. Count repeated imports towards a 128-visit budget. If traversal
+Follow plain trait imports iteratively. Check each private name against
+every indexed trait with the imported name, including nested imports in
+each variant. Leave ambiguous links unresolved for method lookup. Count
+each variant and repeated import towards a 128-visit budget. If traversal
 exceeds the budget, encounters an adaptation or lacks a complete set of
 names, retain class-wide uncertainty. A matching name adds uncertainty
 to that method and its downstream calls without inventing a receiver.
