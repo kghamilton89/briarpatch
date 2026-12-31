@@ -9,17 +9,19 @@ pub(super) struct BoundScope {
     pub class: String,
     // A typed object can be an instance of the enclosing class.
     pub possible_owner: Option<usize>,
+    stored: bool,
 }
 
 // Only a non-static closure literal has a known call contract here.
 // An arbitrary object's call() may accept its arguments by reference.
-pub(super) fn call_target<'a, 'arena, 'src>(
+pub(super) fn closure_target<'a, 'arena, 'src>(
+    closure: &Expr<'_, '_>,
     call: &'a MethodCallExpr<'arena, 'src>,
 ) -> Option<&'a Expr<'arena, 'src>> {
     if !identifier(call.method, "call") {
         return None;
     }
-    match &unwrapped(call.object).kind {
+    match &unwrapped(closure).kind {
         ExprKind::Closure(closure) if !closure.is_static => {}
         ExprKind::ArrowFunction(arrow) if !arrow.is_static => {}
         _ => return None,
@@ -31,7 +33,12 @@ impl Collector<'_> {
     pub(super) fn observe_binding(&mut self, expr: &Expr<'_, '_>) {
         match &expr.kind {
             ExprKind::Closure(_) | ExprKind::ArrowFunction(_) => {
-                if self.bound_closures.contains_key(&expr.span.start) {
+                if let Some(binding) = self.bound_closures.get(&expr.span.start) {
+                    if binding.stored {
+                        // A later $run() still uses the original binding.
+                        self.scope.bound = Some(expr.span.start);
+                        return;
+                    }
                     // Do not resolve $this or self against the lexical class.
                     self.scope = Scope {
                         bound: Some(expr.span.start),
@@ -53,20 +60,27 @@ impl Collector<'_> {
                 self.bind(unwrapped(call.object), &call.args, 0);
             }
             ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) => {
-                let Some(target) = call_target(call) else {
+                let Some(target) = closure_target(call.object, call) else {
                     return;
                 };
-                let (class, possible_owner) = match self.instance_receiver(target) {
-                    Receiver::Named { name } => (name, None),
-                    Receiver::Property { name } | Receiver::Parameter { name } => {
-                        (name, self.scope.owner)
-                    }
-                    _ => return,
-                };
-                self.bind_scope(unwrapped(call.object), class, possible_owner);
+                self.bind_call(unwrapped(call.object), target, false);
             }
             _ => {}
         }
+    }
+
+    pub(super) fn bind_call(
+        &mut self,
+        closure: &Expr<'_, '_>,
+        target: &Expr<'_, '_>,
+        stored: bool,
+    ) {
+        let (class, possible_owner) = match self.instance_receiver(target) {
+            Receiver::Named { name } => (name, None),
+            Receiver::Property { name } | Receiver::Parameter { name } => (name, self.scope.owner),
+            _ => return,
+        };
+        self.bind_scope(closure, class, possible_owner, stored);
     }
 
     fn bind(&mut self, closure: &Expr<'_, '_>, args: &[Arg<'_, '_>], first: usize) {
@@ -86,10 +100,16 @@ impl Collector<'_> {
             Some(Receiver::Current { scope: Some(name) }) => name,
             _ => return,
         };
-        self.bind_scope(closure, class, None);
+        self.bind_scope(closure, class, None, false);
     }
 
-    fn bind_scope(&mut self, closure: &Expr<'_, '_>, class: String, possible_owner: Option<usize>) {
+    fn bind_scope(
+        &mut self,
+        closure: &Expr<'_, '_>,
+        class: String,
+        possible_owner: Option<usize>,
+        stored: bool,
+    ) {
         // Keep ordinary call and callback resolution when visibility is unchanged.
         if self
             .scope
@@ -111,6 +131,7 @@ impl Collector<'_> {
             BoundScope {
                 class: key,
                 possible_owner,
+                stored,
             },
         );
     }

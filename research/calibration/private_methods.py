@@ -152,17 +152,24 @@ def calibrate(binary, source, files, expected):
             insert(changes, assignment + " return $next();", "", params=r"\Closure $next")
             report(label, files)
 
-        # Bind an inline closure to a typed parameter outside the class.
+        # Bind a closure to a typed parameter outside the class.
         # The control calls the public entry, leaving the private helper unused.
         insert(changes, "", "")
         calls = tree / f"{PREFIX}Calls.php"
-        for label, suffix in [("closure_call", ""), ("closure_public", "Entry")]:
+        for label, suffix, stored in [
+            ("closure_call", "", False),
+            ("closure_public", "Entry", False),
+            ("stored_call", "", True),
+            ("stored_public", "Entry", True),
+        ]:
             with calls.open("x") as out:
                 print("<?php", file=out)
                 for i, symbol in enumerate(baseline):
                     name = f"{PREFIX}{i}"
-                    print(f"function {name}Call(\\{symbol['name']} $object) {{"
-                          f" (fn() => $this->{name}{suffix}())->call($object); }}", file=out)
+                    closure = f"fn() => $this->{name}{suffix}()"
+                    invoke = (f"$run = {closure}; $run->call($object);" if stored
+                              else f"({closure})->call($object);")
+                    print(f"function {name}Call(\\{symbol['name']} $object) {{ {invoke} }}", file=out)
             report(label, files + 1)
             calls.unlink()
 

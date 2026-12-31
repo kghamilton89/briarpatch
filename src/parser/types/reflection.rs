@@ -1,11 +1,11 @@
 //! Keep reflection lookups separate from calls. PHP can use the same
 //! object to inspect metadata or invoke the method much later.
 use super::{
-    Collector, Expr, ExprKind, Receiver, Stmt, StmtKind, argument, callbacks, identifier,
+    Collector, Expr, ExprKind, Receiver, adjacent::AdjacentCall, argument, callbacks, identifier,
     literal_name, unwrapped,
 };
 use crate::symbols::callables::{Reflection, WrapperCall};
-use php_ast::{ArgKind, AssignOp, BinaryOp, MethodCallExpr};
+use php_ast::{ArgKind, BinaryOp, MethodCallExpr};
 
 impl Collector<'_> {
     pub(super) fn reflected_method(&mut self, expr: &Expr<'_, '_>) -> Option<Reflection> {
@@ -116,53 +116,13 @@ impl Collector<'_> {
         self.wrapper_call(call.object, call);
     }
 
-    // Only pair adjacent statements in the same list. Never carry the
-    // assignment over another write, a branch or a nested function.
-    pub(super) fn adjacent_lookup(&mut self, previous: &Stmt<'_, '_>, stmt: &Stmt<'_, '_>) {
-        let StmtKind::Expression(first) = &previous.kind else {
-            return;
-        };
-        let ExprKind::Assign(assign) = &first.kind else {
-            return;
-        };
-        let ExprKind::Variable(target) = &assign.target.kind else {
-            return;
-        };
-        if assign.op != AssignOp::Assign || assign.by_ref {
-            return;
+    pub(super) fn adjacent_lookup(&mut self, site: &AdjacentCall<'_, '_, '_>) {
+        if let Some(hint) = self.reflection_lookup(site.expr, site.call, site.source) {
+            self.parsed.reflections.push(hint);
         }
-        let next = match &stmt.kind {
-            StmtKind::Expression(expr) | StmtKind::Return(Some(expr)) => unwrapped(expr),
-            StmtKind::Foreach(iter) => unwrapped(&iter.expr),
-            _ => return,
-        };
-        let next = match &next.kind {
-            ExprKind::ErrorSuppress(inner) => unwrapped(inner),
-            _ => next,
-        };
-        // Follow only the receiver of a chain like $r->getMethod(...)->invoke(...).
-        // A variable in an argument or nested closure may have another value.
-        let mut expr = match &next.kind {
-            ExprKind::Assign(write) if matches!(write.target.kind, ExprKind::Variable(_)) => {
-                unwrapped(write.value)
-            }
-            _ => next,
-        };
-        while let ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) = &expr.kind {
-            let object = unwrapped(call.object);
-            if let ExprKind::Variable(var) = &object.kind
-                && var.as_str() == target.as_str()
-            {
-                if let Some(site) = self.reflection_lookup(expr, call, assign.value) {
-                    self.parsed.reflections.push(site);
-                }
-                // Wrapper leads still require a direct expression or return.
-                if expr.span == next.span && !matches!(stmt.kind, StmtKind::Foreach(_)) {
-                    self.wrapper_call(assign.value, call);
-                }
-                return;
-            }
-            expr = object;
+        // Wrapper leads still require a direct expression or return.
+        if site.direct {
+            self.wrapper_call(site.source, site.call);
         }
     }
 

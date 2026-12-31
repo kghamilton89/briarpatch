@@ -937,8 +937,18 @@ For [`Closure::call`](https://www.php.net/manual/en/closure.call.php),
 the object supplies the scope. In `(fn() => $this->pack())->call(new Item())`,
 Briarpatch keeps `Item::pack` off the review list. It also checks the
 declared class of a [typed property or stable parameter](#instance-calls).
-The object may be a subclass. Stored closures and unknown object types can
-still hide uses.
+The object may be a subclass.
+
+You can also store the closure and call it in the next statement.
+
+```php
+$run = fn() => $this->pack();
+$run->call(new Item());
+```
+
+Briarpatch keeps evidence for the original object too, since a later
+`$run()` can still use it. Aliases, intervening statements and unknown
+object types can hide uses.
 
 A computed method name can have a fixed beginning or ending. For example,
 `$this->{"get{$driver}Arguments"}()` can point to `getMysqlArguments` or
