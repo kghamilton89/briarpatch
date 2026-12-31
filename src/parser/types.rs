@@ -111,7 +111,7 @@ struct Collector<'a> {
     closure_factories: HashMap<usize, factories::Factories>,
     local_callbacks: HashMap<u32, CallbackValue>,
     tables: tables::Tables,
-    bound_closures: HashMap<u32, String>,
+    bound_closures: HashMap<u32, bound::BoundScope>,
     parameter_receivers: HashMap<u32, String>,
     property_types: HashMap<usize, HashMap<String, String>>,
 }
@@ -389,12 +389,18 @@ impl Collector<'_> {
             .is_some_and(|i| self.parsed.types[i].kind == Kind::Trait)
     }
 
-    fn method_hints(&mut self) -> Option<&mut Hints> {
-        if let Some(offset) = self.scope.bound {
-            let class = self.bound_closures.get(&offset)?;
-            return self.project_hints.bound_scopes.get_mut(class);
-        }
-        Some(&mut self.parsed.types[self.scope.owner?].hints)
+    fn method_hints(&mut self) -> impl Iterator<Item = &mut Hints> {
+        let bound = self
+            .scope
+            .bound
+            .and_then(|pos| self.bound_closures.get(&pos));
+        let owner = self
+            .scope
+            .owner
+            .or_else(|| bound.and_then(|b| b.possible_owner));
+        let local = owner.map(|i| &mut self.parsed.types[i].hints);
+        let external = bound.and_then(|b| self.project_hints.bound_scopes.get_mut(&b.class));
+        local.into_iter().chain(external)
     }
 
     fn possible_use(&mut self, name: Option<&str>) {
@@ -404,7 +410,7 @@ impl Collector<'_> {
         if self.scope.bound.is_some() && name.is_none() {
             return;
         }
-        if let Some(hints) = self.method_hints() {
+        for hints in self.method_hints() {
             hints.possible_use(name);
         }
     }
@@ -448,7 +454,7 @@ impl Collector<'_> {
                     | Receiver::This { scope: None }
             );
         let local = self.method_patterns.remove(&method.span.start);
-        if let Some(hints) = self.method_hints() {
+        for hints in self.method_hints() {
             if let Some(name) = &name {
                 // A parameter or property can hold a subclass even when lookup
                 // on the declared type finds a candidate.
@@ -735,8 +741,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         let outer = self.scope;
         if let ClassMemberKind::Method(method) = &member.kind {
             if self.in_trait()
-                && let Some(hints) = self.method_hints()
+                && let Some(owner) = self.scope.owner
             {
+                let hints = &mut self.parsed.types[owner].hints;
                 for param in method.params.iter().filter(|p| !p.modifiers.is_empty()) {
                     hints.trait_property(param.name.as_str());
                 }

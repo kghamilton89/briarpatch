@@ -262,16 +262,41 @@ control asks only for public methods.
 These counts measure one planted pattern. They cannot tell us how often
 it occurs in applications.
 
+## Inline closure calls
+
+Replace the last two lines of the [stored reflector example](#stored-reflectors)
+with `(function () { $this->entry(); })->call(new Report());`. At
+`cd4a579`, both methods appeared on the review list. Briarpatch now
+records a possible use of `entry` on `Report` and follows its call to
+`detail`. The method call inside the closure stays dynamic.
+
+In the same 1,747 classes, we also added a function in a separate file
+for each class. It takes an object of that class by type declaration and
+uses an inline arrow function with [`Closure::call`](https://www.php.net/manual/en/closure.call.php).
+One version names the private helper. The control names the public entry
+method instead. Neither version runs the PHP.
+
+| Private helpers listed for review | `cd4a579` | After tracing inline closure calls |
+| --- | ---: | ---: |
+| Closure calls the helper | 1,355 | 0 |
+| Closure calls only the public entry | 1,355 | 1,355 |
+
+These are separate runs on the same classes as the reflection experiment.
+The two counts of 1,355 overlap.
+
 ## Enforcement decision
 
 Keep every current dead-code category advisory. Even a private method on
-a final class can have a caller the scan misses. In the [example above](#stored-reflectors),
+a final class can have a caller the scan misses. In the [reflection example](#stored-reflectors),
 insert `$reader->getName();` before the lookup. The assignment is no
 longer adjacent and both methods return to the review list.
-A [closure bound to another object](https://www.php.net/manual/en/closure.call.php)
-can also hide the caller. Replacing the last two lines of the original
-example with `(function () { $this->entry(); })->call(new Report());`
-has the same effect.
+Storing the closure in a variable can also hide the caller. Replace the
+inline closure call above with the following to see both candidates again.
+
+```php
+$run = function () { $this->entry(); };
+$run->call(new Report());
+```
 
 Named functions have a similar limit. A caller can assemble a name using
 [`__NAMESPACE__`](https://www.php.net/manual/en/language.namespaces.nsconstants.php)
@@ -319,6 +344,7 @@ after that guard and before the trait change. Use `506e371` for the
 comparison immediately before the closure change and `e5236b8` for the
 build before computed method names. Use `a279c2d` for the build before
 method enumeration and `67c0601` for the build before local closure calls.
-Use `5600899` for the build before adjacent reflection lookups. Run both
-binaries with the current script to include the stored reflector cases.
+Use `5600899` for the build before adjacent reflection lookups and
+`cd4a579` for the build before inline closure calls. Run each binary
+with the current script to include both sets of cases.
 The experiment needs Python 3.9 or later and runs outside CI.

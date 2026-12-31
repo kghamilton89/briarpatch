@@ -2530,6 +2530,77 @@ class Other { private function pack() {} }
 }
 
 #[test]
+fn closure_call_uses_the_supplied_object_for_private_hints() {
+    let root = std::env::temp_dir().join(format!("briarpatch-closure-call-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("report.php"),
+        r"<?php namespace Lib;
+class Report {
+    private function entry() { $this->detail(); }
+    private function detail() {}
+    private function parameter() {}
+    private function property() {}
+    private function spare() {}
+    private function sibling() {}
+}
+",
+    )
+    .unwrap();
+    let file = root.join("sender.php");
+    let source = r"<?php namespace App;
+use Lib\Report as Target;
+class Sender extends Target {
+    private function entry() {}
+    private function sibling() {}
+    private function childOnly() {}
+    public function __construct(private Target $report) {}
+    public function send(Target $item) {
+        (function ($x) { $this->entry(); })->call(new Target(), $this->sibling());
+        (fn() => $this->childOnly())->call($item);
+        (fn() => $this->parameter())->CALL(newThis: $item);
+        (fn() => $this->property())?->call($this->report);
+        (static fn() => $this->spare())->call(new Target());
+        (fn() => $this->spare())->call(Target::class);
+        $this->call(new Target());
+    }
+}";
+    fs::write(&file, source).unwrap();
+    let report = symbols(&root, 0);
+    fs::write(
+        file,
+        source
+            .replace("new Target(),", "$unknown,")
+            .replace("($this->report);", "($unknown);")
+            .replace(
+                "(fn() => $this->parameter()",
+                "$item = other(); (fn() => $this->parameter()",
+            ),
+    )
+    .unwrap();
+    let changed = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let target = &report["symbols"][0]["methods"];
+    let sender = &report["symbols"][1]["methods"];
+    for i in [0, 2, 3] {
+        assert_eq!(target[i]["private_review"]["reason"], "bound_closure");
+        assert_eq!(
+            changed["symbols"][0]["methods"][i]["private_review"]["status"],
+            "no_reference_found"
+        );
+    }
+    assert_eq!(target[1]["private_review"]["reason"], "uncertain_caller");
+    for i in [4, 5] {
+        assert_eq!(target[i]["private_review"]["status"], "no_reference_found");
+    }
+    assert_eq!(sender[0]["private_review"]["status"], "no_reference_found");
+    assert_eq!(sender[1]["private_review"]["reachability"], "entry_path");
+    // The supplied Target can itself be a Sender.
+    assert_eq!(sender[2]["private_review"]["reason"], "possible_name");
+}
+
+#[test]
 fn bound_scope_stays_inside_the_literal_and_respects_namespace_resolution() {
     let root = std::env::temp_dir().join(format!("briarpatch-bound-site-{}", process::id()));
     fs::create_dir(&root).unwrap();

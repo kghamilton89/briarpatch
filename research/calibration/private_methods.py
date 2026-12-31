@@ -152,6 +152,20 @@ def calibrate(binary, source, files, expected):
             insert(changes, assignment + " return $next();", "", params=r"\Closure $next")
             report(label, files)
 
+        # Bind an inline closure to a typed parameter outside the class.
+        # The control calls the public entry, leaving the private helper unused.
+        insert(changes, "", "")
+        calls = tree / f"{PREFIX}Calls.php"
+        for label, suffix in [("closure_call", ""), ("closure_public", "Entry")]:
+            with calls.open("x") as out:
+                print("<?php", file=out)
+                for i, symbol in enumerate(baseline):
+                    name = f"{PREFIX}{i}"
+                    print(f"function {name}Call(\\{symbol['name']} $object) {{"
+                          f" (fn() => $this->{name}{suffix}())->call($object); }}", file=out)
+            report(label, files + 1)
+            calls.unlink()
+
         # Move the only public caller to a different file. Pair each trait
         # with just one class so a different consumer cannot supply evidence.
         insert(changes, "", "", via_trait=True)

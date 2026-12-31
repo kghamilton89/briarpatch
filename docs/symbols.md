@@ -931,8 +931,14 @@ The call stays dynamic. Other private methods remain eligible for review.
 
 This covers inline closures and arrow functions passed to `\Closure::bind`
 or used directly with `->bindTo()`. Specify the target class with
-`Item::class` or a literal runtime class name. Stored closures and scope
-names computed at runtime can still hide uses.
+`Item::class` or a literal runtime class name.
+
+For [`Closure::call`](https://www.php.net/manual/en/closure.call.php),
+the object supplies the scope. In `(fn() => $this->pack())->call(new Item())`,
+Briarpatch keeps `Item::pack` off the review list. It also checks the
+declared class of a [typed property or stable parameter](#instance-calls).
+The object may be a subclass. Stored closures and unknown object types can
+still hide uses.
 
 A computed method name can have a fixed beginning or ending. For example,
 `$this->{"get{$driver}Arguments"}()` can point to `getMysqlArguments` or

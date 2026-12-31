@@ -9,7 +9,8 @@ alpha builds from source and supports baselines, reviewed exceptions,
 proves a declaration unused. The [enforcement decision](research/private-methods.md#enforcement-decision)
 shows how indirect calls can hide a live private method and its helpers.
 [Adjacent reflection lookups](research/private-methods.md#stored-reflectors)
-now keep those methods off the list when the inspected class is known.
+and [inline closure calls](research/private-methods.md#inline-closure-calls)
+now keep matching methods off the list when the class is known.
 [CI can report candidates](docs/ci.md#dead-code-review)
 while still failing incomplete scans.
 
