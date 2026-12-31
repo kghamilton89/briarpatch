@@ -110,6 +110,11 @@ A [follow-up on recent fixes](research/beta-calls.md) caught three of four
 distinct broken methods. An unresolved parent left six calls to the fourth
 method unreported.
 
+A [fresh comparison with beta.2](research/fresh.md) surfaced 112 of 149
+controlled renames, up from 87. Named static calls accounted for 24 of
+the 25 gains. Only one of five independently selected upstream fixes
+triggered a warning. Calls on local variables are a priority for review.
+
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
 implementation challenge. Risk measures the potential for misleading results,
