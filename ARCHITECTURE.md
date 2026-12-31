@@ -472,8 +472,14 @@ function bodies. Reject generators, returns by reference and walks that
 exceed the depth limit. The regular visitor
 still records the factory call and visits the returned closure body.
 
-Discard a binding on writes, argument passing, by-reference captures or
-a matching catch variable. For one level of nested functions, check
+A nullable `\Closure` has only one callable alternative. Treat a bare
+variable, its negation or a strict comparison to null in an `if` or
+`elseif` condition as a read. Still check every branch for other uses.
+A standalone `??=` with a literal closure or arrow preserves the binding.
+Visit the default expression so a by-reference capture still invalidates it.
+
+Discard a binding on other writes, argument passing, by-reference captures
+or a matching catch variable. For one level of nested functions, check
 by-value copies in an isolated scope. Arrows capture implicitly. Ordinary
 closures require an explicit `use`. Only consider bindings completed
 before the nested function, remove names shadowed by parameters and

@@ -4,8 +4,8 @@ use super::{
     Collector, Expr, ExprKind, NameContext, NameResolver, ResolvedName, callbacks, unwrapped,
 };
 use php_ast::{
-    Arg, ArgKind, AssignOp, Block, CallableCreateKind, CatchClause, Param, Span, Stmt, StmtKind,
-    TypeHintKind,
+    Arg, ArgKind, AssignOp, BinaryOp, Block, BuiltinType, CallableCreateKind, CatchClause, Param,
+    Span, Stmt, StmtKind, TypeHintKind, UnaryPrefixOp,
     visitor::{self, Visitor},
 };
 use std::{collections::HashMap, ops::ControlFlow};
@@ -81,10 +81,22 @@ impl Collector<'_> {
         review_closures: bool,
     ) -> Option<Binding<'static>> {
         let hint = param.type_hint.as_ref()?;
-        let class = self.declared_type(hint)?;
+        // Null cannot supply a private method name. Any other union
+        // alternative could be a different callable.
+        let class = if let TypeHintKind::Union(parts) = &hint.kind {
+            let [a, b] = &parts[..] else { return None };
+            let other = match (&a.kind, &b.kind) {
+                (TypeHintKind::Keyword(BuiltinType::Null, _), _) => b,
+                (_, TypeHintKind::Keyword(BuiltinType::Null, _)) => a,
+                _ => return None,
+            };
+            self.declared_type(other)
+                .filter(|name| name.eq_ignore_ascii_case("Closure"))?
+        } else {
+            self.declared_type(hint)?
+        };
         if class.eq_ignore_ascii_case("Closure") {
-            return (review_closures && matches!(hint.kind, TypeHintKind::Named(_)))
-                .then(|| Binding::closure(param.name.span));
+            return review_closures.then(|| Binding::closure(param.name.span));
         }
         Some(Binding::Parameter {
             class,
@@ -305,6 +317,32 @@ impl<'a> Uses<'a> {
         }
     }
 
+    fn closure_variable(&self, expr: &Expr<'_, '_>) -> bool {
+        matches!(&unwrapped(expr).kind, ExprKind::Variable(var)
+            if matches!(self.bindings.get(var.as_str()), Some(Binding::Closure { .. })))
+    }
+
+    fn visit_condition(&mut self, expr: &Expr<'_, '_>) -> ControlFlow<()> {
+        let read = match &unwrapped(expr).kind {
+            ExprKind::UnaryPrefix(op) if op.op == UnaryPrefixOp::BooleanNot => op.operand,
+            ExprKind::Binary(op)
+                if matches!(op.op, BinaryOp::Identical | BinaryOp::NotIdentical) =>
+            {
+                match (&unwrapped(op.left).kind, &unwrapped(op.right).kind) {
+                    (ExprKind::Null, _) => op.right,
+                    (_, ExprKind::Null) => op.left,
+                    _ => return self.visit_expr(expr),
+                }
+            }
+            _ => expr,
+        };
+        if self.closure_variable(read) {
+            ControlFlow::Continue(())
+        } else {
+            self.visit_expr(expr)
+        }
+    }
+
     fn record_receiver(&mut self, object: &Expr<'_, '_>) -> bool {
         let object = unwrapped(object);
         if let ExprKind::Variable(var) = &object.kind
@@ -403,6 +441,28 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
             | StmtKind::StaticVar(_)
             | StmtKind::Goto(_)
             | StmtKind::Global(_) => ControlFlow::Break(()),
+            StmtKind::If(branch) => {
+                self.visit_condition(&branch.condition)?;
+                self.visit_stmt(branch.then_branch)?;
+                for other in branch.elseif_branches.iter() {
+                    self.visit_condition(&other.condition)?;
+                    self.visit_stmt(&other.body)?;
+                }
+                if let Some(other) = branch.else_branch {
+                    self.visit_stmt(other)?;
+                }
+                ControlFlow::Continue(())
+            }
+            StmtKind::Expression(expr)
+                if let ExprKind::Assign(assign) = &expr.kind
+                    && assign.op == AssignOp::Coalesce
+                    && !assign.by_ref
+                    && self.closure_variable(assign.target)
+                    && super::factories::literal(assign.value) =>
+            {
+                // A closure default preserves the type, but can capture by reference.
+                self.visit_expr(assign.value)
+            }
             _ => visitor::walk_stmt(self, stmt),
         }
     }
