@@ -86,20 +86,21 @@ A [local replay of nine merged pull requests](research/pull-requests.md)
 caught three score increases despite unchanged finding totals. The
 Action and CLI agreed on all nine changes in both modes.
 
-**M14 is underway.** The [release binary workflow](.github/workflows/binaries.yml)
-builds, packages and tests Briarpatch on Linux, macOS and Windows.
-[Review downloads](CONTRIBUTING.md#verify-a-review-download) include licence
-notices and SHA-256 checksums. The [release procedure](CONTRIBUTING.md#prepare-a-release)
-separates rehearsals from signed drafts. Next, validate [download verification](docs/verify.md)
-on the first approved release tag before publishing binaries.
+**M14 is complete.** [Beta.2](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.2)
+is the first public release. The [release workflow](https://github.com/kghamilton89/briarpatch/actions/runs/52967035321)
+tested native builds on Linux, macOS and Windows, the [Composer package](docs/composer.md)
+and the [Homebrew formula](docs/homebrew.md). All six public files matched
+the [verified downloads](docs/verify.md) from the tagged commit.
+We verified that the [local install](https://briarpatch.dev/docs/#build-locally)
+and [GitHub Action](https://briarpatch.dev/docs/ci/) examples both pinned
+that commit. See the [release procedure](CONTRIBUTING.md#prepare-a-release)
+for the rehearsal and signing steps.
 
-The [GitHub Action](docs/ci.md#github-action) builds a pinned revision and
-annotates pull requests. The [Composer package](docs/composer.md) bundles
-the native builds for offline installation. Rehearsals test the
-[Homebrew formula](docs/homebrew.md) on Apple silicon and Linux x64.
-The [website](CONTRIBUTING.md#preview-the-website) builds the usage
-guides from the repository. Verify the public downloads and the
-briarpatch.dev domain before closing M14.
+**M15 is underway.** Collect [first-run feedback](https://github.com/kghamilton89/briarpatch/issues/new?template=feedback.md)
+from independent projects. Check where setup stalls, which findings change
+a review decision and which ones developers dismiss. Reproduce unexpected
+results on small examples before changing the rules. The v1.0 review also
+covers dependencies, licences, compatibility and security reporting.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the
