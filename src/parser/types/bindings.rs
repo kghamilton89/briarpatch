@@ -5,8 +5,8 @@ use super::{
     method_pattern, unwrapped,
 };
 use php_ast::{
-    Arg, ArgKind, AssignOp, BinaryOp, Block, BuiltinType, CallableCreateKind, CatchClause, Param,
-    Span, Stmt, StmtKind, TypeHintKind, UnaryPrefixOp,
+    Arg, ArgKind, AssignOp, BinaryOp, Block, BuiltinType, CallableCreateKind, CatchClause,
+    MethodCallExpr, Param, Span, Stmt, StmtKind, TypeHintKind, UnaryPrefixOp,
     visitor::{self, Visitor},
 };
 use std::{collections::HashMap, ops::ControlFlow};
@@ -17,6 +17,55 @@ pub(super) enum Body<'arena, 'src> {
     Arrow(&'arena Expr<'arena, 'src>),
 }
 
+// A single required by-value callable gives each edge one unambiguous input.
+pub(super) fn callable_slot(params: &[Param<'_, '_>]) -> Option<usize> {
+    let mut slots = params.iter().enumerate().filter(|(_, param)| {
+        matches!(
+            param.type_hint.as_ref().map(|hint| &hint.kind),
+            Some(TypeHintKind::Keyword(BuiltinType::Callable, _))
+        )
+    });
+    let (index, param) = slots.next()?;
+    (slots.next().is_none() && !param.by_ref && !param.variadic && param.default.is_none())
+        .then_some(index)
+}
+
+#[derive(Default)]
+pub(super) struct CallbackSlots(HashMap<String, usize>);
+
+impl CallbackSlots {
+    pub(super) fn insert(&mut self, name: &str, index: usize) {
+        self.0.insert(name.to_ascii_lowercase(), index);
+    }
+
+    pub(super) fn argument<'a, 'arena, 'src>(
+        &self,
+        call: &'a MethodCallExpr<'arena, 'src>,
+    ) -> Option<&'a Expr<'arena, 'src>> {
+        let ExprKind::Variable(var) = &unwrapped(call.object).kind else {
+            return None;
+        };
+        let ExprKind::Identifier(name) = &call.method.kind else {
+            return None;
+        };
+        if var.as_str() != "this" {
+            return None;
+        }
+        let index = *self.0.get(&name.as_str().to_ascii_lowercase())?;
+        let args = call.args.get(..=index)?;
+        if args
+            .iter()
+            .any(|a| a.name.is_some() || !matches!(a.kind, ArgKind::Value(_)))
+        {
+            return None;
+        }
+        let ArgKind::Value(value) = &args[index].kind else {
+            return None;
+        };
+        Some(unwrapped(value))
+    }
+}
+
 impl Collector<'_> {
     pub(super) fn collect_bindings(&mut self, params: &[Param<'_, '_>], body: Body<'_, '_>) {
         let review_private = matches!(body, Body::Named(_))
@@ -24,7 +73,14 @@ impl Collector<'_> {
                 .scope
                 .owner
                 .is_some_and(|i| self.parsed.types[i].hints.tracks_names());
+        let slots = self.scope.owner.and_then(|i| self.callback_slots.get(&i));
+        let callable = if review_private && slots.is_some() {
+            callable_slot(params)
+        } else {
+            None
+        };
         let mut uses = Uses {
+            slots: slots.filter(|_| callable.is_some()),
             names: &self.names,
             captures: Vec::new(),
             stored_target: None,
@@ -37,13 +93,15 @@ impl Collector<'_> {
         if let Body::Named(block) = body {
             uses.seed_locals(block, review_private.then_some(self));
         }
-        for param in params {
+        for (index, param) in params.iter().enumerate() {
             let Some(name) = param.name.as_str() else {
                 continue;
             };
             // A parameter may already alias another variable.
             uses.bindings.remove(name);
-            if !param.by_ref
+            if callable == Some(index) && !NON_LOCALS.contains(&name) {
+                uses.bindings.insert(name, Binding::Callable(Vec::new()));
+            } else if !param.by_ref
                 && !param.variadic
                 && !NON_LOCALS.contains(&name)
                 && let Some(binding) = self.parameter_binding(param, review_private)
@@ -63,6 +121,7 @@ impl Collector<'_> {
         for binding in uses.bindings.into_values() {
             match binding {
                 Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
+                Binding::Callable(uses) => self.callable_uses.extend(uses),
                 Binding::Rows { copies, .. } => self.tables.copies.extend(copies),
                 Binding::MethodName { pattern, calls, .. } => {
                     self.method_patterns
@@ -144,6 +203,7 @@ struct Assignment<'a> {
 }
 
 enum Binding<'a> {
+    Callable(Vec<u32>),
     Callback {
         assignments: Vec<Assignment<'a>>,
         block_end: u32,
@@ -180,7 +240,7 @@ impl Binding<'_> {
             Self::Callback { assignments, .. } => {
                 assignments.binary_search_by_key(&pos, |a| a.start).is_ok()
             }
-            Self::Parameter { .. } => false,
+            Self::Parameter { .. } | Self::Callable(_) => false,
         }
     }
 
@@ -193,6 +253,7 @@ impl Binding<'_> {
 }
 
 struct Uses<'a> {
+    slots: Option<&'a CallbackSlots>,
     names: &'a NameResolver,
     bindings: HashMap<&'a str, Binding<'a>>,
     captures: Vec<(&'a str, Span)>,
@@ -235,6 +296,7 @@ impl<'a> Uses<'a> {
         captures: impl Fn(&str) -> bool,
     ) {
         let mut inner = Uses {
+            slots: None,
             names: self.names,
             bindings: HashMap::new(),
             captures: Vec::new(),
@@ -437,6 +499,16 @@ impl<'a> Uses<'a> {
         }
     }
 
+    fn record_callable(&mut self, expr: &Expr<'_, '_>) -> bool {
+        if let ExprKind::Variable(var) = &expr.kind
+            && let Some(Binding::Callable(sites)) = self.bindings.get_mut(var.as_str())
+        {
+            sites.push(expr.span.start);
+            return true;
+        }
+        false
+    }
+
     fn record_receiver(&mut self, object: &Expr<'_, '_>) -> bool {
         let object = unwrapped(object);
         if let ExprKind::Variable(var) = &object.kind
@@ -497,6 +569,9 @@ impl<'a> Uses<'a> {
     ) -> ControlFlow<(), Option<u32>> {
         match &callee.kind {
             ExprKind::Variable(var) => {
+                if self.record_callable(callee) {
+                    return ControlFlow::Continue(None);
+                }
                 if let Some(Binding::Closure { span, calls }) = self.bindings.get_mut(var.as_str())
                     && callee.span.start >= span.end
                 {
@@ -619,11 +694,16 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                 if !self.record_receiver(call.object) {
                     self.visit_expr(call.object)?;
                 }
-                // Closure::call reads its object by value. Check every
-                // other argument for writes or escapes as usual.
-                if let Some(target) = super::bound::closure_target(call.object, call)
-                    && self.record_receiver(target)
-                {
+                // Skip only a known by-value argument. Check every other
+                // argument for writes or escapes as usual.
+                let safe = super::bound::closure_target(call.object, call)
+                    .filter(|target| self.record_receiver(target))
+                    .or_else(|| {
+                        self.slots?
+                            .argument(call)
+                            .filter(|arg| self.record_callable(arg))
+                    });
+                if let Some(target) = safe {
                     for arg in call.args.iter() {
                         if !matches!(&arg.kind, ArgKind::Value(value) if unwrapped(value).span == target.span)
                         {

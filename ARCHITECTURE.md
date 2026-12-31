@@ -595,6 +595,17 @@ avoids adding an edge to every possible target or letting an isolated
 callback supply its own entry path. Traits keep their broader hint
 because consumers have a different method graph.
 
+For a direct invocation of a `callable` parameter, the binding pass
+records the variable use only if the parameter survives the whole
+body unchanged. Mark incoming edges with a literal closure, a forwarded
+parameter or an unknown input. After indirect hints are available,
+one pass finds private methods with only literal inputs. A second
+accepts forwarding from those methods. Both require observed callers
+and no indirect hints. This bounds the work to two scans of the edges
+and prevents cycles from supplying their own evidence. The result
+only refines the dynamic dispatch precaution for that invocation.
+It creates no new call edges.
+
 ### Composer mapping evidence
 
 The [PSR-4 lookup](src/composer.rs) uses the regular `composer.json` at

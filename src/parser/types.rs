@@ -17,7 +17,7 @@ use crate::symbols::callables::{
 };
 use crate::symbols::includes::{Context, Include, Operand};
 use crate::symbols::methods::{
-    Adaptation, Call, Lookup, Method, Operator, Receiver, Rule, Visibility,
+    Adaptation, Call, CallbackInput, Lookup, Method, Operator, Receiver, Rule, Visibility,
 };
 use crate::symbols::{
     ClassUse, Declaration, Kind, Link, Relation, Resolution,
@@ -54,6 +54,8 @@ pub(super) fn collect(
         },
         depth: 0,
         closure_calls: HashSet::new(),
+        callable_uses: HashSet::new(),
+        callback_slots: HashMap::new(),
         method_patterns: HashMap::new(),
         closure_factories: HashMap::new(),
         local_callbacks: HashMap::new(),
@@ -108,6 +110,8 @@ struct Collector<'a> {
     depth: usize,
     // File-local offsets keep evidence local to the original variable use.
     closure_calls: HashSet<u32>,
+    callable_uses: HashSet<u32>,
+    callback_slots: HashMap<usize, bindings::CallbackSlots>,
     method_patterns: HashMap<u32, NamePattern>,
     closure_factories: HashMap<usize, factories::Factories>,
     local_callbacks: HashMap<u32, CallbackValue>,
@@ -429,8 +433,21 @@ impl Collector<'_> {
         }
     }
 
-    fn call(&mut self, receiver: Receiver, method: &Expr<'_, '_>, operator: Operator) {
-        let call = self.method_use(receiver, method, operator);
+    fn call(&mut self, site: &php_ast::MethodCallExpr<'_, '_>, operator: Operator) {
+        let receiver = self.instance_receiver(site.object);
+        let mut call = self.method_use(receiver, site.method, operator);
+        if matches!(call.receiver, Receiver::This { scope: Some(_) })
+            && let Some(slots) = self.scope.owner.and_then(|i| self.callback_slots.get(&i))
+            && let Some(value) = slots.argument(site)
+        {
+            if factories::literal(value) {
+                call.callback_input = CallbackInput::Literal;
+            } else if matches!(value.kind, ExprKind::Variable(_))
+                && self.callable_uses.remove(&value.span.start)
+            {
+                call.callback_input = CallbackInput::Forwarded;
+            }
+        }
         self.parsed.calls.push(call);
     }
 
@@ -480,6 +497,7 @@ impl Collector<'_> {
             }
         }
         Call {
+            callback_input: CallbackInput::Unknown,
             file_scope: self.scope.file_scope,
             caller: self.scope.method,
             operator,
@@ -561,6 +579,14 @@ impl Collector<'_> {
                     self.parsed.types[owner]
                         .hints
                         .declare(name, !method.attributes.is_empty());
+                    if !method.modifiers.is_static
+                        && let Some(slot) = bindings::callable_slot(&method.params)
+                    {
+                        self.callback_slots
+                            .entry(owner)
+                            .or_default()
+                            .insert(name, slot);
+                    }
                 }
             }
         }
@@ -660,9 +686,11 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                     && !self.closure_calls.remove(&call.name.span.start)
                     && let Some(owner) = self.scope.owner
                 {
-                    self.parsed.types[owner]
-                        .hints
-                        .dynamic_call(self.scope.method);
+                    self.parsed.types[owner].hints.dynamic_call(
+                        self.scope.method,
+                        matches!(call.name.kind, ExprKind::Variable(_))
+                            && self.callable_uses.remove(&call.name.span.start),
+                    );
                 }
                 self.parsed.function_calls.push(callee);
             }
@@ -709,17 +737,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::MethodCall(call) => {
                 self.laravel_routing(call);
-                self.call(
-                    self.instance_receiver(call.object),
-                    call.method,
-                    Operator::Instance,
-                );
+                self.call(call, Operator::Instance);
             }
-            ExprKind::NullsafeMethodCall(call) => self.call(
-                self.instance_receiver(call.object),
-                call.method,
-                Operator::Nullsafe,
-            ),
+            ExprKind::NullsafeMethodCall(call) => self.call(call, Operator::Nullsafe),
             _ => {}
         }
         visitor::walk_expr(self, expr)?;
