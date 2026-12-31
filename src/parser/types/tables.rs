@@ -1,5 +1,6 @@
 //! A dynamic index can select a known method or a value supplied elsewhere.
 //! Add possible targets alongside the dynamic site. Never replace it.
+mod guards;
 use super::{
     CallbackValue, Collector, Expr, ExprKind, HashMap, Lookup, Receiver, Scope, unwrapped,
 };
@@ -33,6 +34,27 @@ pub(super) struct Tables {
     writes: HashMap<Table, Vec<Entry>>,
     locals: HashMap<((u32, u32), String), u32>,
     reads: Vec<Read>,
+    guards: guards::Guards,
+    pub(super) copies: std::collections::HashSet<u32>,
+}
+
+// Keep the proof of a copied column and collection of its possible
+// targets on the same interpretation of the PHP array indexes.
+pub(super) fn indexed_row<'a>(
+    expr: &'a Expr<'a, 'a>,
+) -> Option<(&'a php_ast::ArrayAccessExpr<'a, 'a>, Option<usize>)> {
+    let ExprKind::ArrayAccess(outer) = &unwrapped(expr).kind else {
+        return None;
+    };
+    Some(match &unwrapped(outer.array).kind {
+        ExprKind::ArrayAccess(row) => {
+            let ExprKind::Int(i) = unwrapped(outer.index?).kind else {
+                return None;
+            };
+            (row, Some(usize::try_from(i).ok()?))
+        }
+        _ => (outer, None),
+    })
 }
 
 impl Tables {
@@ -58,18 +80,7 @@ impl Tables {
     // $routes[$key] or a positional column such as $rows[$key][1].
     // A fixed row key should never expand into all other rows.
     fn selection(&self, scope: Scope, expr: &Expr<'_, '_>) -> Option<Table> {
-        let ExprKind::ArrayAccess(outer) = &unwrapped(expr).kind else {
-            return None;
-        };
-        let (row, column) = match &unwrapped(outer.array).kind {
-            ExprKind::ArrayAccess(row) => {
-                let ExprKind::Int(i) = unwrapped(outer.index?).kind else {
-                    return None;
-                };
-                (row, Some(usize::try_from(i).ok()?))
-            }
-            _ => (outer, None),
-        };
+        let (row, column) = indexed_row(expr)?;
         if !matches!(
             unwrapped(row.index?).kind,
             ExprKind::Variable(_)
@@ -163,12 +174,18 @@ impl Collector<'_> {
                 return;
             };
             if let Some(entry) = self.table_entry(assign.value) {
+                if matches!(table, Table::Property(..)) && self.fixed_pair(assign.value) {
+                    self.tables.guards.allow(slot.array);
+                }
                 self.tables.add(table, entry);
             } else if matches!(table, Table::Property(..))
                 && let Some(local @ Table::Local(..)) =
                     self.tables.selection(self.scope, assign.value)
                 && let Some(entries) = self.tables.writes.get(&local).cloned()
             {
+                if self.tables.copies.remove(&assign.value.span.start) {
+                    self.tables.guards.allow(slot.array);
+                }
                 for entry in entries {
                     self.tables.add(table.clone(), entry);
                 }
@@ -181,6 +198,13 @@ impl Collector<'_> {
         let Some(table) = self.tables.base(self.scope, assign.target) else {
             return;
         };
+        if matches!(table, Table::Property(..))
+            && items
+                .iter()
+                .all(|item| matches!(&item.kind, ArrayElementKind::Value(v) if self.fixed_pair(v)))
+        {
+            self.tables.guards.allow(assign.target);
+        }
         self.table_rows(table, items);
     }
 
@@ -237,12 +261,21 @@ impl Collector<'_> {
                     line: site.line,
                     column: site.column,
                     table_entry: Some(entry.source),
+                    bounded_table: false,
                     value: CallbackValue::Method {
                         receiver: Receiver::This { scope },
                         name: Some(entry.name.clone()),
                         lookup: Lookup::Incomplete,
                     },
                 });
+            }
+            // Reaching here means the link budget covered the entire read.
+            if let Table::Property(owner, name) = &read.table
+                && entries.len() < MAX_TARGETS
+                && self.tables.guards.permits(*owner, name)
+            {
+                self.parsed.callbacks[read.callback].bounded_table = true;
+                self.parsed.types[*owner].hints.guard_table(name);
             }
         }
     }

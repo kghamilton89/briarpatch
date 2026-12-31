@@ -33,7 +33,9 @@ while still failing incomplete scans.
   [Tracing reused callback variables](research/linked.md#follow-up-after-tracing-reused-callback-variables)
   raised it to 42. [Tracing captured closures](research/linked.md#follow-up-after-tracing-captured-closures)
   raised it to 43. [Tracing closure factories](research/linked.md#follow-up-after-tracing-closure-factories)
-  raised it to 44 with all 64 originals still clear.
+  raised it to 44. [Checking private table writes](research/linked.md#follow-up-after-checking-private-callback-table-writes)
+  raised it to 49 with all 64 originals still clear. All five additional
+  cases came from one class.
 - A [callback study on ten more projects](research/callback-holdout.md)
   found no change to the private review lists across 9,233 files.
   Controlled changes exposed four missed links when a local variable

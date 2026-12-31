@@ -80,11 +80,17 @@ impl Collector<'_> {
             };
             let (line, column) = self.map.offset_to_line_col(expr.span.start).to_one_based();
             if matches!(form, Form::Expression) && matches!(value, CallbackValue::Dynamic) {
+                if namespace_candidate.is_none()
+                    && matches!(builtin, "call_user_func" | "call_user_func_array")
+                {
+                    self.tables.allow_read(expr);
+                }
                 self.tables
                     .read(self.scope, expr, self.parsed.callbacks.len());
             }
             self.parsed.callbacks.push(Callback {
                 table_entry: None,
+                bounded_table: false,
                 caller: self.scope.method,
                 owner: self.scope.owner.map(|i| {
                     let ty = &self.parsed.types[i];

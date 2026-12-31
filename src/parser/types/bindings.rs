@@ -62,6 +62,7 @@ impl Collector<'_> {
         for binding in uses.bindings.into_values() {
             match binding {
                 Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
+                Binding::Rows { copies, .. } => self.tables.copies.extend(copies),
                 Binding::MethodName { pattern, calls, .. } => {
                     self.method_patterns
                         .extend(calls.into_iter().map(|pos| (pos, pattern)));
@@ -148,6 +149,11 @@ enum Binding<'a> {
         calls: Vec<(u32, &'a Expr<'a, 'a>)>,
         fallback: Option<String>,
     },
+    Rows {
+        span: Span,
+        column: usize,
+        copies: Vec<u32>,
+    },
     MethodName {
         span: Span,
         block_end: u32,
@@ -167,7 +173,9 @@ enum Binding<'a> {
 impl Binding<'_> {
     fn is_assignment(&self, pos: u32) -> bool {
         match self {
-            Self::Closure { span, .. } | Self::MethodName { span, .. } => span.start == pos,
+            Self::Rows { span, .. }
+            | Self::Closure { span, .. }
+            | Self::MethodName { span, .. } => span.start == pos,
             Self::Callback { assignments, .. } => {
                 assignments.binary_search_by_key(&pos, |a| a.start).is_ok()
             }
@@ -306,6 +314,15 @@ impl<'a> Uses<'a> {
         let value = assign.value;
         if scope.is_some_and(|collector| collector.closure_source(value)) {
             self.bindings.insert(name, Binding::closure(expr.span));
+        } else if let Some(column) = scope.and_then(|c| c.callback_column(value)) {
+            self.bindings.insert(
+                name,
+                Binding::Rows {
+                    span: expr.span,
+                    column,
+                    copies: Vec::new(),
+                },
+            );
         } else if callback_literal(value) {
             // Assignments from one statement list run in source order. A write
             // in a different block stays unrecorded and invalidates the
@@ -344,6 +361,31 @@ impl<'a> Uses<'a> {
                 },
             );
         }
+    }
+
+    // Whitelist only by-value reads. Return the row key so any side
+    // effects inside it are checked by the ordinary binding visitor.
+    fn row_key<'b>(&mut self, expr: &'b Expr<'b, 'b>, copy: bool) -> Option<&'b Expr<'b, 'b>> {
+        let (row, selected) = super::tables::indexed_row(expr)?;
+        let ExprKind::Variable(var) = &unwrapped(row.array).kind else {
+            return None;
+        };
+        let Binding::Rows {
+            span,
+            column,
+            copies,
+        } = self.bindings.get_mut(var.as_str())?
+        else {
+            return None;
+        };
+        let key = row.index?;
+        if expr.span.start < span.end {
+            return None;
+        }
+        if copy && selected == Some(*column) {
+            copies.push(expr.span.start);
+        }
+        Some(key)
     }
 
     fn visit_dispatch(&mut self, method: &Expr<'_, '_>, args: &[Arg<'_, '_>]) -> ControlFlow<()> {
@@ -534,6 +576,27 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
         }
         self.depth += 1;
         match &expr.kind {
+            ExprKind::Assign(assign)
+                if !assign.by_ref
+                    && assign.op == AssignOp::Assign
+                    && let Some(key) = self.row_key(assign.value, true) =>
+            {
+                self.visit_expr(assign.target)?;
+                self.visit_expr(key)?;
+            }
+            ExprKind::Isset(items) => {
+                for item in items.iter() {
+                    let read = self.row_key(item, false).unwrap_or(item);
+                    self.visit_expr(read)?;
+                }
+            }
+            ExprKind::ArrayAccess(access)
+                if let Some(index) = access.index
+                    && let Some(key) = self.row_key(index, false) =>
+            {
+                self.visit_expr(access.array)?;
+                self.visit_expr(key)?;
+            }
             ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) => {
                 if !self.record_receiver(call.object) {
                     self.visit_expr(call.object)?;

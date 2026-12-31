@@ -86,6 +86,9 @@ pub struct Hints {
     patterns: Vec<NamePattern>,
     dynamic: bool,
     reflected: bool,
+    guarded_tables: Vec<u64>,
+    trait_properties: HashSet<u64>,
+    unknown_property: bool,
 }
 
 impl Hints {
@@ -152,6 +155,18 @@ impl Hints {
             self.patterns.push(pattern);
         } else {
             self.dynamic = true;
+        }
+    }
+
+    pub fn guard_table(&mut self, name: &str) {
+        self.guarded_tables.push(xxh3_64(name.as_bytes()));
+    }
+
+    pub fn trait_property(&mut self, name: Option<&str>) {
+        if let Some(name) = name {
+            self.trait_properties.insert(xxh3_64(name.as_bytes()));
+        } else {
+            self.unknown_property = true;
         }
     }
 
@@ -248,7 +263,8 @@ pub(super) fn review(
         if matches!(
             site.item.value,
             CallbackValue::Dynamic | CallbackValue::Method { name: None, .. }
-        ) && let Some(owner) = site.item.owner
+        ) && !site.item.bounded_table
+            && let Some(owner) = site.item.owner
         {
             dynamic.insert((site.path.as_str(), owner));
         }
@@ -331,6 +347,16 @@ fn private_graph(
     edges: Vec<Edge>,
 ) -> Vec<Node> {
     let imports = imported_hints(ty, symbols);
+    // An imported trait shares private storage. A closure bound to the
+    // class can also write it outside the methods checked by the parser.
+    let tables = &ty.hints.guarded_tables;
+    let open_table = !tables.is_empty()
+        && (bound.is_some()
+            || imports.as_ref().is_some_and(|traits| {
+                traits.iter().any(|t| {
+                    t.unknown_property || tables.iter().any(|p| t.trait_properties.contains(p))
+                })
+            }));
     let possible_trait_use = |name: &str| match imports.as_deref() {
         None => true,
         Some(traits) => traits.iter().any(|hints| hints.may_use(name)),
@@ -348,11 +374,14 @@ fn private_graph(
         } else if possible_trait_use(&name) {
             Some(Reason::TraitUse)
         } else {
-            ty.hints.reason(&name).or_else(|| {
-                bound
-                    .filter(|hints| hints.may_use(&name))
-                    .map(|_| Reason::BoundClosure)
-            })
+            ty.hints
+                .reason(&name)
+                .or(open_table.then_some(Reason::DynamicDispatch))
+                .or_else(|| {
+                    bound
+                        .filter(|hints| hints.may_use(&name))
+                        .map(|_| Reason::BoundClosure)
+                })
         };
     }
     for Edge { caller, target } in edges {

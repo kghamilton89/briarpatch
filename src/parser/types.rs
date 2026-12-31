@@ -527,6 +527,9 @@ impl Collector<'_> {
             for member in class.body.members.iter() {
                 if class.name.is_some() {
                     self.collect_properties(owner, &member.kind);
+                    if let ClassMemberKind::Property(p) = &member.kind {
+                        self.tables.declare(owner, p);
+                    }
                 }
                 if let ClassMemberKind::Method(method) = &member.kind
                     && let Some(name) = method.name.as_str()
@@ -558,6 +561,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         self.names.observe_stmt(stmt);
         let outer = self.scope;
         match &stmt.kind {
+            StmtKind::Foreach(iter) => self.table_iteration(iter),
             StmtKind::Function(function) => {
                 self.scope = Scope::default();
                 self.collect_bindings(&function.params, Body::Block(function.body));
@@ -603,6 +607,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         let outer = self.scope;
         self.expression_class(expr);
         self.observe_binding(expr);
+        self.observe_table_access(expr);
         if let Some(reflection) = self.reflected_method(expr) {
             self.parsed.reflections.push(reflection);
         }
@@ -725,6 +730,13 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
     fn visit_class_member(&mut self, member: &ClassMember<'arena, 'src>) -> Walk {
         let outer = self.scope;
         if let ClassMemberKind::Method(method) = &member.kind {
+            if self.in_trait()
+                && let Some(hints) = self.method_hints()
+            {
+                for param in method.params.iter().filter(|p| !p.modifiers.is_empty()) {
+                    hints.trait_property(param.name.as_str());
+                }
+            }
             self.method(method);
         }
         visitor::walk_class_member(self, member)?;

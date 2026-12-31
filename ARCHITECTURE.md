@@ -433,9 +433,22 @@ appear after the caller. Keep the first source position for each distinct
 method in a table and carry the caller's namespace fallback to every link.
 
 Keep the dynamic site even when every visible row has a literal pair.
-The scan does not simulate configuration, overwrites of individual keys,
-aliases or the order in which methods run. Table evidence can explain a
-possible call but cannot exclude other targets.
+The [property checks](src/parser/types/tables/guards.rs) narrow its effect
+on private review only for ordinary private array properties. Register
+those before visiting methods. A recognised read or write marks the exact
+property expression span. Any other access invalidates the property
+throughout the class, including earlier reads. Require a global builtin
+without a namespace fallback so a replacement cannot modify the argument.
+
+Accumulate all possible names across assignments, regardless of key or
+execution order. For a copied column, check every positional row for
+references, spreads and explicit keys. Check the source variable across
+the entire method before accepting a copy. Keep uncertainty if a table
+reaches the target limit or a read exceeds the file link budget.
+At review time check imported traits and bound scopes, which can share
+private storage. A property fingerprint collision only withholds a finding.
+This analysis cannot establish the contents of a deserialised object or
+exclude reflective writes from elsewhere.
 
 ### Private method review
 

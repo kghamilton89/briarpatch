@@ -163,6 +163,8 @@ pub struct Callback {
     pub form: Form,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table_entry: Option<TableEntry>,
+    #[serde(skip)]
+    pub bounded_table: bool,
     pub line: u32,
     pub column: u32,
     #[serde(flatten)]

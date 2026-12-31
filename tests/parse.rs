@@ -2202,6 +2202,107 @@ class Other {
 }
 
 #[test]
+fn private_review_only_narrows_tables_with_known_writes() {
+    let root = std::env::temp_dir().join(format!("briarpatch-table-writes-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let fixture = r"
+class Router {
+    use Extra;
+    private array $routes;
+    function run($key) {
+        foreach ($this->routes as $id => $callback) {
+            if ($id === $key && isset($this->routes[$key])) {
+                \call_user_func_array($this->routes[$key], []);
+            }
+        }
+    }
+    function setup($keys, $unknown) {
+        $rows = [
+            'a' => [1, [$this, 'save']],
+            'b' => [2, [$this, 'load']],
+        ];
+        $this->routes = [];
+        $this->routes[0] = [$this, 'reset'];
+        foreach ($keys as $key) {
+            if (isset($rows[$key])) {
+                $this->routes[$rows[$key][0]] = $rows[$key][1];
+            }
+        }
+        // extra
+    }
+    private function save() {}
+    private function load() {}
+    private function reset() {}
+    private function spare() {}
+}";
+    fs::write(
+        root.join("extra.php"),
+        "<?php namespace App;
+        trait Extra { function init() { $this->other = []; } }
+        trait Writer { function init($value) { $this->routes[] = $value; } }
+        trait Nested { use Writer; }
+        trait Promoted { function __construct(private array $routes) {} }",
+    )
+    .unwrap();
+    let uncertain = [
+        ("use Extra;", "use Nested;"),
+        ("use Extra;", "use Promoted;"),
+        ("use Extra;", "use Missing;"),
+        ("=> $callback", "=> [&$receiver, &$name]"),
+        ("private array", "public array"),
+        ("$routes;", "$routes = ['x' => 'unknown'];"),
+        ("// extra", "$this->routes[] = $unknown;"),
+        ("// extra", "$this->{$unknown} = [];"),
+        ("// extra", "$alias =& $this->routes[0];"),
+        ("// extra", "mutate($this->routes);"),
+        ("// extra", "$this->routes[0][1] = $unknown;"),
+        ("// extra", "$rows[$key][1] = $unknown;"),
+        ("// extra", "mutate($rows);"),
+        ("[$this, 'load']", "$unknown"),
+        ("[$this, 'load']", "[$this, 'load'], 1 => $unknown"),
+        ("[$this, 'load']", "[$this, 'load'], ...$unknown"),
+        ("$rows = [", "$alias =& $rows; $rows = ["),
+        ("// extra", "$other->routes[] = $unknown;"),
+        ("// extra", "include 'populate.php';"),
+        (
+            "// extra",
+            "$write = function () { $this->routes[] = input(); };",
+        ),
+        ("\\call_user_func_array", "call_user_func_array"),
+        ("[$this, 'reset']", "[$this, &$unknown]"),
+        ("=> $callback", "=> &$callback"),
+    ];
+    let mut source = format!("<?php namespace App;{fixture}");
+    for (index, (from, to)) in uncertain.iter().enumerate() {
+        let case = fixture.replace(from, to);
+        assert_ne!(case, fixture);
+        source.push_str(&case.replace("class Router", &format!("class Variant{index}")));
+    }
+    fs::write(root.join("router.php"), source).unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+
+    let types = report["symbols"].as_array().unwrap();
+    let methods = |name: &str| &types.iter().find(|ty| ty["name"] == name).unwrap()["methods"];
+    let original = methods("App\\Router");
+    for i in 2..=4 {
+        assert_eq!(original[i]["private_review"]["reachability"], "entry_path");
+    }
+    assert_eq!(report["callback_arguments"][0]["kind"], "dynamic");
+    assert_eq!(
+        original[5]["private_review"]["status"],
+        "no_reference_found"
+    );
+    for (index, (_, change)) in uncertain.iter().enumerate() {
+        let variant = methods(&format!("App\\Variant{index}"));
+        assert_eq!(
+            variant[5]["private_review"]["status"], "uncertain",
+            "{change}"
+        );
+    }
+}
+
+#[test]
 fn callback_table_reads_keep_their_own_assignment_and_scope() {
     let root = std::env::temp_dir().join(format!("briarpatch-table-reads-{}", process::id()));
     fs::create_dir(&root).unwrap();
