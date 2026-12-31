@@ -103,6 +103,7 @@ a pull request.
 [Share feedback](https://github.com/kghamilton89/briarpatch/issues/new?template=feedback.md)
 on your first run. One useful finding, false alarm or confusing step is
 enough. GitHub issues are public, so keep private code out of your report.
+[Report security problems privately](https://github.com/kghamilton89/briarpatch/security/advisories/new).
 
 ### Function health
 
