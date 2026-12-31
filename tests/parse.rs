@@ -2014,6 +2014,59 @@ function array_map(...$data) {}",
 }
 
 #[test]
+fn named_functions_trace_local_callbacks_only_in_their_own_scope() {
+    let root = std::env::temp_dir().join(format!("briarpatch-function-callback-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("functions.php"),
+        r"<?php namespace Csv;
+function escape($value) {}
+function render($rows) {
+    foreach ($rows as $row) {
+        $cb = __NAMESPACE__ . '\escape';
+        array_map($cb, $row);
+        $cb = [Formatter::class, 'format'];
+        array_map($cb, $row);
+    }
+}
+class Formatter { public static function format($value) {} }
+function unsafe($row) {
+    $cb = 'trim';
+    mutate($cb);
+    array_map($cb, $row);
+}
+function shared(&$cb, $rows) {
+    $cb = 'trim';
+    array_map($cb, $rows);
+}
+$cb = 'trim';
+array_map($cb, $rows);
+$run = function () use (&$cb) {
+    $cb = 'trim';
+    array_map($cb, []);
+};
+",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let sites = report["callback_arguments"].as_array().unwrap();
+    assert_eq!(sites.len(), 6);
+    assert_eq!(sites[0]["name"], r"Csv\escape");
+    assert_eq!(sites[0]["line"], 6);
+    assert_eq!(sites[0]["column"], 19);
+    assert_eq!(
+        report["functions"][0]["function_review"]["status"],
+        "referenced"
+    );
+    assert_eq!(sites[1]["receiver"]["name"], r"Csv\Formatter");
+    assert_eq!(sites[1]["method"], 0);
+    for site in &sites[2..] {
+        assert_eq!(site["kind"], "dynamic", "{site:?}");
+    }
+}
+
+#[test]
 fn local_callbacks_require_a_stable_assignment_and_known_consumers() {
     let root = std::env::temp_dir().join(format!("briarpatch-local-callbacks-{}", process::id()));
     fs::create_dir(&root).unwrap();

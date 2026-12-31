@@ -238,13 +238,17 @@ Run `briarpatch parse <tree> --symbols` on temporary copies of the sample.
 
 | Change to the original | Function review |
 | --- | --- |
-| None | `referenced` through the inline callback on line 555 |
-| Replace only the first expression with `'trim'` | `uncertain` with `possible_name` from the assignment on line 571 |
+| None | `referenced` through the inline callback on line 555 and the variable on line 572 |
+| Replace only the first expression with `'trim'` | `referenced` through the variable on line 572 |
+| Also insert `mutate($callback);` before the second call | `uncertain` with `possible_name` from the assignment on line 571 |
 | Replace both expressions with `'trim'` | `no_reference_found` |
 | Rename only the declaration | `no_reference_found` for the new name |
 
-The variable on line 572 remains dynamic. The scan follows local callback
-assignments inside methods. This caller is a standalone function.
+At `d79c81a`, the inline callback resolved but the variable stayed dynamic.
+Following local assignments inside named functions linked the callback
+in the second `array_map` call at line 572, column 26 to the same declaration.
+The original review count stayed at 32 because the inline call already
+accounted for this function.
 
 ## Decision
 

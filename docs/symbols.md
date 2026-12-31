@@ -332,13 +332,14 @@ also link it to a callback argument.
   `array_map($handler, $rows)` can point to `clean`. This works for
   literal names and method pairs passed directly to supported builtins.
   If you reuse `$handler` for another `array_map`, each call gets the most
-  recent assignment. All assignments must be in the same block of a
-  method, which can be a branch or loop. Each assigned expression
-  must fit in 512 source bytes.
+  recent assignment. In a named function or method, all assignments
+  must be in the same block, which can be a branch or loop. Each
+  assigned expression must fit in 512 source bytes.
 - Calls can be in deeper branches. A call before the first assignment
   or outside the assigning block keeps the variable `dynamic` throughout
-  the method. So does a write in another block, a reference capture or
-  passing the variable to an unknown function.
+  the function or method. So does a write in another block, a reference
+  capture or passing the variable to an unknown function. This lookup
+  skips assignments at file scope and inside closures.
   Repeated uses must share the same namespace fallback. Computed method
   names and assignments inside conditions stay unresolved.
 - If [argument unpacking](https://www.php.net/manual/en/functions.arguments.php)
