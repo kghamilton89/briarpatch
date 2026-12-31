@@ -46,6 +46,10 @@ while still failing incomplete scans.
   surfaced six more broken references, bringing combined coverage to 57/64.
   [Checking instance call sites](research/linked.md#follow-up-at-instance-call-sites)
   added five more for 62/64. Declaration review alone remains at 51/64.
+- A [fresh rename study](research/replication.md) surfaced 111/125
+  changes across 15 projects. Declaration review caught 97 and exact
+  call-site warnings caught 66, with 52 in common. None of the 125
+  original methods was flagged. One incomplete project was excluded.
 - A [callback study on ten more projects](research/callback-holdout.md)
   found no change to the private review lists across 9,233 files.
   Controlled changes exposed four missed links when a local variable
