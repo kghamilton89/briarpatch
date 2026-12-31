@@ -423,10 +423,18 @@ Briarpatch skips this hint for `ReflectionMethod::IS_PUBLIC`,
 Other filters stay conservative. For example, a static method can also
 be private. See the [paired examples](../research/private-methods.md#listing-methods-through-reflection).
 
-The report needs a class it can identify, even for a lookup in another file.
-It resolves class imports and recognises literal runtime class names.
-It does not trace stored reflectors, infer unknown object types or follow
-variable assignments. A lookup can still go undetected.
+You can also store a `ReflectionClass` or `ReflectionObject` in a local
+variable and look up a method in the next statement.
+
+```php
+$reader = new ReflectionClass(Service::class);
+$reader->getMethod('run')->invoke($service);
+```
+
+The report points to the lookup on the second line. It needs a class it
+can identify, even for a lookup in another file. It resolves class imports
+and recognises literal runtime class names. A lookup after an intervening
+statement, through an alias or on an unknown object can still go undetected.
 
 ### Calls through wrappers
 

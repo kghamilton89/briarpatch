@@ -19,7 +19,7 @@ impl Collector<'_> {
         let mut previous = None;
         for stmt in statements {
             if let Some(prior) = previous {
-                self.adjacent_wrapper(prior, stmt);
+                self.adjacent_lookup(prior, stmt);
             }
             previous = Some(stmt);
             self.visit_stmt(stmt)?;

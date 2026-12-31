@@ -227,11 +227,11 @@ deliberately adds the same closure pattern to every class. Across the
 eleven connected scenarios, **0 of 19,217** probes surfaced. These
 controlled changes do not estimate how often real methods go unused.
 
-## Enforcement decision
+## Stored reflectors
 
-Keep every current dead-code category advisory. Even a private method on
-a final class can have a caller the scan misses. Try the following in a
-directory containing only `report.php` and run `briarpatch review` on it.
+The same reflection lookup can appear inline or on the next line.
+Save this example as `report.php` in an empty directory and run
+`briarpatch review` there.
 
 ```php
 <?php
@@ -243,14 +243,35 @@ $reader = new ReflectionClass(Report::class);
 $reader->getMethod('entry')->invoke(new Report());
 ```
 
-The stored reflector hides the call. The review lists `entry` with no
-recognised reference and `detail` with no entry path. Replace the last
-two lines with `(new ReflectionClass(Report::class))->getMethod('entry')->invoke(new Report());`.
-Both methods leave the list. Both versions call the same methods.
+At `5600899`, the review listed both methods. Briarpatch now records
+the lookup at line 7, column 1. It marks `entry` uncertain and follows
+the call to `detail`. Removing the last line brings both methods back
+onto the review list.
+
+We also ran the same controlled change in each of 1,747 classes across
+BookStack, Laravel and Composer. The public caller constructs a reflector,
+then looks up a computed name and invokes the private helper. The paired
+control asks only for public methods.
+
+| Private helpers listed for review | `5600899` | After tracing adjacent lookups |
+| --- | ---: | ---: |
+| Invoked through a stored reflector | 1,355 | 0 |
+| Only public methods inspected | 1,355 | 1,355 |
+| No calls | 1,355 | 1,355 |
+
+These counts measure one planted pattern. They cannot tell us how often
+it occurs in applications.
+
+## Enforcement decision
+
+Keep every current dead-code category advisory. Even a private method on
+a final class can have a caller the scan misses. In the [example above](#stored-reflectors),
+insert `$reader->getName();` before the lookup. The assignment is no
+longer adjacent and both methods return to the review list.
 A [closure bound to another object](https://www.php.net/manual/en/closure.call.php)
-can also hide the caller. Replacing the same two lines with
-`(function () { $this->entry(); })->call(new Report());` brings both
-methods back onto the list.
+can also hide the caller. Replacing the last two lines of the original
+example with `(function () { $this->entry(); })->call(new Report());`
+has the same effect.
 
 Named functions have a similar limit. A caller can assemble a name using
 [`__NAMESPACE__`](https://www.php.net/manual/en/language.namespaces.nsconstants.php)
@@ -298,4 +319,6 @@ after that guard and before the trait change. Use `506e371` for the
 comparison immediately before the closure change and `e5236b8` for the
 build before computed method names. Use `a279c2d` for the build before
 method enumeration and `67c0601` for the build before local closure calls.
+Use `5600899` for the build before adjacent reflection lookups. Run both
+binaries with the current script to include the stored reflector cases.
 The experiment needs Python 3.9 or later and runs outside CI.

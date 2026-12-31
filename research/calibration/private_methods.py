@@ -38,6 +38,16 @@ CASES = {
         r" if ($method->getName() === 'briar' . 'SUFFIX') return $method->invoke($this); }",
         "",
     ),
+    "storedMethod": (
+        r"$name = 'briar' . 'SUFFIX'; $reader = new \ReflectionClass(self::class);"
+        r" return $reader->getMethod($name)->invoke($this);",
+        "",
+    ),
+    "storedPublicMethods": (
+        r"$reader = new \ReflectionClass(self::class);"
+        r" return $reader->getMethods(\ReflectionMethod::IS_PUBLIC);",
+        "",
+    ),
     "publicMethods": (
         r"return (new \ReflectionClass(self::class))->getMethods(\ReflectionMethod::IS_PUBLIC);",
         "",

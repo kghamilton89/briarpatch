@@ -43,40 +43,57 @@ impl Collector<'_> {
             }
             ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) => {
                 self.observe_wrapper(call);
-                let ExprKind::Identifier(id) = &call.method.kind else {
-                    return None;
-                };
-                let method = if id.as_str().eq_ignore_ascii_case("getMethod") {
-                    argument(&call.args, 0, "name")
-                } else if id.as_str().eq_ignore_ascii_case("getMethods") {
-                    if let Some(filter) = argument(&call.args, 0, "filter")
-                        && self.excludes_private(filter)
-                    {
-                        return None;
-                    }
-                    // Enumeration can expose any private method of the inspected class.
-                    None
-                } else {
-                    return None;
-                };
-                let ExprKind::New(new) = &unwrapped(call.object).kind else {
-                    return None;
-                };
-                let Receiver::Named { name } = self.receiver(new.class) else {
-                    return None;
-                };
-                let param = if name.eq_ignore_ascii_case("ReflectionClass") {
-                    "objectOrClass"
-                } else if name.eq_ignore_ascii_case("ReflectionObject") {
-                    "object"
-                } else {
-                    return None;
-                };
-                (argument(&new.args, 0, param)?, method)
+                return self.reflection_lookup(expr, call, call.object);
             }
             _ => return None,
         };
+        self.inspected_method(expr, owner, method)
+    }
 
+    fn reflection_lookup(
+        &self,
+        expr: &Expr<'_, '_>,
+        call: &MethodCallExpr<'_, '_>,
+        source: &Expr<'_, '_>,
+    ) -> Option<Reflection> {
+        let ExprKind::Identifier(id) = &call.method.kind else {
+            return None;
+        };
+        let method = if id.as_str().eq_ignore_ascii_case("getMethod") {
+            argument(&call.args, 0, "name")
+        } else if id.as_str().eq_ignore_ascii_case("getMethods") {
+            if let Some(filter) = argument(&call.args, 0, "filter")
+                && self.excludes_private(filter)
+            {
+                return None;
+            }
+            // Enumeration can expose any private method of the inspected class.
+            None
+        } else {
+            return None;
+        };
+        let ExprKind::New(new) = &unwrapped(source).kind else {
+            return None;
+        };
+        let Receiver::Named { name } = self.receiver(new.class) else {
+            return None;
+        };
+        let param = if name.eq_ignore_ascii_case("ReflectionClass") {
+            "objectOrClass"
+        } else if name.eq_ignore_ascii_case("ReflectionObject") {
+            "object"
+        } else {
+            return None;
+        };
+        self.inspected_method(expr, argument(&new.args, 0, param)?, method)
+    }
+
+    fn inspected_method(
+        &self,
+        expr: &Expr<'_, '_>,
+        owner: &Expr<'_, '_>,
+        method: Option<&Expr<'_, '_>>,
+    ) -> Option<Reflection> {
         let class = match self.callback_receiver(owner)? {
             Receiver::Named { name } => name,
             Receiver::This { scope } | Receiver::Current { scope } => scope?,
@@ -101,29 +118,51 @@ impl Collector<'_> {
 
     // Only pair adjacent statements in the same list. Never carry the
     // assignment over another write, a branch or a nested function.
-    pub(super) fn adjacent_wrapper(&mut self, previous: &Stmt<'_, '_>, stmt: &Stmt<'_, '_>) {
+    pub(super) fn adjacent_lookup(&mut self, previous: &Stmt<'_, '_>, stmt: &Stmt<'_, '_>) {
         let StmtKind::Expression(first) = &previous.kind else {
             return;
         };
         let ExprKind::Assign(assign) = &first.kind else {
             return;
         };
+        let ExprKind::Variable(target) = &assign.target.kind else {
+            return;
+        };
+        if assign.op != AssignOp::Assign || assign.by_ref {
+            return;
+        }
         let next = match &stmt.kind {
             StmtKind::Expression(expr) | StmtKind::Return(Some(expr)) => unwrapped(expr),
+            StmtKind::Foreach(iter) => unwrapped(&iter.expr),
             _ => return,
         };
         let next = match &next.kind {
             ExprKind::ErrorSuppress(inner) => unwrapped(inner),
             _ => next,
         };
-        if let ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) = &next.kind
-            && let ExprKind::Variable(var) = &unwrapped(call.object).kind
-            && let ExprKind::Variable(target) = &assign.target.kind
-            && var.as_str() == target.as_str()
-            && assign.op == AssignOp::Assign
-            && !assign.by_ref
-        {
-            self.wrapper_call(assign.value, call);
+        // Follow only the receiver of a chain like $r->getMethod(...)->invoke(...).
+        // A variable in an argument or nested closure may have another value.
+        let mut expr = match &next.kind {
+            ExprKind::Assign(write) if matches!(write.target.kind, ExprKind::Variable(_)) => {
+                unwrapped(write.value)
+            }
+            _ => next,
+        };
+        while let ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) = &expr.kind {
+            let object = unwrapped(call.object);
+            if let ExprKind::Variable(var) = &object.kind
+                && var.as_str() == target.as_str()
+            {
+                if let Some(site) = self.reflection_lookup(expr, call, assign.value) {
+                    self.parsed.reflections.push(site);
+                }
+                // Wrapper leads still require a direct expression or return.
+                if expr.span == next.span && !matches!(stmt.kind, StmtKind::Foreach(_)) {
+                    self.wrapper_call(assign.value, call);
+                }
+                return;
+            }
+            expr = object;
         }
     }
 
