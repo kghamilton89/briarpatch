@@ -186,7 +186,9 @@ settings as well as callers in other files.
 briarpatch review /path/to/project
 ```
 
-After renaming a method, look for missing [`self::`](symbols.md#missing-self-references),
+After renaming a method, look for missing
+[named static](symbols.md#missing-named-static-references),
+[`self::`](symbols.md#missing-self-references),
 [`parent::`](symbols.md#missing-parent-references),
 [`$this->`](symbols.md#missing-instance-references),
 [literal callback array](symbols.md#literal-callback-arrays) and

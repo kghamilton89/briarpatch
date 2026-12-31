@@ -4916,6 +4916,70 @@ abstract class UnknownBase extends Unknown { static function run() { self::exter
 }
 
 #[test]
+fn missing_named_static_references_use_the_imported_class_even_inside_closures() {
+    let root = std::env::temp_dir().join(format!("briarpatch-named-static-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("calls.php"),
+        r"<?php
+namespace App;
+use Lib\Invoice as Bill;
+Bill::oldName();
+$callback = fn() => Bill::oldName(...);
+class Caller {
+    function run() {
+        \Lib\Invoice::removed();
+        Bill::SAVE();
+        Bill::label();
+        Bill::{'computed'}();
+        Bill::$method();
+        (new Bill())->instance();
+        \Lib\Proxy::virtual();
+        \Lib\UnknownBase::external();
+        \Lib\Status::cases();
+        \Lib\Duplicate::ambiguous();
+        External::unknown();
+        static::late();
+    }
+}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("types.php"),
+        r"<?php namespace Lib;
+        class Base { public static function save() {} }
+        trait Labels { public static function label() {} }
+        class Invoice extends Base { use Labels; }
+        trait Forward { public static function __callStatic($name, $args) {} }
+        class Proxy { use Forward; }
+        class UnknownBase extends External {}
+        enum Status { case Ready; }
+        if (VERSION > 1) { class Duplicate {} } else { class Duplicate {} }",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("No declaration found"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"calls.php:4:7: No declaration found for Lib\Invoice::oldName (named static call).",
+            r"calls.php:5:27: No declaration found for Lib\Invoice::oldName (named static callable).",
+            r"calls.php:8:23: No declaration found for Lib\Invoice::removed (named static call).",
+        ]
+    );
+}
+
+#[test]
 fn missing_parent_references_start_at_the_parent_and_respect_magic_on_both_classes() {
     let root = std::env::temp_dir().join(format!("briarpatch-parent-calls-{}", process::id()));
     fs::create_dir(&root).unwrap();
