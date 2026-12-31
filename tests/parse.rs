@@ -5128,3 +5128,77 @@ class E extends External { function run() { self::save(); } }
     assert!(!text.contains("Check required file"), "{text}");
     assert!(!text.contains("No declaration found"), "{text}");
 }
+
+#[test]
+fn review_distinguishes_missing_laravel_actions_from_incomplete_inheritance() {
+    let root = std::env::temp_dir().join(format!("briarpatch-route-review-{}", process::id()));
+    fs::create_dir_all(root.join("routes")).unwrap();
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    )
+    .unwrap();
+    let routes = r"<?php
+use Illuminate\Support\Facades\Route;
+use App\Invoices as Bills;
+Route::get('/bill', [Bills::class, 'oldName']);
+Route::get('/show', [Bills::class, 'show']);
+Route::post('/save', [App\Save::class, 'store']);
+Route::get('/proxy', [App\Proxy::class, 'forward']);
+Route::get('/custom', [App\Custom::class, 'send']);
+Route::get('/external', [Vendor\Controller::class, 'show']);
+Route::get('/variable', [Bills::class, $method]);
+Route::get('/abstract', [App\Base::class, 'missing']);
+Route::get('/invoke', App\Runner::class);
+";
+    fs::write(root.join("routes/api.base.php"), routes).unwrap();
+    fs::write(root.join("Example.php"), routes).unwrap();
+    let classes = r"<?php namespace App;
+abstract class Base { public function show() {} }
+class Invoices extends Base {}
+class Save extends External {}
+class Proxy { function __call($name, $args) {} }
+class Custom extends External { function callAction($name, $args) {} }
+class Runner {}
+";
+    let path = root.join("Controllers.php");
+    fs::write(&path, classes).unwrap();
+    let review = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains("Laravel route"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let before = review();
+    fs::write(
+        &path,
+        classes
+            .replace("class Runner {}", "class Runner { function __invoke() {} }")
+            .replace("extends Base {}", "extends Base { function oldName() {} }")
+            .replace(
+                "class Save extends External {}",
+                "trait Actions { function store() {} } class Save { use Actions; }",
+            ),
+    )
+    .unwrap();
+    let after = review();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(
+        before,
+        [
+            r"routes/api.base.php:4:21: Laravel route to App\Invoices::oldName — no method declaration found.",
+            r"routes/api.base.php:6:22: Laravel route to App\Save::store — could not verify the method because a parent or trait was unresolved.",
+            r"routes/api.base.php:12:23: Laravel route to App\Runner::__invoke — no method declaration found.",
+        ]
+    );
+    assert!(after.is_empty(), "{after:?}");
+}

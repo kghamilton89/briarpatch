@@ -4,7 +4,7 @@ mod policies;
 pub use policies::PolicyOverride;
 
 use super::{
-    ClassUse, Link, Relation, Resolution, Site, Symbol, TypeIndex, includes,
+    ClassUse, Kind, Link, Relation, Resolution, Site, Symbol, TypeIndex, includes,
     methods::{Call, Lookup, Operator, Receiver},
 };
 use crate::project::{Entry, Outcome, relative_path};
@@ -40,6 +40,43 @@ pub struct Action {
     pub name: Option<String>,
     #[serde(flatten)]
     pub lookup: Lookup,
+    #[serde(skip)]
+    pub(crate) review: Option<ActionReview>,
+}
+
+pub(crate) enum ActionReview {
+    Missing,
+    Unresolved,
+}
+
+impl Action {
+    fn review_reason(&self, symbols: &[Symbol], types: &TypeIndex) -> Option<ActionReview> {
+        let reason = match self.lookup {
+            Lookup::NotFound => ActionReview::Missing,
+            Lookup::UnresolvedRelation { .. } => ActionReview::Unresolved,
+            _ => return None,
+        };
+        let Receiver::Named { name } = &self.receiver else {
+            return None;
+        };
+        let [(target, Kind::Class)] = types.get(&name.to_ascii_lowercase())?.as_slice() else {
+            return None;
+        };
+        if symbols[*target].declaration.is_abstract {
+            return None;
+        }
+        // A controller can dispatch an action without declaring that method.
+        // Partial lookup can only support a request to verify the route.
+        for hook in ["__call", "__callStatic", "callAction"] {
+            match self.receiver.lookup(Some(hook), symbols, types) {
+                Lookup::NotFound => {}
+                Lookup::UnresolvedRelation { .. } if matches!(reason, ActionReview::Unresolved) => {
+                }
+                _ => return None,
+            }
+        }
+        Some(reason)
+    }
 }
 
 impl Registration {
@@ -109,12 +146,15 @@ const CONFIG: &str = "config/app.php";
 pub(super) const PROVIDERS: &str = "bootstrap/providers.php";
 
 impl Evidence {
-    pub fn resolve_actions(&mut self, symbols: &[Symbol], types: &TypeIndex) {
+    pub fn resolve_actions(&mut self, symbols: &[Symbol], types: &TypeIndex, review: bool) {
         for site in &mut self.actions {
             let action = &mut site.item;
             action.lookup = action
                 .receiver
                 .lookup(action.name.as_deref(), symbols, types);
+            if review {
+                action.review = action.review_reason(symbols, types);
+            }
         }
     }
 

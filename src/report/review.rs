@@ -2,6 +2,7 @@ use super::{Format, Report, single_line};
 use crate::symbols::{
     Link,
     callables::{CallbackValue, FunctionReview, Reference},
+    laravel::ActionReview,
     methods::{Lookup, Method, Operator, Receiver},
     private::{Reachability, Review},
 };
@@ -23,6 +24,7 @@ impl Report {
         }
         if matches!(format, Format::Review) {
             self.write_missing_methods(out)?;
+            self.write_laravel_actions(out)?;
             self.write_functions(out)?;
         }
         self.write_private_methods(out)
@@ -189,6 +191,33 @@ impl Report {
                 single_line(path),
                 single_line(parent),
                 if count == 1 { "" } else { "s" }
+            )?;
+        }
+        Ok(())
+    }
+
+    fn write_laravel_actions(&self, out: &mut impl Write) -> io::Result<()> {
+        for site in &self.laravel_actions {
+            let action = &site.item;
+            let (Some(review), Receiver::Named { name: controller }, Some(method)) =
+                (&action.review, &action.receiver, &action.name)
+            else {
+                continue;
+            };
+            let reason = match review {
+                ActionReview::Missing => "no method declaration found",
+                ActionReview::Unresolved => {
+                    "could not verify the method because a parent or trait was unresolved"
+                }
+            };
+            writeln!(
+                out,
+                "{}:{}:{}: Laravel route to {}::{} — {reason}.",
+                single_line(&site.path),
+                action.line,
+                action.column,
+                single_line(controller),
+                single_line(method)
             )?;
         }
         Ok(())

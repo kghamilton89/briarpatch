@@ -72,6 +72,7 @@ impl Collector<'_> {
             receiver,
             name,
             lookup: Lookup::Incomplete,
+            review: None,
         });
     }
 }

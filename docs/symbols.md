@@ -822,6 +822,21 @@ application or determine which routes run.
 
 ### Laravel controller actions
 
+After renaming a controller method, run `briarpatch review .` at the
+Laravel project root. It checks explicit registrations under `routes/`
+even when a custom loader computes the route filename. A registration
+can appear in review even if the application never loads that file.
+
+- **No method declaration found.** Check the controller and method spelling.
+  For a controller registered by class name alone, check `__invoke`.
+- **Could not verify the method.** A parent or trait could supply it.
+  Check the inherited methods before changing the route.
+
+Both messages point to the registration and leave the exit code unchanged.
+Review skips dynamic targets, external or ambiguous controllers, abstract
+classes and controllers with a recognised dispatch hook such as `__call`
+or `callAction`. Registrations elsewhere remain available in the JSON report.
+
 To find routes that refer to a controller method, run
 `briarpatch parse . --symbols` at the Laravel application root and
 inspect `laravel_actions`. For example, put this in `routes/web.php`.
