@@ -82,6 +82,10 @@ measurements produced identical output and exit codes over six runs.
 Eight incomplete scans returned explicit errors. The timings cover fresh
 processes with the operating system's file cache intact.
 
+A [local replay of nine merged pull requests](research/pull-requests.md)
+caught three score increases despite unchanged finding totals. The
+Action and CLI agreed on all nine changes in both modes.
+
 **M14 is underway.** The [release binary workflow](.github/workflows/binaries.yml)
 builds, packages and tests Briarpatch on Linux, macOS and Windows.
 [Review downloads](CONTRIBUTING.md#verify-a-review-download) include licence
