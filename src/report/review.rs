@@ -22,7 +22,14 @@ impl Report {
                 "{scope} review withheld because the scan is incomplete."
             );
         }
-        if matches!(format, Format::Review) {
+        if let Format::Review { with_vendor } = format {
+            if with_vendor {
+                writeln!(
+                    out,
+                    "Composer dependency types loaded: {}",
+                    self.dependency_types
+                )?;
+            }
             self.write_missing_methods(out)?;
             self.write_laravel_actions(out)?;
             self.write_functions(out)?;

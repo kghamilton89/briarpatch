@@ -708,6 +708,25 @@ scan cannot establish that order or inspect generated replacements. Apply
 exclusions only to classmap candidates. A file excluded from a classmap
 can still run through an explicit include, even if it declares no types.
 
+### Installed dependencies in method review
+
+Only `review --with-vendor` requests [dependency lookup](src/composer/vendor.rs).
+Finish the ordinary project scan, private method analysis and route checks
+first. Keep the original type index for receivers. Append only declarations
+needed by missing parent and trait links, then repeat method lookup on the
+project's calls, first-class callables and callback arrays. Dependency calls
+and function hints stay out of the project. The PHP file count still describes
+the project scan. Report loaded dependency types separately.
+
+Read Composer 2 metadata at the fixed `vendor/composer/installed.json` path.
+Require a conventional package installation and an unambiguous directory for
+the longest matching nonempty PSR-4 prefix. Match each component against
+directory entries with exact spelling, refuse symlinks and require regular
+files. Never execute a loader. Require the exact declaration and a compatible
+kind. Follow parents and traits iteratively, visiting each requested name once.
+Unresolved links still suppress findings. Invalid metadata or a failed read
+or parse of selected source makes this review incomplete.
+
 ### File reachability
 
 [Trace dependencies](src/symbols/files.rs) after resolving names against

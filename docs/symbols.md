@@ -153,6 +153,8 @@ for expressions such as `Item::label(...)`.
 
 ## When a parent class is unavailable
 
+For parents installed by Composer, try [review with dependencies](reference.md#check-methods-inherited-from-composer-packages).
+
 If several calls depend on a parent class outside the scan, `briarpatch review .`
 can point you to the file to check first. For example, a controller that extends
 `Base` and loads it with `require_once __DIR__ . '/Base.php'` might produce

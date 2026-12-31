@@ -113,7 +113,7 @@ pub struct Site<T> {
     pub item: T,
 }
 
-type TypeIndex = HashMap<String, Vec<(usize, Kind)>>;
+pub(crate) type TypeIndex = HashMap<String, Vec<(usize, Kind)>>;
 
 fn lookup(index: &TypeIndex, name: Option<&str>, expected: Option<Kind>) -> Resolution {
     let Some(name) = name else {
@@ -183,10 +183,22 @@ pub fn resolve(
             symbols[target].declaration.constructed = true;
         }
     }
-    for site in calls.iter_mut() {
-        site.item.resolve(symbols, &index);
-    }
-    callables.resolve(symbols, &index);
+    callables.resolve_functions(symbols);
+    resolve_methods(symbols, &index, calls, callables);
     private::review(symbols, &index, calls, callables, includes);
     index
+}
+
+// Dependency review repeats only method lookup. Keep the receiver index,
+// private reachability and all reported call sites local to the project.
+pub fn resolve_methods(
+    symbols: &[Symbol],
+    index: &TypeIndex,
+    calls: &mut [Site<methods::Call>],
+    callables: &mut callables::Evidence,
+) {
+    for site in calls {
+        site.item.resolve(symbols, index);
+    }
+    callables.resolve_methods(symbols, index);
 }
