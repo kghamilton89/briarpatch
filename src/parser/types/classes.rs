@@ -93,7 +93,18 @@ impl Collector<'_> {
     }
 
     pub(super) fn named_class(&mut self, kind: ClassUse, name: &Name<'_, '_>) {
-        self.class_reference(kind, self.type_name(name), name.span().start);
+        let target = self.type_name(name);
+        // Keep special names unresolved in the public report. A lexical
+        // new self() still gives us construction evidence for this class.
+        if target.is_none()
+            && matches!(kind, ClassUse::New)
+            && !self.scope.in_closure
+            && let Some(owner) = self.scope.owner
+            && name.to_string_repr().eq_ignore_ascii_case("self")
+        {
+            self.parsed.types[owner].constructed = true;
+        }
+        self.class_reference(kind, target, name.span().start);
     }
 
     fn class_reference(&mut self, kind: ClassUse, name: Option<String>, offset: u32) {

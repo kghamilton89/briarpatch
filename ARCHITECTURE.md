@@ -458,15 +458,22 @@ private storage. A property fingerprint collision only withholds a finding.
 This analysis cannot establish the contents of a deserialised object or
 exclude reflective writes from elsewhere.
 
-### Missing self references
+### Missing method references
 
 Use the same method lookup for ordinary calls and first-class callables.
-Record literal `self::` sites inside method bodies outside closures, since
+Record literal `self::` and `$this->` sites in methods outside closures, since
 closures can be rebound. Require `not_found` for the target and both magic
 call handlers on a uniquely indexed concrete class. This excludes unresolved
 parents, ambiguous traits and built-in enum methods. The advisory review
 prints the reference location independently of the private method graph.
 It never infers a rename or changes reachability from a missing target.
+
+For `$this`, require a final class or evidence of direct construction.
+Record lexical `new self()` during parsing. Resolve named construction
+and parent links across the complete index before reviewing any calls.
+Even an anonymous subclass can supply a hook, so any known subclass
+withholds the instance warning. This evidence stays out of the public
+symbol report. External subclasses and conditional calls remain possible.
 
 ### Private method review
 

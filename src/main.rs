@@ -26,7 +26,7 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
        briarpatch [OPTIONS]
 
   check              Apply the limits configured in briarpatch.toml
-  review             Review missing self:: references and possibly unused code
+  review             Review missing method references and possibly unused code
   parse              Inspect discovery, parsing and optional type relationships
   baseline           Record current violations in a new briarpatch.baseline.json
   --baseline         Check for new or worsened violations against that file

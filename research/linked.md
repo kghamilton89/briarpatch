@@ -235,6 +235,27 @@ method name. Each label counts once even if both signals match. We used
 the misses to design this check. These figures describe a replay of
 known examples and cannot estimate accuracy on a new project.
 
+## Follow-up at instance call sites
+
+At `9f6937d` the combined result was 57/64. Adding [instance reference
+review](../docs/symbols.md#missing-instance-references) brought it to
+**62/64** on the same labels. The 51 declaration findings and 38 matching
+reference locations overlapped on 27 labels. The five additional matches
+came from Dompdf and PHPMailer. Individual and combined runs agreed.
+No missing references appeared in the original eight trees.
+
+Two labels remain outside the count.
+
+- Dompdf's `parse_var` has a [direct call and a callback](https://github.com/dompdf/dompdf/blob/6a326d263af203d474f081520cc34eff108f2d87/src/Css/Style.php#L1650-L1660).
+  The review reports line 1650. The label requires the array callback
+  on line 1660, so that warning earns no credit.
+- The [mPDF call](https://github.com/mpdf/mpdf/blob/239c2a9c8f4edcaa767fff5c45075f6b02c633f7/src/Mpdf.php#L1068)
+  has an unresolved trait dependency. Its class also imports
+  [magic handlers](https://github.com/mpdf/mpdf/blob/239c2a9c8f4edcaa767fff5c45075f6b02c633f7/src/Strict.php#L12-L22).
+
+We investigated the original misses before making this change. These
+counts measure the replay and do not predict performance on new projects.
+
 ## Reproduce
 
 From the repository root with the pinned commit in local history, use

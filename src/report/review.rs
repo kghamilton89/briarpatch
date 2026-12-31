@@ -1,7 +1,7 @@
 use super::{Format, Report, single_line};
 use crate::symbols::{
     callables::{FunctionReview, Reference},
-    methods::{Method, Receiver},
+    methods::{Method, Operator, Receiver},
     private::{Reachability, Review},
 };
 use std::collections::{HashMap, HashSet};
@@ -31,29 +31,35 @@ impl Report {
         let calls = self
             .static_calls
             .iter()
+            .chain(&self.instance_calls)
             .map(|site| (&site.path, &site.item, "call"));
         let references = self
             .callables
             .callable_references
             .iter()
             .filter_map(|site| {
-                let Reference::ScopedMethod(call) = &site.item else {
+                let (Reference::ScopedMethod(call) | Reference::InstanceMethod(call)) = &site.item
+                else {
                     return None;
                 };
                 Some((&site.path, call, "callable"))
             });
         let mut sites: Vec<_> = calls
             .chain(references)
-            .filter(|(_, call, _)| call.missing_self)
+            .filter(|(_, call, _)| call.missing_method)
             .collect();
         sites.sort_unstable_by_key(|(path, call, _)| (*path, call.line, call.column));
         for (path, call, kind) in sites {
-            if let (Receiver::Current { scope: Some(class) }, Some(name)) =
-                (&call.receiver, &call.name)
-            {
+            let (class, prefix) = match (&call.receiver, &call.operator) {
+                (Receiver::Current { scope: Some(class) }, _) => (class, "self::"),
+                (Receiver::This { scope: Some(class) }, Operator::Nullsafe) => (class, "$this?->"),
+                (Receiver::This { scope: Some(class) }, _) => (class, "$this->"),
+                _ => continue,
+            };
+            if let Some(name) = &call.name {
                 writeln!(
                     out,
-                    "{}:{}:{}: No declaration found for {}::{} (self:: {kind}).",
+                    "{}:{}:{}: No declaration found for {}::{} ({prefix} {kind}).",
                     single_line(path),
                     call.line,
                     call.column,
