@@ -627,8 +627,9 @@ $reader->getMethod('run')->invoke($service);
 
 The report points to the lookup on the second line. It needs a class it
 can identify, even for a lookup in another file. It resolves class imports
-and recognises literal runtime class names. A lookup after an intervening
-statement, through an alias or on an unknown object can still go undetected.
+and recognises literal runtime class names. It also follows consecutive
+local copies such as `$copy = $reader;` followed by a lookup on `$copy`.
+Other intervening statements or an unknown object can hide the lookup.
 
 ### Calls through wrappers
 
@@ -647,8 +648,8 @@ unknown one. The candidate stays on the list.
 
 Include the wrapper source in the scan. Briarpatch checks a single
 argument to a constructor or static factory, followed by a method call
-in the chain or the very next statement. It can miss wrappers hidden
-behind other helpers or intervening statements.
+in the chain or the next statement. As with reflectors, consecutive local
+copies can lead to the call. Other intervening statements can hide it.
 
 ## File includes
 
@@ -1148,16 +1149,19 @@ Briarpatch keeps `Item::pack` off the review list. It also checks the
 declared class of a [typed property or stable parameter](#instance-calls).
 The object may be a subclass.
 
-You can also store the closure and call it in the next statement.
+You can also store the closure and call it directly or through consecutive
+local copies.
 
 ```php
 $run = fn() => $this->pack();
-$run->call(new Item());
+$copy = $run;
+$copy->call(new Item());
 ```
 
 Briarpatch keeps evidence for the original object too, since a later
-`$run()` can still use it. Aliases, intervening statements and unknown
-object types can hide uses.
+`$run()` can still use it. The call must use the last copy. Assignments
+by reference, other intervening statements and unknown object types can
+hide uses.
 
 A computed method name can have a fixed beginning or ending. For example,
 `$this->{"get{$driver}Arguments"}()` can point to `getMysqlArguments` or

@@ -652,15 +652,15 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
     type Break = ();
 
     fn visit_block(&mut self, block: &Block<'arena, 'src>) -> ControlFlow<()> {
-        let outer = self.stored_target;
-        let mut previous = None;
-        for stmt in block.stmts.iter() {
-            self.stored_target = previous
-                .and_then(|prior| super::adjacent::adjacent_call(prior, stmt))
-                .and_then(|site| super::bound::closure_target(site.source, site.call))
-                .map(|target| target.span.start);
+        let outer = self.stored_target.take();
+        for (index, stmt) in block.stmts.iter().enumerate() {
+            // Only the exact newThis argument offset is exempt from the
+            // escape check. Visit the assignment and all copies normally.
+            if let Some(site) = super::adjacent::adjacent_call(&block.stmts[index..]) {
+                self.stored_target = super::bound::closure_target(site.source, site.call)
+                    .map(|target| target.span.start);
+            }
             self.visit_stmt(stmt)?;
-            previous = Some(stmt);
         }
         self.stored_target = outer;
         ControlFlow::Continue(())

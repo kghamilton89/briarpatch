@@ -311,9 +311,10 @@ a final class can have a caller the scan misses. In the [reflection example](#st
 insert `$reader->getName();` before the lookup. The assignment is no
 longer adjacent and both methods return to the review list.
 
-Copying a closure to another variable can still hide its caller. Replace
-the second statement above with `$copy = $run; $copy->call(new Report());`
-and both methods return to the review list.
+Briarpatch now follows consecutive local copies of a stored closure or
+reflector. For example, replacing the second statement above with
+`$copy = $run; $copy->call(new Report());` still protects both helpers.
+Inserting another statement before the call can still hide the caller.
 
 Named functions have a similar limit. The scan can follow a
 [literal namespace suffix](file-paths.md#namespaced-callbacks-in-wp-cli),

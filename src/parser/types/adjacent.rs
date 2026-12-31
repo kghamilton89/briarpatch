@@ -1,4 +1,4 @@
-//! Pair a local assignment with a call on that variable in the next statement.
+//! Trace a stored receiver through consecutive local copies to a method call.
 use super::{Expr, ExprKind, Stmt, StmtKind, unwrapped};
 use php_ast::{AssignOp, MethodCallExpr};
 
@@ -9,11 +9,10 @@ pub(super) struct AdjacentCall<'a, 'arena, 'src> {
     pub direct: bool,
 }
 
-pub(super) fn adjacent_call<'a, 'arena, 'src>(
-    previous: &'a Stmt<'arena, 'src>,
+fn assignment<'a, 'arena, 'src>(
     stmt: &'a Stmt<'arena, 'src>,
-) -> Option<AdjacentCall<'a, 'arena, 'src>> {
-    let StmtKind::Expression(first) = &previous.kind else {
+) -> Option<(&'a str, &'a Expr<'arena, 'src>)> {
+    let StmtKind::Expression(first) = &stmt.kind else {
         return None;
     };
     let ExprKind::Assign(assign) = &first.kind else {
@@ -25,7 +24,14 @@ pub(super) fn adjacent_call<'a, 'arena, 'src>(
     if assign.op != AssignOp::Assign || assign.by_ref {
         return None;
     }
-    let source = unwrapped(assign.value);
+    Some((target.as_str(), unwrapped(assign.value)))
+}
+
+pub(super) fn adjacent_call<'a, 'arena, 'src>(
+    statements: &'a [Stmt<'arena, 'src>],
+) -> Option<AdjacentCall<'a, 'arena, 'src>> {
+    let (first, mut rest) = statements.split_first()?;
+    let (mut target, source) = assignment(first)?;
     if !matches!(
         source.kind,
         ExprKind::New(_)
@@ -35,6 +41,16 @@ pub(super) fn adjacent_call<'a, 'arena, 'src>(
     ) {
         return None;
     }
+    // A copy cannot start a second scan, so each run is traversed once.
+    // Stop at any other statement, including a write by reference.
+    while let Some((copy, value)) = rest.first().and_then(assignment)
+        && let ExprKind::Variable(var) = &value.kind
+        && var.as_str() == target
+    {
+        target = copy;
+        rest = &rest[1..];
+    }
+    let stmt = rest.first()?;
     let next = match &stmt.kind {
         StmtKind::Expression(expr) | StmtKind::Return(Some(expr)) => unwrapped(expr),
         StmtKind::Foreach(iter) => unwrapped(&iter.expr),
@@ -55,7 +71,7 @@ pub(super) fn adjacent_call<'a, 'arena, 'src>(
     while let ExprKind::MethodCall(call) | ExprKind::NullsafeMethodCall(call) = &expr.kind {
         let object = unwrapped(call.object);
         if let ExprKind::Variable(var) = &object.kind
-            && var.as_str() == target.as_str()
+            && var.as_str() == target
         {
             return Some(AdjacentCall {
                 source,

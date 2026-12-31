@@ -17,9 +17,7 @@ impl Collector<'_> {
         let mut lists = Lists::new();
         let has_guard = statements.iter().any(|s| matches!(s.kind, StmtKind::If(_)));
         for (index, stmt) in statements.iter().enumerate() {
-            let adjacent = statements
-                .get(index + 1)
-                .and_then(|next| super::adjacent::adjacent_call(stmt, next));
+            let adjacent = super::adjacent::adjacent_call(&statements[index..]);
             // Register the temporary receiver before visiting the closure body.
             if self.scope.bound.is_none()
                 && let Some(site) = &adjacent

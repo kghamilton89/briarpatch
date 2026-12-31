@@ -631,7 +631,7 @@ enclosing class, so retain possible uses there too.
 
 For a stored closure, the binding pass and the symbol collector use the
 [same adjacent statements](src/parser/types/adjacent.rs) as stored
-reflectors. Look ahead one statement so the temporary class is known
+reflectors. Look ahead to the call so the temporary class is known
 before visiting the closure body. Keep the original scope as well. A
 later invocation of the variable can still use the original object.
 
@@ -642,9 +642,14 @@ of a trait within the visit budget. Larger groups already put all private
 names in doubt, as does a computed method name. Metadata inspection alone
 creates no call edge.
 
-For a stored reflector, pair a plain variable assignment with the next
-statement in the same list. Follow the receiver chain back to that variable
-so a chained invocation keeps the position of the lookup. Never search
+For stored closures, reflectors and wrapper leads, follow consecutive
+plain assignments such as `$b = $a; $c = $b;` in the same statement list.
+Track only the latest local. A copy cannot start a scan, so the walk stays
+linear without a table of aliases. Stop at reference assignments, other
+statements and block boundaries.
+
+Follow the receiver of the next call back to that variable so a chained
+reflection invocation keeps the position of the lookup. Never search
 arguments or closure bodies for a matching variable. Reuse the inline
 lookup rules for class names, method names and visibility filters.
 
