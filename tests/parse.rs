@@ -4916,6 +4916,70 @@ abstract class UnknownBase extends Unknown { static function run() { self::exter
 }
 
 #[test]
+fn enum_review_keeps_php_methods_and_checks_project_methods() {
+    let root = std::env::temp_dir().join(format!("briarpatch-enum-review-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("status.php"),
+        r"<?php
+namespace App;
+use App\Status as State;
+trait Labels { public static function label() {} }
+enum Status: string {
+    use Labels;
+    case Ready = 'ready';
+    function run() {
+        self::CaSeS();
+        $this->missing();
+        array_map([self::class, 'tryFrom'], []);
+        self::removed();
+    }
+}
+State::FROM('ready');
+State::label();
+State::removed();
+$factory = fn() => State::removed(...);
+enum Phase {
+    case First;
+    function run() { array_map([self::class, 'tryFrom'], []); }
+}
+Phase::cases();
+Phase::from(1);
+enum Code: int { case One = 1; }
+$parse = Code::TrYfRoM(...);
+trait Forward { public static function __callStatic($name, $args) {} }
+enum Proxy { use Forward; }
+Proxy::virtual();
+enum Partial { use UnknownTrait; }
+Partial::unknown();",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("No declaration found"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"status.php:10:16: No declaration found for App\Status::missing ($this-> call).",
+            r"status.php:12:15: No declaration found for App\Status::removed (self:: call).",
+            r"status.php:17:8: No declaration found for App\Status::removed (named static call).",
+            r"status.php:18:27: No declaration found for App\Status::removed (named static callable).",
+            r"status.php:21:32: No declaration found for App\Phase::tryFrom (current class callback).",
+            r"status.php:24:8: No declaration found for App\Phase::from (named static call).",
+        ]
+    );
+}
+
+#[test]
 fn missing_named_static_references_use_the_imported_class_even_inside_closures() {
     let root = std::env::temp_dir().join(format!("briarpatch-named-static-{}", process::id()));
     fs::create_dir(&root).unwrap();

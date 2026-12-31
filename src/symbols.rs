@@ -33,6 +33,8 @@ pub struct Declaration {
     #[serde(skip)]
     pub(crate) is_final: bool,
     #[serde(skip)]
+    pub(crate) is_backed_enum: bool,
+    #[serde(skip)]
     pub(crate) constructed: bool,
     #[serde(skip)]
     pub(crate) has_subclass: bool,

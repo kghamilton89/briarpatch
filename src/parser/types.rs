@@ -228,7 +228,8 @@ impl Collector<'_> {
             wrapper: Default::default(),
             config_path: Default::default(),
             is_abstract: false,
-            is_final: false,
+            is_final: kind == Kind::Enum,
+            is_backed_enum: false,
             constructed: false,
             has_subclass: false,
             has_policy_attribute: false,
@@ -660,6 +661,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             StmtKind::Trait(t) => self.declare(Kind::Trait, Some(t.name), stmt.span),
             StmtKind::Enum(e) => {
                 self.declare(Kind::Enum, Some(e.name), stmt.span);
+                if let Some(owner) = self.scope.owner {
+                    self.parsed.types[owner].is_backed_enum = e.scalar_type.is_some();
+                }
                 for interface in e.implements.iter() {
                     self.link(Link::Implements, interface);
                 }

@@ -194,13 +194,13 @@ impl Call {
             None
         } else {
             match (&self.receiver, &self.operator) {
-                (Receiver::Named { name }, Operator::Scoped) => {
-                    class_without_magic(name, symbols, index)
+                (Receiver::Named { name: scope }, Operator::Scoped) => {
+                    type_without_magic(scope, name, symbols, index)
                 }
                 (Receiver::Current { .. } | Receiver::Parent { .. }, Operator::Scoped)
                 | (Receiver::This { .. }, Operator::Instance | Operator::Nullsafe) => self
                     .receiver
-                    .scope_without_magic(symbols, index, self.caller),
+                    .scope_without_magic(name, symbols, index, self.caller),
                 _ => None,
             }
         };
@@ -210,6 +210,7 @@ impl Call {
 impl Receiver {
     pub(super) fn scope_without_magic(
         &self,
+        method: Option<&str>,
         symbols: &[Symbol],
         index: &TypeIndex,
         direct_caller: Option<(u32, u32)>,
@@ -221,7 +222,7 @@ impl Receiver {
             | Self::StaticInstance { name, .. } => name,
             _ => return None,
         };
-        let target = class_without_magic(scope, symbols, index)?;
+        let target = type_without_magic(scope, method, symbols, index)?;
         let class = &symbols[target].declaration;
         // A base class may rely on hooks provided only by its consumers.
         if matches!(
@@ -290,10 +291,25 @@ impl Receiver {
 
 // Check both hooks from the calling class for parent:: and from the
 // named class for explicit calls. Each lookup has its own visit budget.
-fn class_without_magic(scope: &str, symbols: &[Symbol], index: &TypeIndex) -> Option<usize> {
-    let [(target, Kind::Class)] = index.get(&scope.to_ascii_lowercase())?.as_slice() else {
+fn type_without_magic(
+    scope: &str,
+    method: Option<&str>,
+    symbols: &[Symbol],
+    index: &TypeIndex,
+) -> Option<usize> {
+    let method = method?;
+    let [(target, Kind::Class | Kind::Enum)] = index.get(&scope.to_ascii_lowercase())?.as_slice()
+    else {
         return None;
     };
+    // PHP supplies these methods without a source declaration.
+    let ty = &symbols[*target].declaration;
+    if (ty.kind == Kind::Enum && method.eq_ignore_ascii_case("cases"))
+        || (ty.is_backed_enum
+            && (method.eq_ignore_ascii_case("from") || method.eq_ignore_ascii_case("tryFrom")))
+    {
+        return None;
+    }
     for hook in ["__call", "__callStatic"] {
         if !Search::new(symbols)
             .find(*target, hook)

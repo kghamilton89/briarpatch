@@ -499,9 +499,16 @@ these built-ins. An unknown parent or trait still withholds the finding.
 
 For a literal static call on a named class, use the expanded class name
 even at file scope or inside a closure. Rebinding cannot change that
-name. Require one indexed class and check both magic handlers starting
-at that class. A named receiver on an instance call such as
+name. Require one indexed class or enum and check both magic handlers
+starting at that type. A named receiver on an instance call such as
 `(new Item())->save()` is outside this rule.
+
+Treat enums as final for instance review. Keep the backing type flag out
+of the symbol report. When a method has no source declaration, exclude
+PHP's [`cases`](https://www.php.net/manual/en/language.enumerations.listing.php)
+on every enum and [`from` and `tryFrom`](https://www.php.net/manual/en/class.backedenum.php)
+on backed enums. Apply this check to literal calls, first-class callables
+and callback arrays without inventing method indices.
 
 For `parent::`, start method lookup at the direct parent and check both
 magic handlers from the calling class. Keep the parent index for the
