@@ -18,7 +18,8 @@ use crate::symbols::callables::{
 };
 use crate::symbols::includes::{Context, Include, Operand};
 use crate::symbols::methods::{
-    Adaptation, Call, CallbackInput, Lookup, Method, Operator, Receiver, Rule, Visibility,
+    Adaptation, Call, CallbackInput, Lookup, Method, Operator, Receiver, Rule, ThisContext,
+    Visibility,
 };
 use crate::symbols::{
     ClassUse, Declaration, Kind, Link, Relation, Resolution,
@@ -459,6 +460,28 @@ impl Collector<'_> {
         self.parsed.calls.push(call);
     }
 
+    fn named_call_context(&self) -> ThisContext {
+        if self.scope.file_scope || self.scope.in_closure {
+            return ThisContext::Unknown;
+        }
+        let Some(owner) = self.scope.owner else {
+            return ThisContext::Absent; // Named function.
+        };
+        if self.scope.method.is_none() {
+            return ThisContext::Unknown;
+        }
+        if !self.scope.has_this {
+            return ThisContext::Absent;
+        }
+        let ty = &self.parsed.types[owner];
+        match (ty.kind, &ty.name) {
+            (Kind::Class | Kind::Enum, Some(name)) => {
+                ThisContext::Instance(name.to_ascii_lowercase().into())
+            }
+            _ => ThisContext::Unknown,
+        }
+    }
+
     fn method_use(
         &mut self,
         receiver: Receiver,
@@ -509,6 +532,11 @@ impl Collector<'_> {
         let named_static =
             matches!(receiver, Receiver::Named { .. }) && matches!(operator, Operator::Scoped);
         Call {
+            this_context: if named_static {
+                self.named_call_context()
+            } else {
+                ThisContext::Unknown
+            },
             direct_method: matches!(method.kind, ExprKind::Identifier(_))
                 && (named_static || (self.scope.method.is_some() && !self.scope.in_closure)),
             missing_on: None,

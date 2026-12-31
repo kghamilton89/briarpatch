@@ -5622,3 +5622,58 @@ class Runner {}
     );
     assert!(after.is_empty(), "{after:?}");
 }
+
+#[test]
+fn named_static_review_checks_whether_instance_magic_can_receive_the_call() {
+    let root = std::env::temp_dir().join(format!("briarpatch-dispatch-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = r"<?php
+class Base { function run() { Proxy::fromChild(); } }
+class Proxy extends Base {
+    function __call($key, $args) {}
+    function run() { Proxy::local(); }
+    static function boot() { Proxy::missing(); }
+}
+class Child extends Proxy { function run() { Proxy::inherited(); } }
+class Other extends Base {
+    function run() {
+        Proxy::removed();
+        $callback = Proxy::rename(...);
+        return fn() => Proxy::rebound();
+    }
+}
+function caller() { Proxy::old(); }
+trait Reusable { function run() { Proxy::fromTrait(); } }
+class External extends Unknown { function run() { Proxy::unknown(); } }
+Proxy::included();";
+    let review = |php: &str| {
+        fs::write(root.join("calls.php"), php).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .arg("review")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains("No declaration found"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        review(source),
+        [
+            "calls.php:6:37: No declaration found for Proxy::missing (named static call).",
+            "calls.php:11:16: No declaration found for Proxy::removed (named static call).",
+            "calls.php:12:28: No declaration found for Proxy::rename (named static callable).",
+            "calls.php:16:28: No declaration found for Proxy::old (named static call).",
+        ]
+    );
+    let both = source.replace(
+        "function __call(",
+        "static function __callStatic($m, $args) {} function __call(",
+    );
+    assert!(review(&both).is_empty());
+    fs::remove_dir_all(&root).unwrap();
+}

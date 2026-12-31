@@ -180,9 +180,15 @@ to `save` in `Bill::save()` or `Bill::save(...)` and names
 the imported name stays fixed.
 
 Briarpatch needs one matching class or enum and a complete lookup through
-its parents and traits. It skips computed names and calls that `__call`
-or `__callStatic` might handle. A warning means no declaration was found.
+its parents and traits. It skips computed names and calls that
+`__callStatic` might handle. A warning means no declaration was found.
 Check version guards before changing the caller.
+
+An instance handler (`__call`) can handle `Bill::save()` when the current
+object is a `Bill`. Review can still flag the missing method inside a
+named function, a static method or an unrelated class. When the object
+could be compatible, review stays quiet. This includes calls in closures
+that can be rebound and files that can be included from a method.
 
 If you remove `Status::fromLabel()` from an enum, review can point you to
 calls that still use it. It recognises `cases()` on every enum and `from()`
