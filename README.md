@@ -1,8 +1,10 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/briarpatch-dark.svg">
-    <img src="assets/briarpatch.svg" width="370" alt="Briarpatch">
-  </picture>
+  <a href="https://briarpatch.dev/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/briarpatch-dark.svg">
+      <img src="assets/briarpatch.svg" width="370" alt="Briarpatch">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
@@ -16,6 +18,7 @@
 </p>
 
 <p align="center">
+  <a href="https://briarpatch.dev/"><strong>briarpatch.dev</strong></a> ·
   <a href="#try-the-first-check">Quickstart</a> ·
   <a href="#in-pull-requests">Pull requests</a> ·
   <a href="docs/ci.md">GitHub Actions</a> ·
@@ -147,18 +150,18 @@ project, including existing copies, even with a baseline.
 ## Build locally
 
 With [Rust and Cargo](https://rustup.rs/) installed, run this command to
-build the beta from its pinned source and install it on your path.
+install the same beta.2 build as the [GitHub Action](docs/ci.md).
 
 ```sh
-cargo install --locked --git https://github.com/kghamilton89/briarpatch --rev 78d306b4fd42b09170da54cdcec85591975ff4c9 briarpatch
+cargo install --locked --git https://github.com/kghamilton89/briarpatch --rev 2ab81bc3286b33d013a8cd53c1bacabf397363fb briarpatch
 ```
 
-Run `briarpatch --version` to confirm `0.9.0-beta.1`. The build downloads
+Run `briarpatch --version` to confirm `0.9.0-beta.2`. The build downloads
 dependencies. Scans run offline.
 
-For packaged releases, [verify a binary](docs/verify.md) from the
-[releases page](https://github.com/kghamilton89/briarpatch/releases) or
-install with [Composer](docs/composer.md).
+Prefer a prebuilt binary? [Download beta.2](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.2)
+and [verify it](docs/verify.md) before unpacking it. You can also install
+with [Composer](docs/composer.md).
 
 ## Learn more
 
