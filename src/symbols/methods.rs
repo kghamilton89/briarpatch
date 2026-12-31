@@ -53,8 +53,18 @@ pub(crate) enum CallbackInput {
     Forwarded,
 }
 
+// Even an explicit Class::method() can dispatch to __call when the
+// current object is an instance of Class. An include can inherit $this.
+pub(crate) enum ThisContext {
+    Unknown,
+    Absent,
+    Instance(Box<str>),
+}
+
 #[derive(Serialize)]
 pub struct Call {
+    #[serde(skip)]
+    pub(crate) this_context: ThisContext,
     #[serde(skip)]
     pub(crate) direct_method: bool,
     #[serde(skip)]
@@ -142,7 +152,7 @@ impl Call {
         } else {
             match (&self.receiver, &self.operator) {
                 (Receiver::Named { name: scope }, Operator::Scoped) => {
-                    type_without_magic(scope, name, symbols, index)
+                    type_without_magic(scope, name, symbols, index, &self.this_context)
                 }
                 (Receiver::Current { .. } | Receiver::Parent { .. }, Operator::Scoped)
                 | (Receiver::This { .. }, Operator::Instance | Operator::Nullsafe) => self
@@ -169,7 +179,7 @@ impl Receiver {
             | Self::StaticInstance { name, .. } => name,
             _ => return None,
         };
-        let target = type_without_magic(scope, method, symbols, index)?;
+        let target = type_without_magic(scope, method, symbols, index, &ThisContext::Unknown)?;
         let class = &symbols[target].declaration;
         // A base class may rely on hooks provided only by its consumers.
         if matches!(
@@ -243,6 +253,7 @@ fn type_without_magic(
     method: Option<&str>,
     symbols: &[Symbol],
     index: &TypeIndex,
+    context: &ThisContext,
 ) -> Option<usize> {
     let method = method?;
     let [(target, Kind::Class | Kind::Enum)] = index.get(&scope.to_ascii_lowercase())?.as_slice()
@@ -257,16 +268,50 @@ fn type_without_magic(
     {
         return None;
     }
-    for hook in ["__call", "__callStatic"] {
-        if !Search::new(symbols)
-            .find(*target, hook)
-            .missing_for_review(Some(hook))
-        {
-            return None;
+    if !Search::new(symbols)
+        .find(*target, "__callStatic")
+        .missing_for_review(Some("__callStatic"))
+    {
+        return None;
+    }
+    let instance = Search::new(symbols).find(*target, "__call");
+    if instance.missing_for_review(Some("__call")) {
+        return Some(*target);
+    }
+    if !matches!(instance, Lookup::Candidate(_)) {
+        return None;
+    }
+    match context {
+        ThisContext::Unknown => None,
+        ThisContext::Absent => Some(*target),
+        ThisContext::Instance(owner) => {
+            let [(caller, Kind::Class | Kind::Enum)] = index.get(owner.as_ref())?.as_slice() else {
+                return None;
+            };
+            // A method on a base can run on a child. In either direction
+            // an incomplete parent chain leaves the binding uncertain.
+            (excludes_ancestor(symbols, *caller, *target)
+                && excludes_ancestor(symbols, *target, *caller))
+            .then_some(*target)
         }
     }
-    Some(*target)
 }
+
+fn excludes_ancestor(symbols: &[Symbol], mut child: usize, ancestor: usize) -> bool {
+    for _ in 0..VISIT_LIMIT {
+        if child == ancestor {
+            return false;
+        }
+        match parent_index(symbols, child) {
+            Ok(parent) => child = parent,
+            Err(Lookup::NotFound) => return true,
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+const VISIT_LIMIT: usize = 128;
 
 // Bound total visits per call, including diamonds, cycles and deep hierarchies.
 // Never materialise a copy of every ancestor's methods for every descendant.
@@ -279,7 +324,7 @@ impl<'a> Search<'a> {
     fn new(symbols: &'a [Symbol]) -> Self {
         Self {
             symbols,
-            remaining: 128,
+            remaining: VISIT_LIMIT,
         }
     }
 

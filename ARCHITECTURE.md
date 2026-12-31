@@ -484,7 +484,7 @@ Use the same method lookup for ordinary calls and first-class callables.
 Record literal `self::`, `parent::` and `$this->` sites in methods outside
 closures, since closures can be rebound. For an abstract caller, only
 check `self::` and `parent::` inside static methods. Require evidence that
-the target and both magic call handlers are absent. The advisory review
+the target is absent and no magic handler can handle the call. The advisory review
 prints the reference location independently of the private method graph.
 It never infers a rename or changes reachability from a missing target.
 
@@ -507,8 +507,13 @@ these built-ins. An unknown parent or trait still withholds the finding.
 
 For a literal static call on a named class, use the expanded class name
 even at file scope or inside a closure. Rebinding cannot change that
-name. Require one indexed class or enum and check both magic handlers
-starting at that type. A named receiver on an instance call such as
+name. Require one indexed class or enum and rule out `__callStatic`.
+A known `__call` needs a compatible current object. Named functions and
+static methods have no such object. For an instance method, check both
+directions of inheritance because a base method can run on a child.
+Keep the warning suppressed for uncertain ancestry, rebindable closures,
+instance methods on traits and file scope (an include can inherit `$this`).
+Keep caller context internal to review. A named receiver on an instance call such as
 `(new Item())->save()` is outside this rule.
 
 Treat enums as final for instance review. Keep the backing type flag out
