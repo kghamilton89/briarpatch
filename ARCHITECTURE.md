@@ -524,10 +524,16 @@ comparisons for generated code.
 Apply the same matcher to a single local assignment in a method statement
 list. Limit the right-hand side to 512 source bytes and store the pattern
 once. Check the whole method for conflicting uses before associating the
-pattern with each call offset. A read as an array key cannot change the
-name. Passing the variable as an argument can. Reject dispatch before the
-assignment ends or outside its block, where execution could skip the write.
-The ordinary visitor still records the original dynamic call.
+pattern with each call offset. Reject dispatch before the assignment ends
+or outside its block, where execution could skip the write. The ordinary
+visitor still records the original dynamic call.
+
+A read as an array key cannot change the name. Treat the second argument
+of `method_exists` as a read when both arguments are positional. Check the first
+argument for side effects. For unqualified calls, retain the namespace
+candidate until the project function index can rule out a replacement
+that takes the name by reference. A match restores uncertainty for all
+private names before trait consumers are reviewed.
 
 A [bounded pass](src/parser/types/bindings.rs) recognises by-value,
 non-variadic `\Closure` parameters and local closures or arrows assigned

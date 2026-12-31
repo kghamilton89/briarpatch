@@ -243,7 +243,7 @@ pub struct Evidence {
 }
 
 impl Evidence {
-    pub(super) fn resolve(&mut self, symbols: &[Symbol], types: &TypeIndex) {
+    pub(super) fn resolve(&mut self, symbols: &mut [Symbol], types: &TypeIndex) {
         if self.functions.is_empty()
             && self.function_calls.is_empty()
             && self.callable_references.is_empty()
@@ -277,6 +277,17 @@ impl Evidence {
             }
         }
         // A namespaced function can replace PHP's builtin with an unrelated API.
+        // A project method_exists can take its second argument by reference.
+        for symbol in symbols.iter_mut() {
+            let hints = &mut symbol.declaration.hints;
+            if hints
+                .method_exists_fallback
+                .take()
+                .is_some_and(|name| index.contains_key(&name))
+            {
+                hints.possible_use(None);
+            }
+        }
         self.callback_arguments.retain(|site| {
             site.item
                 .namespace_candidate

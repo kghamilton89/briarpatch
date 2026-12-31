@@ -1124,8 +1124,11 @@ Briarpatch also follows a local name such as
 `$method = 'get' . ucfirst($field);` followed by `$this->$method();`.
 Only names starting with `get` can match that call. The assignment must
 run before the call in the same block or an enclosing block. Looking up
-`$handlers[$method]` is fine. Reassigning the variable, passing it to a
-function or creating a reference to it leaves all private methods in doubt.
+`$handlers[$method]` or checking `method_exists($this, $method)` with
+PHP’s built-in function preserves the prefix. If the project defines a
+namespaced replacement, it could change the name by reference. In that
+case, as with reassignment or passing the name to an unknown function,
+Briarpatch keeps all private methods off the candidate list.
 
 A call like `$next($request)` still appears as `dynamic` in `function_calls`.
 It can leave unrelated private methods available for review when the method

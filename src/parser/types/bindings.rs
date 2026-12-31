@@ -123,7 +123,20 @@ impl Collector<'_> {
                 Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
                 Binding::Callable(uses) => self.callable_uses.extend(uses),
                 Binding::Rows { copies, .. } => self.tables.copies.extend(copies),
-                Binding::MethodName { pattern, calls, .. } => {
+                Binding::MethodName {
+                    pattern,
+                    calls,
+                    guard,
+                    ..
+                } => {
+                    if !calls.is_empty()
+                        && let Some(mut local) = guard
+                        && let Some(owner) = self.scope.owner
+                    {
+                        // All unqualified checks in this type share a namespace.
+                        local.make_ascii_lowercase();
+                        self.parsed.types[owner].hints.method_exists_fallback = Some(local);
+                    }
                     self.method_patterns
                         .extend(calls.into_iter().map(|pos| (pos, pattern)));
                 }
@@ -219,6 +232,7 @@ enum Binding<'a> {
         span: Span,
         block_end: u32,
         pattern: NamePattern,
+        guard: Option<String>,
         calls: Vec<u32>,
     },
     Closure {
@@ -422,6 +436,7 @@ impl<'a> Uses<'a> {
                     span: expr.span,
                     block_end: end,
                     pattern,
+                    guard: None,
                     calls: Vec::new(),
                 },
             );
@@ -562,6 +577,40 @@ impl<'a> Uses<'a> {
         Some(arg.span.start)
     }
 
+    // Only the method name is a known read. Walk the receiver expression
+    // normally because even a nested call there can overwrite the name.
+    fn method_exists_read(&mut self, args: &[Arg<'_, '_>], local: Option<String>) -> Option<u32> {
+        let [object, method] = args else { return None };
+        if object.name.is_some()
+            || method.name.is_some()
+            || !matches!(object.kind, ArgKind::Value(_))
+        {
+            return None;
+        }
+        let ArgKind::Value(value) = &method.kind else {
+            return None;
+        };
+        let ExprKind::Variable(var) = &unwrapped(value).kind else {
+            return None;
+        };
+        let Binding::MethodName {
+            span,
+            block_end,
+            guard,
+            ..
+        } = self.bindings.get_mut(var.as_str())?
+        else {
+            return None;
+        };
+        if !(span.end..*block_end).contains(&value.span.start) {
+            return None;
+        }
+        if local.is_some() {
+            *guard = local;
+        }
+        Some(method.span.start)
+    }
+
     fn callee(
         &mut self,
         callee: &Expr<'_, '_>,
@@ -587,6 +636,9 @@ impl<'a> Uses<'a> {
                 };
                 if target.eq_ignore_ascii_case("extract") {
                     return ControlFlow::Break(());
+                }
+                if target.eq_ignore_ascii_case("method_exists") {
+                    return ControlFlow::Continue(self.method_exists_read(args, local));
                 }
                 return ControlFlow::Continue(self.callback_use(args, target, local));
             }
@@ -748,9 +800,9 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                 self.visit_expr(access.array)?;
             }
             ExprKind::FunctionCall(call) => {
-                let callback = self.callee(call.name, &call.args)?;
+                let read = self.callee(call.name, &call.args)?;
                 for arg in call.args.iter() {
-                    if Some(arg.span.start) != callback {
+                    if Some(arg.span.start) != read {
                         self.visit_arg(arg)?;
                     }
                 }

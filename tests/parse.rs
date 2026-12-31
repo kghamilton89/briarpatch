@@ -3707,6 +3707,57 @@ fn private_review_follows_fixed_name_parts_only_for_stable_local_dispatch() {
 }
 
 #[test]
+fn private_review_keeps_method_prefixes_only_through_builtin_existence_checks() {
+    let root = std::env::temp_dir().join(format!("briarpatch-method-check-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let handler = |guard: &str| {
+        format!(
+            r"
+        function apply($field, $key) {{
+            $name = 'set' . ucfirst($key);
+            if ({guard}) {{ $field->{{ $name }}(); }}
+        }}
+        private function setTitle() {{}}
+        private function spare() {{}}
+    "
+        )
+    };
+    let unqualified = handler("method_exists($field, $name)");
+    let qualified = handler(r"\method_exists($field, $name)");
+    let changed = handler(r"\method_exists(change($name), $name)");
+    fs::write(
+        root.join("handlers.php"),
+        format!(
+            r"<?php
+            namespace App;
+            class Handler {{ {unqualified} }}
+            namespace Custom;
+            class Shadowed {{ {unqualified} }}
+            class Qualified {{ {qualified} }}
+            class Changed {{ {changed} }}
+            ",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        root.join("override.php"),
+        r"<?php namespace Custom; function METHOD_EXISTS($object, &$name) { $name = 'spare'; return true; }",
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let review = |ty: usize, i: usize| &report["symbols"][ty]["methods"][i]["private_review"];
+    for ty in [0, 2] {
+        assert_eq!(review(ty, 1)["reason"], "dynamic_dispatch");
+        assert_eq!(review(ty, 2)["status"], "no_reference_found");
+    }
+    for ty in [1, 3] {
+        assert_eq!(review(ty, 2)["reason"], "dynamic_dispatch");
+    }
+    assert_eq!(report["instance_calls"][0]["status"], "dynamic");
+}
+
+#[test]
 fn eager_includes_protect_helpers_through_cycles_without_invoking_php() {
     let root = std::env::temp_dir().join(format!("briarpatch-eager-links-{}", process::id()));
     fs::create_dir(&root).unwrap();
