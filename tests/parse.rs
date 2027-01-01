@@ -6233,3 +6233,84 @@ class Reflective {
         assert!(r["instance_calls"][i].get("possible_names").is_none());
     }
 }
+
+#[test]
+fn literal_foreach_dispatch_is_local_to_a_stable_loop_variable() {
+    let root = std::env::temp_dir().join(format!("briarpatch-loop-methods-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    let file = root.join("loop.php");
+    fs::write(
+        &file,
+        r#"<?php
+class Notice {
+    function run() {
+        foreach (['save', "Sk\x69p", 'cancel'] as $action) {
+            $this?->{$action}();
+            self::$action();
+        }
+    }
+    private function save() { $this->format(); }
+    private function skip() {}
+    private function cancel() {}
+    private function format() {}
+    private function spare() {}
+}
+"#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    let mut cases = String::from("<?php class Other { private function spare() {} ");
+    for (i, body) in [
+        "foreach (['save', $unknown] as $m) { $this->$m(); }",
+        "foreach (['save', 'skip'] as &$m) { $this->$m(); }",
+        "foreach (['save', 'skip'] as $m) { $this->$m(); $m = other(); }",
+        "foreach (['save', 'skip'] as $m) { replace($m); $this->$m(); }",
+        "$alias =& $m; foreach (['save', 'skip'] as $m) { $this->$m(); }",
+        "foreach (['save', 'skip'] as $m) { $f = function () use (&$m) {}; $this->$m(); }",
+        "foreach (['save', 'skip'] as $m) {} $this->$m();",
+        "foreach (['save', 'skip'] as $m) { foreach ($values as $m) {} $this->$m(); }",
+        "foreach (['save', ...$rest] as $m) { $this->$m(); }",
+        "foreach (['save', 'skip'] as $m) { extract($args); $this->$m(); }",
+        "foreach (['save', 'skip'] as $m) { $f = fn() => $this->$m(); }",
+        "foreach (['save', 'skip'] as $m) { $this->outer($m)->$m(); }",
+        "foreach (['key'=>'save'] as $m) { $this->$m(); }",
+        "foreach (['save','skip'] as $key => $m) { $this->$m(); }",
+        "foreach (['save','bad-name'] as $m) { $this->$m(); }",
+        "foreach (['save','skip'] as $m) { $this->$m(); } $this->$m();",
+    ]
+    .iter()
+    .enumerate()
+    {
+        cases.push_str(&format!("function example{i}() {{ {body} }}\n"));
+    }
+    cases.push('}');
+    fs::write(&file, cases).unwrap();
+    let uncertain = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    for (key, line) in [("instance_calls", 5), ("static_calls", 6)] {
+        let c = &report[key][0];
+        assert_eq!(
+            c["possible_names"],
+            serde_json::json!(["save", "Skip", "cancel"]),
+            "{c}"
+        );
+        assert_eq!(c["line"], line);
+        assert!(c["name"].is_null() && c.get("target").is_none());
+        assert_eq!(c["status"], "dynamic");
+    }
+    let review = |m: usize| &report["symbols"][0]["methods"][m]["private_review"];
+    for m in 1..=3 {
+        assert_eq!(review(m)["reason"], "possible_name");
+    }
+    assert_eq!(review(4)["reason"], "uncertain_caller");
+    assert_eq!(review(5)["status"], "no_reference_found");
+    let calls = uncertain["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.iter().filter(|c| c["name"].is_null()).count(), 17);
+    for c in calls {
+        assert!(c.get("possible_names").is_none(), "{c}");
+    }
+    assert_eq!(
+        uncertain["symbols"][0]["methods"][0]["private_review"]["reason"],
+        "dynamic_dispatch"
+    );
+}

@@ -1249,6 +1249,23 @@ uncertainty. Calls with arguments can pass another method name or callback.
 Those calls and possible reflection lookups keep the broader safeguard
 even when both names are known.
 
+A loop can also supply `possible_names`. For example, in a named function
+or method, this call keeps both `save` and `skip` off the unused list.
+
+```php
+foreach (['save', 'skip'] as $action) {
+    $this->$action();
+}
+```
+
+Briarpatch accepts a by-value loop over a literal list of 1–16 ASCII
+method identifiers up to 512 source bytes in total. The report follows
+list order. Keys, spreads, nonliteral items, reassignment, reference
+captures and other conflicting uses anywhere in the function can
+invalidate the whole list. Evidence stays inside the loop. The call
+remains dynamic and has no resolved target. Private method review
+keeps broader uncertainty when arguments are present.
+
 A computed method name can have a fixed beginning or ending. For example,
 `$this->{"get{$driver}Arguments"}()` can point to `getMysqlArguments` or
 `getArguments`. Both get a `dynamic_dispatch` hint. This call alone leaves

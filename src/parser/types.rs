@@ -62,6 +62,7 @@ pub(super) fn collect(
         callable_uses: HashSet::new(),
         callback_slots: HashMap::new(),
         method_patterns: HashMap::new(),
+        loop_methods: HashMap::new(),
         closure_factories: HashMap::new(),
         local_callbacks: HashMap::new(),
         instances: instances::Instances::default(),
@@ -122,6 +123,7 @@ struct Collector<'a> {
     callable_uses: HashSet<u32>,
     callback_slots: HashMap<usize, bindings::CallbackSlots>,
     method_patterns: HashMap<u32, NamePattern>,
+    loop_methods: HashMap<u32, Box<[String]>>,
     closure_factories: HashMap<usize, factories::Factories>,
     local_callbacks: HashMap<u32, CallbackValue>,
     instances: instances::Instances,
@@ -181,32 +183,32 @@ fn include_operand(expr: &Expr<'_, '_>) -> Operand {
     }
 }
 
+fn literal_method_name(expr: &Expr<'_, '_>) -> Option<String> {
+    let ExprKind::String(text) = &unwrapped(expr).kind else {
+        return None;
+    };
+    let name = text.to_str()?;
+    (name.is_ascii() && callbacks::identifier(name)).then(|| name.to_owned())
+}
+
 // A full ternary has exactly two result expressions. Neither the
 // condition nor a truthy shorthand operand is a literal alternative.
-fn method_choices(method: &Expr<'_, '_>) -> Option<Box<[String; 2]>> {
+fn method_choices(method: &Expr<'_, '_>) -> Option<Box<[String]>> {
     let ExprKind::Ternary(choice) = &unwrapped(method).kind else {
         return None;
     };
-    let literal = |expr: &Expr<'_, '_>| {
-        let ExprKind::String(text) = &unwrapped(expr).kind else {
-            return None;
-        };
-        let name = text.to_str()?;
-        (name.is_ascii() && callbacks::identifier(name)).then(|| name.to_owned())
-    };
     Some(Box::new([
-        literal(choice.then_expr?)?,
-        literal(choice.else_expr)?,
+        literal_method_name(choice.then_expr?)?,
+        literal_method_name(choice.else_expr)?,
     ]))
 }
 
 // Arguments can supply a second method name or a callback. Reflection
 // can enumerate private methods even without arguments.
-fn bounded_method_choices(names: &[String; 2], args: &[Arg<'_, '_>]) -> bool {
-    args.is_empty()
-        && !names.iter().any(|name| {
-            name.eq_ignore_ascii_case("getMethod") || name.eq_ignore_ascii_case("getMethods")
-        })
+fn reflects_methods(names: &[String]) -> bool {
+    names.iter().any(|name| {
+        name.eq_ignore_ascii_case("getMethod") || name.eq_ignore_ascii_case("getMethods")
+    })
 }
 
 // Inspect only the first and last operands of concatenation or interpolation.
@@ -505,7 +507,7 @@ impl Collector<'_> {
             }
         }
         let query = self.query_read(&call, site.object, &site.args);
-        self.class_method_lookup(&call, &site.args, query);
+        self.class_method_lookup(&call, site.method, &site.args, query);
         self.parsed.calls.push(call);
     }
 
@@ -566,7 +568,9 @@ impl Collector<'_> {
                     | Receiver::This { scope: None }
             );
         let possible_names = if name.is_none() {
-            method_choices(method)
+            self.loop_methods
+                .remove(&method.span.start)
+                .or_else(|| method_choices(method))
         } else {
             None
         };
@@ -579,7 +583,8 @@ impl Collector<'_> {
                     hints.possible_use(Some(name));
                 }
             } else if let Some(names) = &possible_names
-                && bounded_method_choices(names, args)
+                && args.is_empty()
+                && !reflects_methods(names)
             {
                 for name in names.iter() {
                     hints.possible_use(Some(name));

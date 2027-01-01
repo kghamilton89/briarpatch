@@ -121,6 +121,10 @@ impl Collector<'_> {
                 Binding::Closure { calls, .. } => self.closure_calls.extend(calls),
                 Binding::Callable(uses) => self.callable_uses.extend(uses),
                 Binding::Rows { copies, .. } => self.tables.copies.extend(copies),
+                Binding::LoopMethods { names, calls, .. } => {
+                    self.loop_methods
+                        .extend(calls.into_iter().map(|pos| (pos, names.clone())));
+                }
                 Binding::MethodName {
                     pattern,
                     calls,
@@ -332,6 +336,12 @@ enum Binding<'a> {
         column: usize,
         copies: Vec<u32>,
     },
+    LoopMethods {
+        span: Span,
+        block_end: u32,
+        names: Box<[String]>,
+        calls: Vec<u32>,
+    },
     MethodName {
         span: Span,
         block_end: u32,
@@ -355,6 +365,7 @@ impl Binding<'_> {
         match self {
             Self::Rows { span, .. }
             | Self::Closure { span, .. }
+            | Self::LoopMethods { span, .. }
             | Self::MethodName { span, .. } => span.start == pos,
             Self::Callback { assignments, .. } => {
                 assignments.binary_search_by_key(&pos, |a| a.start).is_ok()
@@ -468,10 +479,51 @@ impl<'a> Uses<'a> {
                 StmtKind::While(loop_stmt) => pending.push(loop_stmt.body),
                 StmtKind::DoWhile(loop_stmt) => pending.push(loop_stmt.body),
                 StmtKind::For(loop_stmt) => pending.push(loop_stmt.body),
-                StmtKind::Foreach(loop_stmt) => pending.push(loop_stmt.body),
+                StmtKind::Foreach(loop_stmt) => {
+                    self.seed_loop_methods(loop_stmt);
+                    pending.push(loop_stmt.body);
+                }
                 _ => {}
             }
         }
+    }
+
+    fn seed_loop_methods(&mut self, iter: &'a php_ast::ForeachStmt<'a, 'a>) {
+        let (ExprKind::Variable(var), ExprKind::Array(items)) =
+            (&iter.value.kind, &unwrapped(&iter.expr).kind)
+        else {
+            return;
+        };
+        let name = var.as_str();
+        // Keep the evidence copied to each call small. Every item must be
+        // a positional literal and the target must be an ordinary local.
+        if iter.by_ref
+            || iter.key.is_some()
+            || NON_LOCALS.contains(&name)
+            || !(1..=16).contains(&items.len())
+            || iter.expr.span.len() > 512
+        {
+            return;
+        }
+        let mut names = Vec::with_capacity(items.len());
+        for item in items.iter() {
+            if item.key.is_some() || !matches!(item.kind, php_ast::ArrayElementKind::Value(_)) {
+                return;
+            }
+            let Some(literal) = super::literal_method_name(item.value()) else {
+                return;
+            };
+            names.push(literal);
+        }
+        self.bindings.insert(
+            name,
+            Binding::LoopMethods {
+                span: iter.value.span,
+                block_end: iter.body.span.end,
+                names: names.into_boxed_slice(),
+                calls: Vec::new(),
+            },
+        );
     }
 
     fn seed_block(
@@ -601,12 +653,20 @@ impl<'a> Uses<'a> {
 
     fn visit_dispatch(&mut self, method: &Expr<'_, '_>, args: &[Arg<'_, '_>]) -> ControlFlow<()> {
         if let ExprKind::Variable(var) = &unwrapped(method).kind
-            && let Some(Binding::MethodName {
-                span,
-                block_end,
-                calls,
-                ..
-            }) = self.bindings.get_mut(var.as_str())
+            && let Some(
+                Binding::MethodName {
+                    span,
+                    block_end,
+                    calls,
+                    ..
+                }
+                | Binding::LoopMethods {
+                    span,
+                    block_end,
+                    calls,
+                    ..
+                },
+            ) = self.bindings.get_mut(var.as_str())
             && (span.end..*block_end).contains(&method.span.start)
         {
             calls.push(method.span.start);

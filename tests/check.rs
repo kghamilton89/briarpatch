@@ -3157,7 +3157,7 @@ fn internal_class_review_bounds_only_literal_method_choices() {
     assert_eq!(bounded["dynamic_blockers"], serde_json::json!({}));
     assert_eq!(bounded["bounded_method_calls"], 1);
     let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
-    assert!(text.contains("Calls limited to two literal method names · 1"));
+    assert!(text.contains("Calls limited to literal method names · 1"));
     for expr in [
         r"$x->{$ok ? 'success' : $other}()",
         r"$x->{$ok ? $other : 'success'}()",
@@ -3179,4 +3179,72 @@ fn internal_class_review_bounds_only_literal_method_choices() {
         review(r#"$x->{$ok ? "Old\x52ate" : 'warning'}()"#)["candidates"],
         0
     );
+}
+
+#[test]
+fn literal_foreach_registration_keeps_nested_dispatch_evidence() {
+    let p = laravel_internal("loop-registration");
+    let review = |body: &str| {
+        let source = format!(
+            r"<?php trait Hooks {{
+            protected static function bootHooks() {{
+                foreach (['saved','deleted'] as $event) {{ {body} }}
+            }}
+        }}"
+        );
+        p.write("Hooks.php", &source);
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone()
+    };
+    let c = review("static::$event(fn (self $row) => app(Cache::class)->refresh($row->id));");
+    assert_eq!(c["bounded_method_calls"], 1);
+    assert_eq!(c["dynamic_blockers"], serde_json::json!({}));
+    assert_eq!(c["candidates"], 1);
+    let c = review("static::$event(fn ($row) => $row->$method());");
+    assert_eq!(c["dynamic_blockers"]["method"], 1);
+    assert_eq!(c["bounded_method_calls"], 1);
+    assert_eq!(c["candidates"], 0);
+    for body in [
+        "static::$event($callback);",
+        "static::{$ok ? 'saved' : 'deleted'}(fn () => null);",
+        "static::$event(callback: fn () => null);",
+        "static::$event(fn () => null, true);",
+        "$obj->$event(fn () => null);",
+        "$event = other(); static::$event(fn () => null);",
+        "static::$event(fn () => app($id));",
+    ] {
+        assert_eq!(review(body)["candidates"], 0, "{body}");
+    }
+}
+
+#[test]
+fn literal_foreach_lists_withhold_the_entire_call_beyond_limits() {
+    let p = internal_project("loop-limits");
+    let review = |items: &str| {
+        let source = format!(
+            "<?php function run($obj) {{ foreach ([{items}] as $name) {{ $obj->$name(); }} }}"
+        );
+        p.write("index.php", &source);
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone()
+    };
+    for (count, expected) in [(16, 1), (17, 0)] {
+        let list = (0..count)
+            .map(|i| format!("'action{i}'"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let c = review(&list);
+        assert_eq!(c["bounded_method_calls"], expected);
+        assert_eq!(c["candidates"], expected);
+    }
+    for (len, expected) in [(508, 1), (509, 0)] {
+        let c = review(&format!("'{}'", "a".repeat(len)));
+        assert_eq!(c["bounded_method_calls"], expected);
+        assert_eq!(c["candidates"], expected);
+    }
+    for list in [
+        "'invoke', 'getMethods'",
+        "'refresh','make'",
+        "'skip', 'OldRate'",
+    ] {
+        assert_eq!(review(list)["candidates"], 0);
+    }
 }

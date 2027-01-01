@@ -727,9 +727,16 @@ common categories per group. Review JSON includes the full breakdown.
 | `lookup_blockers` | Each unresolved possible container call once. Groups distinguish helper calls, instance and static methods, and unconfirmed framework matches. The sum equals `container_calls.unresolved`. |
 | `blade_blockers` | The first unsupported construct per unresolved view. The sum equals `blade_templates.unresolved`. Resolving one construct can reveal another in the same file. |
 | `known_callable_calls` | Invocations traced to a known callable. These do not count as dynamic function blockers. |
-| `bounded_method_calls` | Calls limited to two literal method names by a full ternary. Calls with arguments, possible container lookups and reflection lookups still count as blockers. |
+| `bounded_method_calls` | Calls limited to literal method names by a full ternary or a short `foreach` list. Possible container and reflection lookups still count as blockers. |
 | `dynamic_blockers` | Unbounded class operands, dynamic functions and unresolved method calls. A single expression can contribute multiple kinds of evidence. |
 | `indirect_markers` | Distinct words such as `class_exists` that suggest indirect use. Strings and comments can match. The list gives no invocation counts. |
+
+For a [literal method list](symbols.md#private-method-review),
+class review accepts a call with no arguments or a registration like
+`static::$event(fn ($row) => $row->refresh())`. The latter requires one
+positional arrow function. Its body can still block class candidates.
+Other arguments keep the broader safeguard. A bounded name says nothing
+about which implementation runs.
 
 Class review recognises immediately invoked closures and arrow functions.
 It also follows a single direct local assignment in a function, method or

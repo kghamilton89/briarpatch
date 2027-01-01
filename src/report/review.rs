@@ -275,7 +275,7 @@ impl Coverage<'_> {
             if classes.bounded_method_calls > 0 {
                 writeln!(
                     out,
-                    "  Calls limited to two literal method names · {}",
+                    "  Calls limited to literal method names · {}",
                     classes.bounded_method_calls
                 )?;
             }
