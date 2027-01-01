@@ -124,11 +124,11 @@ impl Collector<'_> {
             && attributes.name.is_none()
             && let ArgKind::Value(value) = &attributes.kind
             && matches!(unwrapped(value).kind, ExprKind::Array(_))
-            && self.route_facade(call.class)
+            && route_facade(&self.names, call.class)
         {
             self.group_file(call.method, file);
         } else if let Some(action) = actions::argument(call.method, &call.args, true)
-            && self.route_facade(call.class)
+            && route_facade(&self.names, call.class)
         {
             self.controller_action(action);
         }
@@ -146,62 +146,17 @@ impl Collector<'_> {
         }
     }
 
-    // A ranking hint only. Never infer a route from a filename or demote
-    // executable handlers alongside the surrounding registration block.
-    pub(super) fn route_registration(&self, expr: &Expr<'_, '_>) -> bool {
-        let mut current = unwrapped(expr);
-        while let ExprKind::MethodCall(call) = &current.kind {
-            if actions::argument(call.method, &call.args, false).is_some()
-                || identifier(call.method, "group")
-            {
-                return self.route_builder(call.object);
-            }
-            if !["name", "middleware", "where"]
-                .iter()
-                .any(|name| identifier(call.method, name))
-            {
-                return false;
-            }
-            current = unwrapped(call.object);
-        }
-        matches!(&current.kind, ExprKind::StaticMethodCall(call)
-            if (actions::argument(call.method, &call.args, true).is_some()
-                || identifier(call.method, "group")) && self.route_facade(call.class))
-    }
-
-    fn route_facade(&self, class: &Expr<'_, '_>) -> bool {
-        matches!(self.receiver(class), Receiver::Named { name }
-            if name.eq_ignore_ascii_case(r"Illuminate\Support\Facades\Route"))
-    }
-
-    // Only follow known registrar methods all the way back to the facade.
-    // Other Route methods can return a route, a URL, or a user-defined value.
-    fn route_builder(&self, object: &Expr<'_, '_>) -> bool {
-        let mut current = unwrapped(object);
-        loop {
-            match &current.kind {
-                ExprKind::MethodCall(call) if registrar(call.method, &call.args) => {
-                    current = unwrapped(call.object);
-                }
-                ExprKind::StaticMethodCall(call) => {
-                    return registrar(call.method, &call.args) && self.route_facade(call.class);
-                }
-                _ => return false,
-            }
-        }
-    }
-
     pub(super) fn laravel_routing(&mut self, call: &MethodCallExpr<'_, '_>) {
         if identifier(call.method, "group") {
             if let [file] = &call.args[..]
-                && self.route_builder(call.object)
+                && route_builder(&self.names, call.object)
             {
                 self.group_file(call.method, file);
             }
             return;
         }
         if let Some(action) = actions::argument(call.method, &call.args, false) {
-            if self.route_builder(call.object) {
+            if route_builder(&self.names, call.object) {
                 self.controller_action(action);
             }
             return;
@@ -251,6 +206,64 @@ impl Collector<'_> {
                 kind,
                 source: Source::WithRouting { suffix },
             });
+        }
+    }
+}
+
+pub(in crate::parser) fn route_registration(names: &NameResolver, expr: &Expr<'_, '_>) -> bool {
+    let mut current = unwrapped(expr);
+    while let ExprKind::MethodCall(call) = &current.kind {
+        if actions::argument(call.method, &call.args, false).is_some()
+            || identifier(call.method, "group")
+        {
+            return route_builder(names, call.object);
+        }
+        if ![
+            "name",
+            "middleware",
+            "withoutMiddleware",
+            "can",
+            "where",
+            "whereIn",
+            "whereUuid",
+            "whereNumber",
+            "whereAlpha",
+            "whereAlphaNumeric",
+            "whereUlid",
+        ]
+        .iter()
+        .any(|name| identifier(call.method, name))
+        {
+            return false;
+        }
+        current = unwrapped(call.object);
+    }
+    matches!(&current.kind, ExprKind::StaticMethodCall(call)
+            if (actions::argument(call.method, &call.args, true).is_some()
+                || identifier(call.method, "group")) && route_facade(names, call.class))
+}
+
+fn route_facade(names: &NameResolver, class: &Expr<'_, '_>) -> bool {
+    let ExprKind::Name(n) = &class.kind else {
+        return false;
+    };
+    matches!(names.resolve_name(n, NameContext::Class), ResolvedName::Fqn(name)
+            if name.eq_ignore_ascii_case(r"Illuminate\Support\Facades\Route"))
+}
+
+// Only follow known registrar methods all the way back to the facade.
+// Other Route methods can return a route, a URL, or a user-defined value.
+fn route_builder(names: &NameResolver, object: &Expr<'_, '_>) -> bool {
+    let mut current = unwrapped(object);
+    loop {
+        match &current.kind {
+            ExprKind::MethodCall(call) if registrar(call.method, &call.args) => {
+                current = unwrapped(call.object);
+            }
+            ExprKind::StaticMethodCall(call) => {
+                return registrar(call.method, &call.args) && route_facade(names, call.class);
+            }
+            _ => return false,
         }
     }
 }
@@ -534,4 +547,44 @@ fn accessor_closures(args: &[Arg<'_, '_>]) -> bool {
         }
     }
     get || set
+}
+
+// Only consider a migration returned directly by the file. The caller also
+// requires the conventional database/migrations directory.
+pub(in crate::parser) fn migration_methods(
+    program: &Program<'_, '_>,
+) -> Vec<(php_ast::Span, php_ast::Span)> {
+    let mut names = NameResolver::new();
+    let mut methods = Vec::new();
+    for stmt in program.stmts.iter() {
+        names.observe_stmt(stmt);
+        let StmtKind::Return(Some(value)) = &stmt.kind else {
+            continue;
+        };
+        let ExprKind::New(new) = &unwrapped(value).kind else {
+            continue;
+        };
+        let ExprKind::AnonymousClass(class) = &new.class.kind else {
+            continue;
+        };
+        let Some(parent) = &class.extends else {
+            continue;
+        };
+        if !matches!(names.resolve_name(parent, NameContext::Class), ResolvedName::Fqn(n)
+            if n.eq_ignore_ascii_case(r"Illuminate\Database\Migrations\Migration"))
+        {
+            continue;
+        }
+        for member in class.body.members.iter() {
+            if let php_ast::ClassMemberKind::Method(method) = &member.kind
+                && let Some(name) = method.name.as_str()
+                && (name.eq_ignore_ascii_case("up") || name.eq_ignore_ascii_case("down"))
+                && method.params.is_empty()
+                && method.body.is_some()
+            {
+                methods.push((method.name.span, member.span));
+            }
+        }
+    }
+    methods
 }

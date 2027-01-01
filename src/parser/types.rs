@@ -7,6 +7,7 @@ mod factories;
 mod guarded;
 mod instances;
 mod laravel;
+pub(super) use laravel::{migration_methods, route_registration};
 mod reflection;
 mod tables;
 
@@ -850,16 +851,6 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::AnonymousClass(class) => self.class(class, expr.span),
             ExprKind::Closure(closure) => {
-                let statements = &closure.body.stmts;
-                if !statements.is_empty()
-                    && statements.iter().all(|stmt| match &stmt.kind {
-                        StmtKind::Expression(e) => self.route_registration(e),
-                        _ => false,
-                    })
-                {
-                    let location = self.map.offset_to_line_col(expr.span.start).to_one_based();
-                    self.parsed.route_blocks.insert(location);
-                }
                 self.scope.in_closure = true;
                 self.scope.has_this &= !closure.is_static;
                 self.collect_class_callables(&closure.params, closure.body, &closure.use_vars);

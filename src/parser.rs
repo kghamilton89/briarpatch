@@ -167,8 +167,30 @@ impl<'a> Parser<'a> {
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
-        let (mut findings, ranges, checked) =
-            branches::check(&result.program, &map, config, source, declarations)?;
+        let (mut findings, mut ranges, checked) = branches::check(
+            &result.program,
+            &map,
+            config,
+            source,
+            declarations,
+            &mut file.route_blocks,
+        )?;
+        if config.ignore_route_registration_lines {
+            findings
+                .retain(|f| f.rule != "function-lines" || !file.route_blocks.contains(&f.location));
+        }
+        if config.ignore_laravel_migration_boilerplate
+            && path
+                .parent()
+                .is_some_and(|p| p.ends_with("database/migrations"))
+        {
+            for (name, span) in types::migration_methods(&result.program) {
+                let location = map.offset_to_line_col(name.start).to_one_based();
+                findings.retain(|f| f.rule != "function-lines" || f.location != location);
+                ranges.separators.push(span);
+            }
+            ranges.separators.sort_unstable_by_key(|s| s.start);
+        }
         let excluded = |paths: &[String]| paths.iter().any(|base| path.starts_with(base));
         if excluded(&config.exclude_from_function_lines) {
             findings.retain(|f| f.rule != "function-lines");

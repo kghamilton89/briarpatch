@@ -121,7 +121,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "function-lines",
         label: "Function length",
-        detail: "Count physical lines from the function name through the closing line. Include blank lines and comments. With ignore_nested_callable_lines, subtract lines strictly inside nested callables.\n  function label() { return 'ready'; }  // one line\nExtract independent tasks. Keep a linear sequence together when that makes it clearer.\n  max_function_lines = 80",
+        detail: "Count physical lines from the function name through the closing line. Include blank lines and comments. With ignore_nested_callable_lines, subtract lines strictly inside nested callables. Suggested settings also skip property-only constructors, Laravel route registration blocks and recognised migration up/down methods.\n  function label() { return 'ready'; }  // one line\nExtract independent tasks. Keep a linear sequence together when that makes it clearer.\n  max_function_lines = 80",
     },
     Rule {
         id: "nesting",
@@ -136,7 +136,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "duplication",
         label: "Duplicate code",
-        detail: "Count matching PHP tokens across disjoint copies. Whitespace and comments do not count.\n  $x = trim($s);  // seven tokens\nCompare copies before extracting shared logic. Independent features can change separately.\n  max_duplicate_tokens = 99",
+        detail: "Count matching PHP tokens across disjoint copies. Whitespace and comments do not count. Suggested settings skip recognised Laravel migration up/down methods.\n  $x = trim($s);  // seven tokens\nCompare copies before extracting shared logic. Independent features can change separately.\n  max_duplicate_tokens = 99",
     },
     Rule {
         id: "missing-method",
@@ -301,6 +301,12 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                 println!(
                     "  Ignore nested callable lines: {}",
                     c.ignore_nested_callable_lines
+                );
+                println!(
+                    "  Ignore promoted constructor lines: {}\n  Ignore route registration lines: {}\n  Ignore Laravel migration boilerplate: {}",
+                    c.ignore_promoted_constructor_lines,
+                    c.ignore_route_registration_lines,
+                    c.ignore_laravel_migration_boilerplate
                 );
                 for (rule, paths) in c.rule_exclusions() {
                     for path in paths {

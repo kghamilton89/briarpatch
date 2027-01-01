@@ -3589,3 +3589,148 @@ fn standalone_test_priority_needs_both_filename_and_base_class() {
         ]
     );
 }
+
+#[test]
+fn starter_keeps_handlers_and_nontrivial_constructors_visible() {
+    let p = Project::new("declaration-lines");
+    let padding = "// comment\n".repeat(81);
+    p.write(
+        "app.php",
+        &format!(
+            r"<?php
+use Illuminate\Support\Facades\Route as R;
+class Simple {{ function __construct(public int $id) {{
+{padding}}} }}
+class Active {{ function __construct(public int $id) {{
+{padding}validate(); }} }}
+R::group([], function () {{
+{padding}R::get('/a', function () {{
+{padding}return handle(); }})->whereUuid('id')->can('read');
+}});
+R::group([], function () {{
+{padding}R::get('/b', 'B'); boot(); }});
+Other::group([], function () {{
+{padding}Other::get('/a', 'A'); }});
+"
+        ),
+    );
+    let j = p.local_json(&[], 0);
+    let lines = |j: &serde_json::Value| {
+        j["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == "function-lines")
+            .map(|f| f["line"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&j), [86, 251, 335, 418]);
+    p.local(&["init"], 0);
+    assert_eq!(lines(&p.json(1)), lines(&j));
+    p.write(
+        "briarpatch.toml",
+        "max_function_lines=80\nignore_nested_callable_lines=true",
+    );
+    assert_eq!(lines(&p.json(1)).len(), 6);
+}
+
+#[test]
+fn starter_limits_migration_exclusions_to_confirmed_laravel_files() {
+    let p = Project::new("migration-defaults");
+    fs::create_dir_all(p.0.join("backend/database/migrations")).unwrap();
+    let code = format!(
+        r"<?php
+declare(strict_types=1);
+use Illuminate\Database\Migrations\Migration as Base;
+return new class extends Base {{
+    function up() {{
+        {}
+    }}
+    function down() {{
+        {}
+    }}
+    function helper() {{
+        {}
+    }}
+}};",
+        "if (ready()) apply();\n".repeat(83),
+        "// rollback\n".repeat(82),
+        "// work\n".repeat(82)
+    );
+    let path = "backend/database/migrations/one.php";
+    p.write(path, &code);
+    p.write("backend/database/migrations/two.php", &code);
+    let j = p.local_json(&[], 0);
+    let count = |j: &serde_json::Value, rule: &str| {
+        j["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == rule)
+            .count()
+    };
+    assert_eq!(count(&j, "duplication"), 0);
+    assert_eq!(count(&j, "function-lines"), 2);
+    assert_eq!(count(&j, "cognitive-complexity"), 2);
+    for f in j["findings"].as_array().unwrap() {
+        if f["rule"] == "function-lines" {
+            assert_eq!(f["symbol"], "helper");
+        }
+    }
+    p.local(&["init"], 0);
+    assert_eq!(j["findings"], p.json(1)["findings"]);
+    p.write("outside.php", &code);
+    p.write(path, &code.replace("Illuminate", "Custom"));
+    let other = p.json(1);
+    assert_eq!(count(&other, "function-lines"), 7);
+    assert!(count(&other, "duplication") > 0);
+    p.write(
+        "briarpatch.toml",
+        "max_function_lines=80\nmax_duplicate_tokens=99",
+    );
+    assert_eq!(count(&p.json(1), "function-lines"), 9);
+    p.write(path, "<?php function broken(");
+    p.check(2);
+}
+
+#[test]
+fn migration_helpers_keep_copy_locations_and_length_regressions() {
+    let p = Project::new("migration-helpers");
+    fs::create_dir_all(p.0.join("database/migrations")).unwrap();
+    p.write(
+        "briarpatch.toml",
+        "ignore_laravel_migration_boilerplate=true\nmax_duplicate_tokens=20\nmax_function_lines=2",
+    );
+    let file = "database/migrations/one.php";
+    let source = r"<?php
+return new class extends \Illuminate\Database\Migrations\Migration {
+    public function up() {
+        create_first(); create_second(); create_third(); create_fourth();
+    }
+    private function shared() { one(); two(); three(); four(); five(); six(); }
+};";
+    p.write(file, source);
+    p.write("database/migrations/two.php", source);
+    let j = p.json(1);
+    let fs = j["findings"].as_array().unwrap();
+    assert_eq!(fs.len(), 1);
+    assert_eq!(fs[0]["rule"], "duplication");
+    assert_eq!(fs[0]["evidence"][0]["line"], 6);
+    p.git(&["init", "-q"]);
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "fixture"]);
+    p.write(
+        file,
+        &source
+            .replace("one();", "\none();\n")
+            .replace("create_first();", "\ncreate_first();"),
+    );
+    let audit = p.local_json(&["audit"], 1);
+    assert_eq!(audit["findings"].as_array().unwrap().len(), 1);
+    assert!(
+        audit["findings"][0]["symbol"]
+            .as_str()
+            .unwrap()
+            .contains("shared")
+    );
+}
