@@ -48,9 +48,9 @@ pub enum Reason {
     UncertainCaller,
 }
 
-// Keep fingerprints of the fixed bytes until trait consumers are known.
+// Keep only the fixed edges of computed class and method names.
 // A collision can only withhold a review candidate.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub(crate) struct NamePattern {
     prefix_len: usize,
     prefix: u64,
@@ -69,6 +69,10 @@ impl NamePattern {
             suffix_len: suffix.len(),
             suffix: xxh3_64(&suffix.to_ascii_lowercase()),
         })
+    }
+
+    pub(super) fn lengths(&self) -> (usize, usize) {
+        (self.prefix_len, self.suffix_len)
     }
 
     fn matches(&self, name: &[u8]) -> bool {

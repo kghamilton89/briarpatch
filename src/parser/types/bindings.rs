@@ -2,7 +2,7 @@
 //! A later write could reach an earlier invocation through a loop.
 use super::{
     Collector, Expr, ExprKind, NameContext, NamePattern, NameResolver, Receiver, ResolvedName,
-    callbacks, method_pattern, unwrapped,
+    callbacks, name_pattern, unwrapped,
 };
 use php_ast::{
     Arg, ArgKind, AssignOp, BinaryOp, Block, BuiltinType, CallableCreateKind, CatchClause,
@@ -455,7 +455,7 @@ impl<'a> Uses<'a> {
             }
         } else if self.track_method_names
             && value.span.len() <= 512
-            && let Some(pattern) = method_pattern(value)
+            && let Some(pattern) = name_pattern(value)
         {
             // Any other assignment, even one in a later loop iteration,
             // invalidates this binding during the whole-body visit.

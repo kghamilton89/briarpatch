@@ -65,7 +65,6 @@ pub enum Analysis<'a> {
 #[derive(Default)]
 pub struct Parsed {
     pub php_command: bool,
-    pub dynamic_class: bool,
     pub attributed: bool,
     pub generated: bool,
     pub checked: usize,
@@ -147,7 +146,8 @@ impl<'a> Parser<'a> {
         let (config, declarations) = match &mut self.analysis {
             Analysis::Parse => return Ok(Parsed::default()),
             Analysis::Symbols(hints, classes) => {
-                let mut file = types::collect(&result.program, &map, hints)?;
+                let mut file =
+                    types::collect(&result.program, &map, hints, classes.as_deref_mut())?;
                 if let Some(evidence) = classes {
                     evidence.observe(source);
                     file.generated = source::generated(source);
@@ -155,7 +155,7 @@ impl<'a> Parser<'a> {
                 return Ok(file);
             }
             Analysis::Combined(hints, config, counts) => {
-                file = types::collect(&result.program, &map, hints)?;
+                file = types::collect(&result.program, &map, hints, None)?;
                 // Extensionless commands provide caller evidence only, as in review.
                 if command {
                     return Ok(file);

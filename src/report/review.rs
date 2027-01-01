@@ -101,6 +101,14 @@ impl Coverage<'_> {
                 classes.uncertain,
                 classes.candidates
             )?;
+            let calls = &classes.container_calls;
+            if calls.bounded + calls.unresolved > 0 {
+                writeln!(
+                    out,
+                    "  Possible container calls · bounded {} · unresolved {}",
+                    calls.bounded, calls.unresolved
+                )?;
+            }
             for reason in &classes.withheld {
                 writeln!(out, "  Class candidates withheld · {reason}")?;
             }

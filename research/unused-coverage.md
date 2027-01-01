@@ -29,11 +29,17 @@ unreferenced class. This deliberately misses dead cycles. Raw word matches
 also veto candidates where resolution alone loses evidence, including
 callback strings and imports.
 
-The first version withholds candidates across the project when it cannot
-bound dynamic lookup or skipped callers. This can suppress every candidate
-in a framework application. Before narrowing those vetoes, pair a live
-framework example with an unrelated class and verify both outcomes. Keep
-the default review unchanged until held-out applications yield enough
+The [lookup rules](../docs/reference.md#how-lookups-affect-class-review)
+use the original call arguments before the symbol report discards them.
+The PHP visitor records named class references as before. A separate
+word check covers escaped class strings. For computed class operands,
+only literal edges constrain the possible runtime name. Check spellings
+with and without a leading backslash. An unknown middle can be empty.
+
+A single unbounded lookup or skipped caller can still prevent all class
+findings in a framework application. Pair each refinement with a live
+target, an unrelated class and a control with no known target. Keep the
+default review unchanged until held-out applications yield enough
 independently verified candidates to assess precision.
 
 ## Checks before widening coverage

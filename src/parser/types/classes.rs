@@ -1,8 +1,9 @@
 //! Record only operands in class positions. Imports alone and bare constants
 //! do not establish that the importing file refers to a declaration.
 use super::{
-    BinaryOp, CallableCreateKind, ClassMemberKind, ClassUse, Collector, Expr, ExprKind, Name,
-    Receiver, Relation, Resolution, unwrapped,
+    Arg, ArgKind, BinaryOp, Call, CallableCreateKind, ClassMemberKind, ClassUse, Collector, Expr,
+    ExprKind, Name, NameContext, NameResolver, Receiver, Reference, Relation, Resolution,
+    ResolvedName, callbacks, identifier, name_pattern, unwrapped,
 };
 use php_ast::{PropertyAccessExpr, TypeHint, TypeHintKind};
 
@@ -61,6 +62,39 @@ impl Collector<'_> {
         Some(Receiver::Property { name })
     }
 
+    pub(super) fn class_function_lookup(&mut self, callee: &Reference, args: &[Arg<'_, '_>]) {
+        let Some(review) = &mut self.class_review else {
+            return;
+        };
+        match callee {
+            Reference::Function { names, .. }
+                if names.iter().any(|n| {
+                    n.name.eq_ignore_ascii_case("app") || n.name.eq_ignore_ascii_case("resolve")
+                }) =>
+            {
+                container_lookup(review, &self.names, args)
+            }
+            Reference::Dynamic { .. } => review.unbounded = true,
+            _ => {}
+        }
+    }
+
+    pub(super) fn class_method_lookup(&mut self, call: &Call, args: &[Arg<'_, '_>]) {
+        let Some(review) = &mut self.class_review else {
+            return;
+        };
+        let Some(name) = &call.name else {
+            review.unbounded = true;
+            return;
+        };
+        if ["get", "make", "resolve", "makeWith"]
+            .iter()
+            .any(|n| name.eq_ignore_ascii_case(n))
+        {
+            container_lookup(review, &self.names, args);
+        }
+    }
+
     pub(super) fn expression_class(&mut self, expr: &Expr<'_, '_>) {
         use ClassUse::*;
         let (kind, operand) = match &expr.kind {
@@ -89,7 +123,9 @@ impl Collector<'_> {
         match &operand.kind {
             ExprKind::Name(name) => self.named_class(kind, name),
             _ => {
-                self.parsed.dynamic_class = true;
+                if let Some(review) = &mut self.class_review {
+                    review.computed_class(name_pattern(operand));
+                }
                 self.class_reference(kind, None, operand.span.start);
             }
         }
@@ -119,5 +155,47 @@ impl Collector<'_> {
             column,
             resolution: Resolution::Incomplete,
         });
+    }
+}
+
+// Only a single positional argument has an unambiguous role across these APIs.
+// The ordinary visitor still records named ::class uses and nested calls.
+fn container_lookup(
+    review: &mut crate::symbols::classes::Evidence,
+    names: &NameResolver,
+    args: &[Arg<'_, '_>],
+) {
+    let bounded = match args {
+        [] => true,
+        [
+            Arg {
+                name: None,
+                kind: ArgKind::Value(value),
+                ..
+            },
+        ] => match &unwrapped(value).kind {
+            ExprKind::ClassConstAccess(access) if identifier(access.member, "class") => {
+                matches!(&access.class.kind, ExprKind::Name(name)
+                    if matches!(names.resolve_name(name, NameContext::Class), ResolvedName::Fqn(_)))
+            }
+            ExprKind::String(text) => {
+                // A decoded class string may have no raw spelling in the word index.
+                if let Some(name) = text.to_str().and_then(callbacks::qualified_literal)
+                    && name.contains('\\')
+                {
+                    review.observe(name);
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        },
+        _ => false,
+    };
+    if bounded {
+        review.container_calls.bounded += 1;
+    } else {
+        review.container_calls.unresolved += 1;
     }
 }

@@ -2,8 +2,8 @@
 //! Every parsed PHP file can veto a candidate, including unreachable files.
 use super::{
     Kind,
-    callables::Reference,
     files::{Reason, Roots},
+    private::NamePattern,
 };
 use crate::{
     composer,
@@ -18,6 +18,17 @@ pub struct Evidence {
     // Count the declaration itself. Any second spelling, even in a comment,
     // import, string or unrelated namespace, is enough to withhold a finding.
     words: HashMap<u64, u8>,
+    // Probe each pair of edge lengths once per class, even for thousands
+    // of generated lookups with different prefixes of the same length.
+    patterns: HashMap<(usize, usize), HashSet<NamePattern>>,
+    pub unbounded: bool,
+    pub container_calls: ContainerCalls,
+}
+
+#[derive(Default, Serialize)]
+pub struct ContainerCalls {
+    pub bounded: usize,
+    pub unresolved: usize,
 }
 
 #[derive(Default, Serialize)]
@@ -26,6 +37,7 @@ pub struct Review {
     pub referenced: usize,
     pub uncertain: usize,
     pub candidates: usize,
+    pub container_calls: ContainerCalls,
     pub withheld: Vec<&'static str>,
     #[serde(skip)]
     pub locations: Vec<Candidate>,
@@ -54,6 +66,35 @@ impl Evidence {
                 *count = count.saturating_add(1);
             }
         }
+    }
+
+    pub fn computed_class(&mut self, pattern: Option<NamePattern>) {
+        match pattern {
+            Some(pattern) => {
+                self.patterns
+                    .entry(pattern.lengths())
+                    .or_default()
+                    .insert(pattern);
+            }
+            None => self.unbounded = true,
+        }
+    }
+
+    fn possible_target(&self, name: &str) -> bool {
+        if self.patterns.is_empty() {
+            return false;
+        }
+        // PHP accepts both spellings of a runtime class name.
+        let rooted = format!("\\{name}");
+        self.patterns.iter().any(|(&(left, right), patterns)| {
+            [name.as_bytes(), rooted.as_bytes()]
+                .into_iter()
+                .any(|bytes| {
+                    bytes.len() >= left + right
+                        && NamePattern::new(&bytes[..left], &bytes[bytes.len() - right..])
+                            .is_some_and(|key| patterns.contains(&key))
+                })
+        })
     }
 
     fn indirect_lookup(&self) -> bool {
@@ -94,13 +135,13 @@ impl Evidence {
         };
         let mut referenced = HashSet::new();
         let mut selected = false;
-        let mut dynamic = self.indirect_lookup();
+        let dynamic =
+            self.unbounded || self.container_calls.unresolved > 0 || self.indirect_lookup();
         let mut gaps = false;
         for entry in entries {
             match &entry.outcome {
                 Outcome::Parsed(file) => {
                     selected |= entry.path.parent().is_some_and(|p| p.starts_with(dir));
-                    dynamic = dynamic || dynamic_lookup(file);
                     referenced.extend(
                         file.class_references
                             .iter()
@@ -180,6 +221,7 @@ impl Evidence {
             if referenced.contains(&name.to_ascii_lowercase()) {
                 review.referenced += 1;
             } else if !review.withheld.is_empty()
+                || self.possible_target(name)
                 || self
                     .words
                     .get(&xxh3_64(short.to_ascii_lowercase().as_bytes()))
@@ -196,27 +238,9 @@ impl Evidence {
                 });
             }
         }
+        review.container_calls = self.container_calls;
         Ok(review)
     }
-}
-
-fn dynamic_lookup(file: &crate::parser::Parsed) -> bool {
-    file.dynamic_class
-        || file.function_calls.iter().any(|call| match call {
-            Reference::Dynamic { .. } => true,
-            Reference::Function { names, .. } => names
-                .iter()
-                .any(|n| matches!(n.name.to_ascii_lowercase().as_str(), "app" | "resolve")),
-            _ => false,
-        })
-        || file.calls.iter().any(|call| {
-            call.name.as_ref().is_none_or(|name| {
-                matches!(
-                    name.to_ascii_lowercase().as_str(),
-                    "get" | "make" | "resolve" | "makewith"
-                )
-            })
-        })
 }
 
 fn convention(path: &str, name: &str) -> bool {

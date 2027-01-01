@@ -44,10 +44,12 @@ pub(super) fn collect(
     program: &Program<'_, '_>,
     map: &SourceMap,
     project_hints: &mut ProjectHints,
+    class_review: Option<&mut crate::symbols::classes::Evidence>,
 ) -> Result<Parsed, Diagnostic> {
     let mut collector = Collector {
         map,
         project_hints,
+        class_review,
         names: NameResolver::new(),
         parsed: Parsed::default(),
         scope: Scope {
@@ -108,6 +110,7 @@ struct Scope {
 struct Collector<'a> {
     map: &'a SourceMap,
     project_hints: &'a mut ProjectHints,
+    class_review: Option<&'a mut crate::symbols::classes::Evidence>,
     names: NameResolver,
     parsed: Parsed,
     scope: Scope,
@@ -178,9 +181,9 @@ fn include_operand(expr: &Expr<'_, '_>) -> Operand {
 
 // Inspect only the first and last operands of concatenation or interpolation.
 // A conversion, variable or conditional at either end leaves that end open.
-fn method_pattern<'a>(method: &'a Expr<'_, '_>) -> Option<NamePattern> {
-    // A standalone literal that failed identifier validation stays unknown.
-    if matches!(unwrapped(method).kind, ExprKind::String(_)) {
+fn name_pattern<'a>(value: &'a Expr<'_, '_>) -> Option<NamePattern> {
+    // Standalone literals are handled separately by the caller.
+    if matches!(unwrapped(value).kind, ExprKind::String(_)) {
         return None;
     }
     let edge = |mut expr: &'a Expr<'_, '_>, first: bool| -> &'a [u8] {
@@ -202,8 +205,8 @@ fn method_pattern<'a>(method: &'a Expr<'_, '_>) -> Option<NamePattern> {
         }
     };
     NamePattern::new(
-        literal_name(edge(method, true)).as_bytes(),
-        literal_name(edge(method, false)).as_bytes(),
+        literal_name(edge(value, true)).as_bytes(),
+        literal_name(edge(value, false)).as_bytes(),
     )
 }
 
@@ -456,6 +459,7 @@ impl Collector<'_> {
                 call.callback_input = CallbackInput::Forwarded;
             }
         }
+        self.class_method_lookup(&call, &site.args);
         self.parsed.calls.push(call);
     }
 
@@ -523,7 +527,7 @@ impl Collector<'_> {
                     hints.possible_use(Some(name));
                 }
             } else {
-                hints.computed_use(local.or_else(|| method_pattern(method)));
+                hints.computed_use(local.or_else(|| name_pattern(method)));
             }
         }
         // Rebinding a closure can change self or $this, but an explicit
@@ -739,6 +743,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::FunctionCall(call) => {
                 let callee = self.function_reference(call.name);
+                self.class_function_lookup(&callee, &call.args);
                 self.callback_argument(call, &callee);
                 if matches!(callee, Reference::Dynamic { .. })
                     && !self.closure_calls.remove(&call.name.span.start)

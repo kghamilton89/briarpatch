@@ -18,8 +18,9 @@ vendor/bin/briarpatch --format json
 In development builds after beta.4, use [internal class review](reference.md#review-internal-classes)
 only when the developer identifies an application-only directory with
 statically visible callers. Preserve project scope. Report all
-`coverage.classes.withheld` reasons and verify framework registration
-before proposing any removal.
+`coverage.classes.withheld` reasons and the possible container call counts
+in `coverage.classes.container_calls`. Other dynamic lookups can still
+withhold results. Verify framework registration before proposing removal.
 
 ## Give a coding agent a scoped task
 

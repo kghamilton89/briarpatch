@@ -534,12 +534,35 @@ object still covers functions and private methods only.
   name can keep a class off the candidate list.
 - A missing application entry point, matched exclusion, symlink, skipped
   Blade template or evidence of dynamic lookup can withhold **all** class
-  candidates. Even an unrelated `get()` method can look like container access.
-  Check `withheld` before interpreting a zero. Keep the full caller scope.
+  candidates. Check `withheld` before interpreting a zero. Keep the full
+  caller scope.
 - A `class` finding gives the qualified name and declaration location.
   Verify configuration, templates, reflection and external callers. The
   scan cannot see runtime data, vendor callers, custom loaders or arbitrary
   non-PHP configuration. Never delete a class solely on this evidence.
+
+#### How lookups affect class review
+
+`coverage.classes.container_calls` counts possible container calls throughout
+the scan. Briarpatch recognises the functions `app` and `resolve` and methods
+named `get`, `make`, `makeWith` and `resolve`. A matching name alone cannot
+establish that the receiver is a container.
+
+- `bounded` counts calls with no arguments, a single positional named
+  class constant such as `app(Invoice::class)`, or one positional string
+  spelling a namespaced class. The class reference or decoded string
+  protects the possible target. An unrelated `$query->get()` no longer
+  holds back every candidate.
+- `unresolved` includes variables, service keys such as `'billing'`,
+  named arguments, unpacking and multiple arguments. Any unresolved
+  call still withholds candidates across the project.
+
+Other dynamic expressions are separate from these counts. For example,
+`new ('App\\Reports\\' . $type)()` keeps matching report classes uncertain
+while allowing review elsewhere. Briarpatch checks fixed prefixes and
+suffixes case-insensitively. A bare `new $type()` leaves every class possible.
+Reflection, skipped callers and missing entry points can still prevent
+findings even when `unresolved` is zero.
 
 The default overview, ordinary review and CI checks leave this search off.
 A complete review exits `0` even with candidates or withheld class results.
