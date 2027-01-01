@@ -31,7 +31,10 @@ registration before proposing removal. For class findings marked
 Keep [public method name evidence](reference.md#public-method-name-evidence)
 separate from findings. Report withheld counts and reasons. A single
 spelling cannot establish that a method is unused. Never recommend removal
-based on this list.
+based on this list. For `coverage.classes.public_methods.test_only_references`,
+cite the [calls under tests/](reference.md#public-method-calls-under-tests)
+and verify whether the files also serve production or integration workflows.
+Do not infer that the tests ran or the feature is obsolete.
 
 Report [test reference locations](reference.md#direct-references-under-tests)
 separately from unused-code findings. Check whether a test utility or UAT

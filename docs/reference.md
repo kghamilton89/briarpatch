@@ -575,6 +575,27 @@ Each contributes to one group.
 Check configuration, runtime dispatch and external consumers independently.
 A method listed here can still be live.
 
+#### Public method calls under tests/
+
+`coverage.classes.public_methods.test_only_references` is a subset of
+`other_mentions`. Each row includes the declaration and a `references`
+list of call locations. For example, a test may still call
+`(new OldRate())->cost()` after the application switched to another method.
+
+The class must still have a single explicit construction in production.
+Every other occurrence of the method name must be an instance call on
+that class under the project-root `tests/` directory, either directly
+on a new object or through a stable local variable. Configured entry
+points and generated files cannot supply those calls. Another spelling
+anywhere, even in a comment or on a different receiver, suppresses the
+row. The same public method blockers apply. An application include or
+require also suppresses the list because it could load test code.
+
+The terminal shows up to five methods and the first call in each of
+up to three files per method. JSON includes every matched call. The path
+tells you where the call was written. It cannot prove a test ran or rule
+out production use. Verify the caller and any external registration.
+
 #### Direct references under tests/
 
 Development builds after beta.4 include a separate list in
