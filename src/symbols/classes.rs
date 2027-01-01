@@ -11,7 +11,9 @@ use crate::{
     project::{self, Entry, Outcome},
 };
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub type Blockers = BTreeMap<&'static str, usize>;
 use xxhash_rust::xxh3::xxh3_64;
 
 #[derive(Default)]
@@ -22,10 +24,12 @@ pub struct Evidence {
     // Probe each pair of edge lengths once per class, even for thousands
     // of generated lookups with different prefixes of the same length.
     patterns: HashMap<(usize, usize), HashSet<NamePattern>>,
-    pub unbounded: bool,
+    pub dynamic_blockers: Blockers,
     pub container_calls: ContainerCalls,
     pub framework: HashMap<String, usize>,
     blade: BladeTemplates,
+    pub lookup_blockers: Blockers,
+    blade_blockers: Blockers,
 }
 
 #[derive(Default, Serialize)]
@@ -49,6 +53,10 @@ pub struct Review {
     pub container_calls: ContainerCalls,
     pub framework_calls: usize,
     pub blade_templates: BladeTemplates,
+    pub lookup_blockers: Blockers,
+    pub blade_blockers: Blockers,
+    pub dynamic_blockers: Blockers,
+    pub indirect_markers: Vec<&'static str>,
     pub withheld: Vec<&'static str>,
     #[serde(skip)]
     pub locations: Vec<Candidate>,
@@ -87,7 +95,7 @@ impl Evidence {
                     .or_default()
                     .insert(pattern);
             }
-            None => self.unbounded = true,
+            None => *self.dynamic_blockers.entry("class_operand").or_default() += 1,
         }
     }
 
@@ -108,7 +116,7 @@ impl Evidence {
         })
     }
 
-    fn indirect_lookup(&self) -> bool {
+    fn indirect_markers(&self) -> Vec<&'static str> {
         // Indirect lookup can assemble the entire class name at runtime.
         [
             "reflectionclass",
@@ -129,8 +137,9 @@ impl Evidence {
             "call_user_func",
             "call_user_func_array",
         ]
-        .iter()
-        .any(|key| self.words.contains_key(&xxh3_64(key.as_bytes())))
+        .into_iter()
+        .filter(|key| self.words.contains_key(&xxh3_64(key.as_bytes())))
+        .collect()
     }
 
     pub fn review(
@@ -207,7 +216,7 @@ impl Evidence {
         }) {
             review.withheld.push("no application entry point found");
         }
-        if self.blade.unresolved > 0 {
+        if !self.blade_blockers.is_empty() {
             review
                 .withheld
                 .push("unsupported Blade expressions could contain callers");
@@ -219,10 +228,19 @@ impl Evidence {
             {
                 review.framework_calls += count;
             } else {
-                self.container_calls.unresolved += count;
+                *self
+                    .lookup_blockers
+                    .entry("unconfirmed_framework")
+                    .or_default() += count;
             }
         }
-        if self.unbounded || self.container_calls.unresolved > 0 || self.indirect_lookup() {
+        self.container_calls.unresolved = self.lookup_blockers.values().sum();
+        self.blade.unresolved = self.blade_blockers.values().sum();
+        review.indirect_markers = self.indirect_markers();
+        if !self.dynamic_blockers.is_empty()
+            || self.container_calls.unresolved > 0
+            || !review.indirect_markers.is_empty()
+        {
             review
                 .withheld
                 .push("dynamic class lookup could hide callers");
@@ -279,6 +297,9 @@ impl Evidence {
         }
         review.container_calls = self.container_calls;
         review.blade_templates = self.blade;
+        review.dynamic_blockers = self.dynamic_blockers;
+        review.lookup_blockers = self.lookup_blockers;
+        review.blade_blockers = self.blade_blockers;
         Ok(review)
     }
 }

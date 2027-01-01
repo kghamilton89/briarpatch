@@ -84,6 +84,23 @@ pub(super) struct Coverage<'a> {
     unreviewed: Unreviewed,
 }
 
+fn write_blockers(
+    out: &mut dyn Write,
+    label: &str,
+    counts: &crate::symbols::classes::Blockers,
+) -> io::Result<()> {
+    if counts.is_empty() {
+        return Ok(());
+    }
+    let mut ranked: Vec<_> = counts.iter().collect();
+    ranked.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+    write!(out, "    {label}")?;
+    for (name, count) in ranked.into_iter().take(3) {
+        write!(out, " · {} {count}", name.replace('_', " "))?;
+    }
+    writeln!(out)
+}
+
 impl Coverage<'_> {
     pub(super) fn write(&self, out: &mut dyn Write) -> io::Result<()> {
         writeln!(
@@ -109,6 +126,7 @@ impl Coverage<'_> {
                     calls.bounded, calls.unresolved
                 )?;
             }
+            write_blockers(out, "Top unresolved calls", &classes.lookup_blockers)?;
             if classes.framework_calls > 0 {
                 writeln!(
                     out,
@@ -123,6 +141,24 @@ impl Coverage<'_> {
                     "  Blade templates · bounded {} · unresolved {}",
                     blade.bounded, blade.unresolved
                 )?;
+            }
+            write_blockers(
+                out,
+                "First unsupported Blade construct",
+                &classes.blade_blockers,
+            )?;
+            write_blockers(out, "Dynamic PHP", &classes.dynamic_blockers)?;
+            if !classes.indirect_markers.is_empty() {
+                let markers = &classes.indirect_markers;
+                write!(
+                    out,
+                    "    Indirect lookup words · {}",
+                    markers[..markers.len().min(3)].join(", ")
+                )?;
+                if markers.len() > 3 {
+                    write!(out, " and {} more", markers.len() - 3)?;
+                }
+                writeln!(out)?;
             }
             for reason in &classes.withheld {
                 writeln!(out, "  Class candidates withheld · {reason}")?;

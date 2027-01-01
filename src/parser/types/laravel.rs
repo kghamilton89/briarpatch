@@ -344,12 +344,6 @@ pub(super) fn data_operation(
     call: &super::Call,
     args: &[Arg<'_, '_>],
 ) -> Option<String> {
-    if args
-        .iter()
-        .any(|a| a.name.is_some() || !matches!(a.kind, ArgKind::Value(_)))
-    {
-        return None;
-    }
     let scoped = call.operator.is_scoped();
     let owner = match &call.receiver {
         Receiver::Named { name } => name,
@@ -358,6 +352,15 @@ pub(super) fn data_operation(
     }
     .to_ascii_lowercase();
     let method = call.name.as_ref()?.to_ascii_lowercase();
+    if scoped && owner == r"illuminate\database\eloquent\casts\attribute" && method == "make" {
+        return accessor_closures(args).then_some(owner);
+    }
+    if args
+        .iter()
+        .any(|a| a.name.is_some() || !matches!(a.kind, ArgKind::Value(_)))
+    {
+        return None;
+    }
     let first = unwrapped(args.first()?.value()?);
     let known = match (scoped, owner.as_str(), method.as_str()) {
         (
@@ -393,7 +396,10 @@ pub(super) fn data_operation(
                     super::classes::named_class_constant(names, items[0].value())
                         && matches!(unwrapped(items[1].value()).kind, ExprKind::String(_))
                 }
-                _ => super::classes::named_class_constant(names, action),
+                _ => {
+                    super::classes::named_class_constant(names, action)
+                        || actions::literal_controller(action)
+                }
             }
         }
         (
@@ -405,10 +411,42 @@ pub(super) fn data_operation(
             | r"filament\forms\components\textinput"
             | r"filament\forms\components\datepicker"
             | r"filament\actions\action"
+            | r"filament\actions\testing\testaction"
+            | r"filament\forms\components\textarea"
+            | r"filament\infolists\components\repeatableentry"
+            | r"filament\tables\filters\ternaryfilter"
+            | r"filament\schemas\components\view"
             | r"filament\schemas\components\section",
             "make",
         ) => args.len() == 1 && matches!(first.kind, ExprKind::String(_)),
+        (true, r"filament\schemas\components\grid", "make") => {
+            args.len() == 1 && matches!(first.kind, ExprKind::Int(_))
+        }
         _ => false,
     };
     known.then_some(owner)
+}
+
+// Accessors may contain nested container lookups. The visitor still walks
+// each closure body, including both sides of a get/set pair.
+fn accessor_closures(args: &[Arg<'_, '_>]) -> bool {
+    let mut get = false;
+    let mut set = false;
+    for arg in args {
+        match arg.name.as_ref().map(|name| name.parts_slice()) {
+            Some(["get"]) if !get => get = true,
+            Some(["set"]) if !set => set = true,
+            _ => return false,
+        }
+        let ArgKind::Value(value) = &arg.kind else {
+            return false;
+        };
+        if !matches!(
+            unwrapped(value).kind,
+            ExprKind::Closure(_) | ExprKind::ArrowFunction(_)
+        ) {
+            return false;
+        }
+    }
+    get || set
 }

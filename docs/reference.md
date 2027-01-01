@@ -579,7 +579,11 @@ The same call on an unknown receiver still withholds candidates.
 `coverage.classes.framework_calls` counts calls that would otherwise be
 unresolved. These include recognised query builder and collection reads,
 factory and validation calls, cache reads and route registrations with
-explicit controllers or closures. With `filament/filament` installed as a
+explicit controllers or closures. Literal `RateController@index` actions
+also qualify, including a literal `uses` array with an optional string
+`as` key. The controller suffix already places the type outside review.
+Eloquent `Attribute::make` accepts named `get` and `set` closures here.
+With `filament/filament` installed as a
 root requirement, selected component factories such as `TextColumn::make('price')`
 also qualify. Briarpatch checks the resolved type and arguments. Local
 definitions or subclasses can invalidate a match. A nested `app($id)`
@@ -593,11 +597,35 @@ never compiles or runs them. They still count as ignored in the PHP scan.
   `{{ app(\App\Billing\Rate::class) }}` and
   `@inject('rate', 'App\Billing\Rate')`. A matching class name keeps that
   class uncertain. These text matches cannot establish runtime use.
+  Simple property paths, nullsafe reads, integer offsets and single-quoted
+  identifier keys are supported, including `{{ $item['owner']?->name }}`.
+- Supported blocks include balanced `@if`, `@elseif`, `@else`, `@unless`,
+  `@isset` and `@foreach` with simple variable paths. Conditions can use
+  a single negation except in `@isset`. Loops can bind a key and value.
+  Simple comments and literal layout names in `@extends`, `@section`
+  and `@yield` are recognised. An inline section can contain a plain
+  single-quoted title or a variable path.
 - `unresolved` includes other directives, component tags, raw PHP, dynamic
   expressions, malformed echoes and non-UTF-8 views. One such file can
   withhold all class candidates. Excluded files and symlinks remain unread
   and can independently withhold results. A read error makes the scan
   incomplete.
+
+#### Why class candidates were withheld
+
+Read `coverage.classes.withheld` first. The terminal shows up to three
+common categories per group. Review JSON includes the full breakdown.
+
+| Field in `coverage.classes` | What it counts |
+| --- | --- |
+| `lookup_blockers` | Each unresolved possible container call once. Groups distinguish helper calls, instance and static methods, and unconfirmed framework matches. The sum equals `container_calls.unresolved`. |
+| `blade_blockers` | The first unsupported construct per unresolved view. The sum equals `blade_templates.unresolved`. Resolving one construct can reveal another in the same file. |
+| `dynamic_blockers` | Unbounded class operands, dynamic functions and dynamic method names. A single expression can contribute multiple kinds of evidence. |
+| `indirect_markers` | Distinct words such as `class_exists` that suggest indirect use. Strings and comments can match. The list gives no invocation counts. |
+
+A large group like `instance_get` describes what the analyser could not
+resolve. It does not measure unused classes or require application changes.
+Keep possible callers in scope when investigating.
 
 ### Give a review to a coding agent
 
