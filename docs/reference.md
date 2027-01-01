@@ -124,7 +124,11 @@ briarpatch audit --base origin/main --format json
 
 Compare the current directory, including untracked PHP, to the same directory
 at a local Git commit. The default is HEAD. Select the actual comparison
-commit for a pull request. The command reads Git blobs without checking
+commit for a pull request. A clean Git status can still leave generated
+PHP in scope. If an audit against HEAD reports unexpected changes,
+[check the scan scope](#exclude-files) before enabling a CI gate.
+
+The command reads Git blobs without checking
 out files. It applies the current function limits to both sides, using
 suggested limits if there is no configuration. It requires a function rule.
 
@@ -321,6 +325,20 @@ briarpatch --exclude build/stubs --format json
 Repeat `--exclude` to skip additional files or directories. The overview adds
 these paths to any saved exclusions for this run only. By contrast,
 `--path src` still scans the selected project and filters the display.
+
+Git ignore rules do not control discovery. For example, compiled views and
+cached PHP can dominate a local report even when CI starts from a clean
+checkout. Inspect those directories for source files first. From a Laravel
+project root, compare the default overview with this run.
+
+```sh
+briarpatch --exclude storage/framework/views --exclude storage/framework/cache
+```
+
+If both directories contain only generated files, save those project-relative
+paths in `exclude` to apply the same scope to local checks and CI. The
+`audit` command reads the saved paths for both sides of the comparison.
+New PHP files outside the exclusions still count.
 
 On a new project, preview with `briarpatch init --exclude build/stubs --dry-run`.
 Remove `--dry-run` to create the file. If you already have a

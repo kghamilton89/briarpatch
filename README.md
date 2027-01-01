@@ -90,10 +90,7 @@ return $verified && !$blocked;
 For [Composer](docs/composer.md), use `vendor/bin/briarpatch` wherever
 these examples say `briarpatch`.
 
-**Using beta.3?** Run `briarpatch review .` for advisory findings and
-[configure limits](#function-health) for health checks. The combined
-overview below requires beta.4. To try it from this checkout, build with
-`cargo build --locked --release` and use the binary in `target/release`.
+Run the combined overview with beta.4 or later.
 
 ```sh
 briarpatch
@@ -245,13 +242,13 @@ With [Rust and Cargo](https://rustup.rs/) installed, run this command to
 install the same build as the [GitHub Action](docs/ci.md).
 
 ```sh
-cargo install --locked --git https://github.com/kghamilton89/briarpatch --rev 6834d31425512a2d854f6172b14397ae7e196c3b briarpatch
+cargo install --locked --git https://github.com/kghamilton89/briarpatch --rev c61ae9c6e4ef6438d0bcb1ceb3d793b673689477 briarpatch
 ```
 
-Run `briarpatch --version` to confirm `0.9.0-beta.3`. The build downloads
+Run `briarpatch --version` to confirm `0.9.0-beta.4`. The build downloads
 dependencies. Scans run offline.
 
-Prefer a prebuilt binary? [Download the release](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.3)
+Prefer a prebuilt binary? [Download the release](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.4)
 and [verify it](docs/verify.md) before unpacking it. You can also install
 with [Composer](docs/composer.md).
 
