@@ -69,11 +69,23 @@ for group in report["priorities"][:5]:
     if "review" in group:
         print(report["review"]["findings"][group["review"]])
     else:
+        if "enclosing_symbol" in group:
+            print("Inside", group["enclosing_symbol"])
+        if "related_duplication" in group:
+            link = group["related_duplication"]
+            copies = report["findings"][link["finding"]]["evidence"]
+            other = copies[link["other_copy"]]
+            print("Shared code with", other["path"], other["line"])
         for index in group["findings"]:
             item = report["findings"][index]
             at = item["evidence"][group["primary_copy"]] if "primary_copy" in group else item
             print(at["path"], at["line"], item["rule"], item["score"], item["limit"])
 ```
+
+Development builds after beta.4 may include the enclosing method or
+function and one related duplicate group. Inspect both copies before
+suggesting a shared implementation. Count the duplicate finding once,
+even if both complexity groups link to it.
 
 Return to the original evidence for details. Compare scores with
 `briarpatch audit --base origin/main` when the revision exists locally.
