@@ -36,7 +36,18 @@ struct Overview<'a> {
 }
 
 mod rank;
+mod related;
 use rank::{Group, location, note, rank};
+
+fn display_name(f: &Violation) -> String {
+    if f.rule == "duplication" {
+        format!("{} copies", f.evidence.len())
+    } else if let Some(owner) = &f.enclosing_symbol {
+        format!("{} in {}", single_line(&f.symbol), single_line(owner))
+    } else {
+        single_line(&f.symbol)
+    }
+}
 
 impl Report {
     pub fn overview(root: &Path, options: &Options, out: &mut impl Write) -> io::Result<ExitCode> {
@@ -324,15 +335,13 @@ impl Overview<'_> {
                     Group::Findings {
                         findings: ids,
                         primary_copy,
+                        related_duplication,
                         source,
+                        ..
                     } => {
                         let f = &self.findings[ids[0]];
                         let (path, line) = location(f, *primary_copy);
-                        let name = if f.rule == "duplication" {
-                            format!("{} copies", f.evidence.len())
-                        } else {
-                            single_line(&f.symbol)
-                        };
+                        let name = display_name(f);
                         writeln!(out, "{bold}{name}{reset}  {}:{line}", single_line(path))?;
                         let scores = ids
                             .iter()
@@ -352,6 +361,18 @@ impl Overview<'_> {
                             scores.join(" · "),
                             source.label()
                         )?;
+                        if let Some(link) = related_duplication
+                            && let Detail::Copy { path, line, .. } =
+                                &self.findings[link.finding].evidence[link.other_copy]
+                        {
+                            let other = &self.findings[link.other_finding];
+                            writeln!(
+                                out,
+                                "      ↳ Shared code with {}  {}:{line}",
+                                display_name(other),
+                                single_line(path)
+                            )?;
+                        }
                         if f.rule == "duplication"
                             && !options.verbose
                             && let Some((other, at)) = f.evidence.iter().find_map(|e| match e {
