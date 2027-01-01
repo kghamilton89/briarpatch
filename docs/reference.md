@@ -549,6 +549,32 @@ object still covers functions and private methods only.
   scan cannot see runtime data, vendor callers, custom loaders or arbitrary
   non-PHP configuration. Never delete a class solely on this evidence.
 
+#### Public method name evidence
+
+In development builds after beta.4, the same option adds
+`coverage.classes.public_methods`. This measures how often a name appears.
+Public methods remain in `coverage.unreviewed.public_methods` for dead-code
+analysis. This evidence never produces findings or changes the exit code.
+
+For eligible classes with references outside ordinary tests, `examined`
+counts public methods with bodies and ASCII names other than `__*`.
+Each contributes to one group.
+
+- `other_mentions` counts names seen again anywhere in the scanned text,
+  ignoring case. This includes tests, comments and unrelated methods.
+  A second mention does not establish a call.
+- `locations` lists declarations with no other spelling observed. Only
+  instance methods on final classes with one explicit construction outside
+  tests, no other indexed class references and exactly two short class
+  name occurrences qualify. The terminal shows the first five.
+- `uncertain` counts the remaining names. Check `withheld` for project-wide
+  reasons. Class review blockers, possible callbacks, array literals,
+  computed strings and reflection can suppress all locations, even when
+  unrelated to the class.
+
+Check configuration, runtime dispatch and external consumers independently.
+A method listed here can still be live.
+
 #### Direct references under tests/
 
 Development builds after beta.4 include a separate list in

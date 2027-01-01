@@ -28,6 +28,11 @@ registration before proposing removal. For class findings marked
 `non_final`, check for external subclasses and generated proxies. The
 `coverage.classes.non_final` count is included in the review totals.
 
+Keep [public method name evidence](reference.md#public-method-name-evidence)
+separate from findings. Report withheld counts and reasons. A single
+spelling cannot establish that a method is unused. Never recommend removal
+based on this list.
+
 Report [test reference locations](reference.md#direct-references-under-tests)
 separately from unused-code findings. Check whether a test utility or UAT
 runner intentionally consumes the class. A class listed in

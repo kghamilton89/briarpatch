@@ -715,6 +715,20 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
         super::check_depth(self.depth, self.map, expr.span)?;
         self.depth += 1;
         let outer = self.scope;
+        // Stored arrays and computed strings may later reach a callback
+        // boundary outside the scan. Only gate public method name evidence.
+        if let Some(review) = &mut self.class_review {
+            review.computed_callback |= match &expr.kind {
+                ExprKind::Array(_) | ExprKind::InterpolatedString(_) => true,
+                // Escapes can hide a method name from the raw word index.
+                ExprKind::String(text) => {
+                    text.as_bytes().contains(&b'\\')
+                        || expr.span.len() as usize != text.as_bytes().len() + 2
+                }
+                ExprKind::Binary(op) => op.op == BinaryOp::Concat,
+                _ => false,
+            };
+        }
         self.expression_class(expr);
         self.observe_binding(expr);
         self.observe_table_access(expr);
