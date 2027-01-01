@@ -4,6 +4,7 @@ use super::{
     Collector, Expr, ExprKind, NameContext, NamePattern, NameResolver, Receiver, ResolvedName,
     callbacks, name_pattern, unwrapped,
 };
+use crate::symbols::methods::ContainerRequest;
 use php_ast::{
     Arg, ArgKind, AssignOp, BinaryOp, Block, BuiltinType, CallableCreateKind, CatchClause,
     MethodCallExpr, Param, Span, Stmt, StmtKind, TypeHintKind, UnaryPrefixOp,
@@ -88,7 +89,7 @@ impl Collector<'_> {
         // Named functions and methods have their own locals. A closure
         // may already have captured a variable by reference.
         if let Body::Named(block) = body {
-            uses.seed_locals(block, review_private.then_some(self));
+            uses.seed_locals(block, self);
         }
         for (index, param) in params.iter().enumerate() {
             let Some(name) = param.name.as_str() else {
@@ -273,7 +274,7 @@ impl Collector<'_> {
             return review_private.then(|| Binding::closure(param.name.span));
         }
         Some(Binding::Object {
-            receiver: Receiver::Parameter { name: class },
+            receiver: ObjectSource::Known(Receiver::Parameter { name: class }),
             assignment: None,
             receivers: Vec::new(),
         })
@@ -310,6 +311,14 @@ struct Assignment<'a> {
     value: &'a Expr<'a, 'a>,
 }
 
+// Only Known receivers participate in ordinary method lookup. A service
+// request can supply a separate hint even when its local is stable.
+#[derive(Clone)]
+pub(super) enum ObjectSource {
+    Known(Receiver),
+    Service(Box<ContainerRequest>),
+}
+
 enum Binding<'a> {
     Callable(Vec<u32>),
     Callback {
@@ -335,7 +344,7 @@ enum Binding<'a> {
         calls: Vec<u32>,
     },
     Object {
-        receiver: Receiver,
+        receiver: ObjectSource,
         assignment: Option<Span>,
         receivers: Vec<u32>,
     },
@@ -445,12 +454,12 @@ impl<'a> Uses<'a> {
     // Collect candidates before checking the whole body for conflicting
     // uses, including aliases made before the block. Only seed assignments
     // directly in a statement list, never a bare single-statement branch.
-    fn seed_locals(&mut self, body: &'a Block<'_, '_>, scope: Option<&Collector<'_>>) {
+    fn seed_locals(&mut self, body: &'a Block<'_, '_>, collector: &Collector<'_>) {
         let mut pending = Vec::new();
-        self.seed_block(body, scope, true, &mut pending);
+        self.seed_block(body, Some(collector), &mut pending);
         while let Some(stmt) = pending.pop() {
             match &stmt.kind {
-                StmtKind::Block(block) => self.seed_block(block, None, false, &mut pending),
+                StmtKind::Block(block) => self.seed_block(block, None, &mut pending),
                 StmtKind::If(branch) => {
                     pending.push(branch.then_branch);
                     pending.extend(branch.elseif_branches.iter().map(|b| &b.body));
@@ -469,25 +478,18 @@ impl<'a> Uses<'a> {
         &mut self,
         block: &'a Block<'a, 'a>,
         scope: Option<&Collector<'_>>,
-        top_level: bool,
         pending: &mut Vec<&'a Stmt<'a, 'a>>,
     ) {
         for stmt in block.stmts.iter() {
             if let StmtKind::Expression(expr) = &stmt.kind {
-                self.seed_assignment(expr, block.span.end, scope, top_level);
+                self.seed_assignment(expr, block.span.end, scope);
             } else {
                 pending.push(stmt);
             }
         }
     }
 
-    fn seed_assignment(
-        &mut self,
-        expr: &'a Expr<'a, 'a>,
-        end: u32,
-        scope: Option<&Collector<'_>>,
-        top_level: bool,
-    ) {
+    fn seed_assignment(&mut self, expr: &'a Expr<'a, 'a>, end: u32, scope: Option<&Collector<'_>>) {
         let ExprKind::Assign(assign) = &expr.kind else {
             return;
         };
@@ -502,15 +504,20 @@ impl<'a> Uses<'a> {
         let value = assign.value;
         // Only a standalone assignment in the outer statement list
         // necessarily runs before later uses in this function.
-        if top_level
-            && let ExprKind::New(new) = &unwrapped(value).kind
-            && let ExprKind::Name(class) = &new.class.kind
-            && let ResolvedName::Fqn(target) = self.names.resolve_name(class, NameContext::Class)
-        {
+        let source = scope.and_then(|collector| match &unwrapped(value).kind {
+            ExprKind::New(new) if let ExprKind::Name(class) = &new.class.kind => collector
+                .type_name(class)
+                .map(|name| ObjectSource::Known(Receiver::Local { name })),
+            _ => collector
+                .container_request(value)
+                .map(ObjectSource::Service),
+        });
+        let scope = scope.filter(|_| self.track_method_names);
+        if let Some(receiver) = source {
             self.bindings.insert(
                 name,
                 Binding::Object {
-                    receiver: Receiver::Local { name: target },
+                    receiver,
                     assignment: Some(expr.span),
                     receivers: Vec::new(),
                 },

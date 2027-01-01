@@ -5,7 +5,7 @@ use crate::symbols::{Site, callables::Function};
 use serde::Serialize;
 use std::collections::HashSet;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct ContainerRequest {
     helper: &'static str,
     requested: String,

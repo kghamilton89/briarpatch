@@ -25,7 +25,7 @@ use crate::symbols::{
     ClassUse, Declaration, Kind, Link, Relation, Resolution,
     private::{Hints, NamePattern},
 };
-use bindings::Body;
+use bindings::{Body, ObjectSource};
 use php_ast::{
     Arg, ArgKind, BinaryOp, CallableCreateKind, ClassDecl, ClassMember, ClassMemberKind,
     EnumMember, EnumMemberKind, Expr, ExprKind, Ident, IncludeKind, MagicConstKind, MethodDecl,
@@ -127,7 +127,7 @@ struct Collector<'a> {
     instances: instances::Instances,
     tables: tables::Tables,
     bound_closures: HashMap<u32, bound::BoundScope>,
-    object_receivers: HashMap<u32, Receiver>,
+    object_receivers: HashMap<u32, ObjectSource>,
     property_types: HashMap<usize, HashMap<String, String>>,
 }
 
@@ -366,11 +366,10 @@ impl Collector<'_> {
                     .and_then(|i| self.parsed.types[i].name.clone());
                 Receiver::This { scope }
             }
-            ExprKind::Variable(_) => self
-                .object_receivers
-                .get(&object.span.start)
-                .cloned()
-                .unwrap_or(Receiver::Dynamic),
+            ExprKind::Variable(_) => match self.object_receivers.get(&object.span.start) {
+                Some(ObjectSource::Known(receiver)) => receiver.clone(),
+                _ => Receiver::Dynamic,
+            },
             ExprKind::PropertyAccess(access) | ExprKind::NullsafePropertyAccess(access) => {
                 self.property_receiver(access).unwrap_or(Receiver::Dynamic)
             }
@@ -449,7 +448,22 @@ impl Collector<'_> {
     fn call(&mut self, site: &php_ast::MethodCallExpr<'_, '_>, operator: Operator) {
         let receiver = self.instance_receiver(site.object);
         let mut call = self.method_use(receiver, site.method, operator);
-        call.container_candidate = self.container_request(site);
+        if matches!(call.receiver, Receiver::Dynamic)
+            && matches!(site.method.kind, ExprKind::Identifier(_))
+        {
+            let object = unwrapped(site.object);
+            // A chain can share its start offset with its first receiver.
+            // Only the variable itself can consume this site's service hint.
+            if matches!(object.kind, ExprKind::Variable(_)) {
+                if let Some(ObjectSource::Service(request)) =
+                    self.object_receivers.remove(&object.span.start)
+                {
+                    call.container_candidate = Some(request);
+                }
+            } else {
+                call.container_candidate = self.container_request(object);
+            }
+        }
         if matches!(call.receiver, Receiver::This { scope: Some(_) })
             && let Some(slots) = self.scope.owner.and_then(|i| self.callback_slots.get(&i))
             && let Some(value) = slots.argument(site)

@@ -6055,3 +6055,105 @@ class Local { public function quote() { app(self::class)->quote(); } }
             .is_none()
     );
 }
+
+#[test]
+fn assigned_laravel_services_require_stable_local_receivers() {
+    let root =
+        std::env::temp_dir().join(format!("briarpatch-assigned-container-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("calls.php"),
+        r"<?php namespace Shop;
+use Domain\Rate as Price;
+use function resolve as service;
+function example() {
+    $rate = app(Price::class);
+    $rate->quote();
+    ($rate)?->quote()->next();
+    $rate->missing();
+    $rate->hidden();
+    $rate->quote(...);
+}
+class Caller {
+    function run() {
+        $rate = (service(Price::class));
+        return $rate->QUOTE();
+    }
+}
+function changed() { $x = app(Price::class); $x->quote(); $x = other(); }
+function escape() { $x = app(Price::class); replace($x); $x->quote(); }
+function branch($ok) { if ($ok) { $x = app(Price::class); } $x->quote(); }
+function early() { $x->quote(); $x = app(Price::class); }
+function aliasing() { $y =& $x; $x = app(Price::class); $x->quote(); }
+function capture() { $x = app(Price::class); $f = function() use (&$x) {}; $x->quote(); }
+function parameter($x) { $x = app(Price::class); $x->quote(); }
+function unknown($type) { $x = app($type); $x->quote(); }
+function computed($m) { $x = app(Price::class); $x->$m(); }
+function overwrite($args) { $x = app(Price::class); extract($args); $x->quote(); }
+function factory() { $x = \Custom\app(Price::class); $x->quote(); }
+function nested() { $x = app(Price::class); return fn() => $x->quote(); }
+function multiple() { $x = app(Price::class); $x = resolve(Price::class); $x->quote(); }
+function unbound() { $x = app(Price::class); unset($x); $x->quote(); }
+function exception() { $x = app(Price::class); try {} catch (\Exception $x) {} $x->quote(); }
+function copy() { $x = app(Price::class); $other = $x; $other->quote(); }
+function reference() { $x = app(Price::class); $alias =& $x; $x->quote(); }
+$x = app(Price::class); $x->quote();
+$f = function () { $x = app(Price::class); $x->quote(); };
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("rate.php"),
+        r"<?php namespace Domain;
+class Rate { public function quote() {} private function hidden() {} public function next() {} }",
+    )
+    .unwrap();
+    let plain = symbols(&root, 0);
+    let review = review_json(&root, 0);
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    let after = review_json(&root, 0);
+    fs::write(
+        root.join("shadow.php"),
+        r"<?php namespace Shop; function app($id) {}",
+    )
+    .unwrap();
+    let shadow = symbols(&root, 0);
+    fs::write(root.join("shadow.php"), "<?php if (").unwrap();
+    let broken = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+    let linked = |r: &serde_json::Value| {
+        r["instance_calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c.get("container_candidate").is_some())
+            .map(|c| c["line"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(linked(&report), [6, 7, 15]);
+    assert_eq!(linked(&shadow), [15]);
+    assert!(linked(&plain).is_empty() && linked(&broken).is_empty());
+    assert_eq!(review["findings"], after["findings"]);
+    for c in report["instance_calls"].as_array().unwrap() {
+        assert_eq!(c["status"], "dynamic", "{c}");
+        assert_eq!(c["receiver"]["kind"], "dynamic");
+        if let Some(hint) = c.get("container_candidate") {
+            assert_eq!(hint["requested"], r"Domain\Rate");
+            assert_eq!(
+                hint["helper"],
+                if c["line"] == 15 { "resolve" } else { "app" }
+            );
+            assert_eq!(
+                report["symbols"][hint["target"].as_u64().unwrap() as usize]["methods"]
+                    [hint["method"].as_u64().unwrap() as usize]["name"],
+                "quote"
+            );
+            assert!(c["name"].as_str().unwrap().eq_ignore_ascii_case("quote"));
+        }
+    }
+}
