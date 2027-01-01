@@ -583,6 +583,19 @@ explicit controllers or closures. Literal `RateController@index` actions
 also qualify, including a literal `uses` array with an optional string
 `as` key. The controller suffix already places the type outside review.
 Eloquent `Attribute::make` accepts named `get` and `set` closures here.
+
+For example, `DB::table('items')->whereNull('deleted_at')->get(['id'])`
+reads columns. Review follows selected query builder methods from Laravel’s
+imported `DB` facade (`table` or `query`) or a known
+`Illuminate\Database\Query\Builder`. Arguments must be positional.
+A custom scope, `when()`, or an arbitrary model’s `query()` leaves the
+receiver uncertain. A local subclass, replacement or mock such as
+`DB::swap($custom)` or `DB::shouldReceive('table')` can invalidate facade
+matches across the scan, including when it appears in a test.
+`lookup_blockers.database_override` counts the affected query reads.
+Runtime configuration can still change the database service outside the
+scanned code.
+
 Collection and cache reads can include a positional default such as
 `Cache::get($key, false)` or `$items->get($key, fn () => [])`. An unknown
 default variable still blocks candidates.

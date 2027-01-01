@@ -2,6 +2,7 @@
 //! are available once all files have been scanned.
 mod actions;
 mod policies;
+mod queries;
 use super::{
     Collector, Expr, ExprKind, NameContext, NameResolver, Operand, Receiver, Reference,
     ResolvedName, identifier, include_operand, unwrapped,

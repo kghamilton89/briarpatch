@@ -461,7 +461,8 @@ impl Collector<'_> {
                 call.callback_input = CallbackInput::Forwarded;
             }
         }
-        self.class_method_lookup(&call, &site.args);
+        let query = self.query_read(&call, site.object, &site.args);
+        self.class_method_lookup(&call, &site.args, query);
         self.parsed.calls.push(call);
     }
 

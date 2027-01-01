@@ -59,7 +59,7 @@ impl Collector<'_> {
         {
             self.callback_parameter(args, "Closure::fromCallable", None, 0);
         }
-        self.class_method_lookup(&call, args);
+        self.class_method_lookup(&call, args, None);
         self.parsed.calls.push(call);
     }
 

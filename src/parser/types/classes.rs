@@ -77,7 +77,7 @@ impl Collector<'_> {
                     n.name.eq_ignore_ascii_case("app") || n.name.eq_ignore_ascii_case("resolve")
                 }) =>
             {
-                container_lookup(review, &self.names, args, None)
+                container_lookup(review, &self.names, args, None, None)
             }
             Reference::Dynamic { .. }
                 if super::factories::literal(target)
@@ -92,7 +92,12 @@ impl Collector<'_> {
         }
     }
 
-    pub(super) fn class_method_lookup(&mut self, call: &Call, args: &[Arg<'_, '_>]) {
+    pub(super) fn class_method_lookup(
+        &mut self,
+        call: &Call,
+        args: &[Arg<'_, '_>],
+        query: Option<&'static str>,
+    ) {
         let Some(review) = &mut self.class_review else {
             return;
         };
@@ -101,7 +106,7 @@ impl Collector<'_> {
             return;
         };
         if container_method(name) {
-            container_lookup(review, &self.names, args, Some(call));
+            container_lookup(review, &self.names, args, Some(call), query);
         }
     }
 
@@ -190,6 +195,7 @@ fn container_lookup(
     names: &NameResolver,
     args: &[Arg<'_, '_>],
     method: Option<&Call>,
+    query: Option<&'static str>,
 ) {
     let bounded = match args {
         [] => true,
@@ -218,8 +224,9 @@ fn container_lookup(
     };
     if bounded {
         review.container_calls.bounded += 1;
-    } else if let Some(owner) =
-        method.and_then(|call| super::laravel::data_operation(names, call, args))
+    } else if let Some(owner) = query
+        .map(str::to_owned)
+        .or_else(|| method.and_then(|call| super::laravel::data_operation(names, call, args)))
     {
         // Confirm package requirements and competing declarations after the scan.
         *review.framework.entry(owner).or_default() += 1;

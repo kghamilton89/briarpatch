@@ -12,9 +12,37 @@ use crate::{
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use xxhash_rust::xxh3::xxh3_64;
+
+pub(crate) const DB_FACADE: &str = r"illuminate\support\facades\db";
+pub(crate) const QUERY_BUILDER: &str = r"illuminate\database\query\builder";
+
+const CONNECTION: &str = r"illuminate\database\connection";
+const MANAGER: &str = r"illuminate\database\databasemanager";
+
+fn replaces_database(call: &super::methods::Call) -> bool {
+    use super::methods::Receiver;
+    let (Receiver::Named { name }, Some(method)) = (&call.receiver, &call.name) else {
+        return false;
+    };
+    if name.eq_ignore_ascii_case(DB_FACADE) || name.eq_ignore_ascii_case(MANAGER) {
+        [
+            "swap",
+            "extend",
+            "macro",
+            "mixin",
+            "shouldReceive",
+            "partialMock",
+            "spy",
+        ]
+        .iter()
+        .any(|m| method.eq_ignore_ascii_case(m))
+    } else {
+        name.eq_ignore_ascii_case(CONNECTION) && method.eq_ignore_ascii_case("resolverFor")
+    }
+}
 
 pub type Blockers = BTreeMap<&'static str, usize>;
-use xxhash_rust::xxh3::xxh3_64;
 
 #[derive(Default)]
 pub struct Evidence {
@@ -163,6 +191,12 @@ impl Evidence {
         for entry in entries {
             match &entry.outcome {
                 Outcome::Parsed(file) => {
+                    if self.framework.contains_key(DB_FACADE)
+                        && !shadowed.contains(DB_FACADE)
+                        && file.calls.iter().any(replaces_database)
+                    {
+                        shadowed.insert(DB_FACADE.to_owned());
+                    }
                     for ty in &file.types {
                         // A local definition or subclass may change the framework contract.
                         for name in ty
@@ -171,6 +205,11 @@ impl Evidence {
                             .chain(ty.relations.iter().filter_map(|r| r.name.as_ref()))
                         {
                             let key = name.to_ascii_lowercase();
+                            // DB forwards through the manager and connection before
+                            // the builder handles the rest of the chain.
+                            if matches!(key.as_str(), QUERY_BUILDER | CONNECTION | MANAGER) {
+                                shadowed.insert(DB_FACADE.to_owned());
+                            }
                             if self.framework.contains_key(&key) {
                                 shadowed.insert(key);
                             }
@@ -231,10 +270,12 @@ impl Evidence {
             {
                 review.framework_calls += count;
             } else {
-                *self
-                    .lookup_blockers
-                    .entry("unconfirmed_framework")
-                    .or_default() += count;
+                let reason = if name == DB_FACADE && shadowed.contains(name) {
+                    "database_override"
+                } else {
+                    "unconfirmed_framework"
+                };
+                *self.lookup_blockers.entry(reason).or_default() += count;
             }
         }
         self.container_calls.unresolved = self.lookup_blockers.values().sum();
