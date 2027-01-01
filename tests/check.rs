@@ -1385,3 +1385,168 @@ fn duplicate_rank_uses_the_best_matching_copy_and_keeps_source_order() {
     let filtered = String::from_utf8(p.local(&["--path", "fixtures"], 0).stdout).unwrap();
     assert!(filtered.contains("2 copies  fixtures/data.php:1"));
 }
+
+#[test]
+fn starter_separates_nested_bodies_and_property_only_constructors() {
+    let p = Project::new("starter-quality");
+    let props = (1..=8)
+        .map(|i| format!("public int $x{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    p.write(
+        "Data.php",
+        &format!("<?php class Data {{ function __construct({props}) {{}} }}"),
+    );
+    let body = "    // callback body\n".repeat(81);
+    p.write(
+        "Job.php",
+        &format!("<?php function runJob() {{\n  return wrap(function () {{\n{body}  }});\n}}"),
+    );
+    let j = p.local_json(&[], 0);
+    assert_eq!(j["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(j["findings"][0]["score"], 83);
+    p.local(&["init"], 0);
+    assert_eq!(p.json(1)["findings"], j["findings"]);
+    p.write("briarpatch.toml", "max_function_lines=80\nmax_parameters=7");
+    assert_eq!(p.json(1)["findings"].as_array().unwrap().len(), 3);
+    p.write(
+        "Data.php",
+        &format!("<?php class Data {{ function __construct({props}) {{ validate(); }} }}"),
+    );
+    p.write(
+        "briarpatch.toml",
+        "max_function_lines=3
+max_parameters=7
+ignore_nested_callable_lines=true
+ignore_promoted_constructor_parameters=true",
+    );
+    let j = p.json(1);
+    assert_eq!(j["findings"][0]["rule"], "parameters");
+    assert_eq!(j["findings"][1]["score"], 4);
+    assert_eq!(j["findings"][1]["evidence"][0]["nested_lines"], 81);
+    p.baseline(0);
+    p.against_baseline(0);
+    p.write(
+        "Job.php",
+        "<?php function runJob() {\n  return fn() =>\n    fn() =>\n      one() +\n      two();\n}",
+    );
+    let j = p.json(1);
+    assert_eq!(j["findings"][1]["score"], 4);
+    assert_eq!(j["findings"][1]["evidence"][0]["nested_lines"], 2);
+}
+
+#[test]
+fn route_registration_lowers_only_the_length_group_and_filters_label_project_totals() {
+    let p = Project::new("registration");
+    p.write("briarpatch.toml", "max_function_lines=1");
+    fs::create_dir(p.0.join("routes")).unwrap();
+    p.write(
+        "routes/web.php",
+        r"<?php use Illuminate\Support\Facades\Route as R;
+R::middleware('web')->group(function () {
+    R::get('/a', 'A')->name('a');
+    R::post('/b', 'B');
+    R::get('/c', 'C');
+});
+R::get('/handle', function () {
+    return handle();
+});",
+    );
+    let j = p.local_json(&[], 0);
+    assert_eq!(j["findings"].as_array().unwrap().len(), 2);
+    assert_eq!(j["priorities"][0]["findings"][0], 1);
+    assert_eq!(j["priorities"][1]["source"], "route_registration");
+    assert_eq!(p.json(1)["findings"], j["findings"]);
+    let out = p.local(&["--path", "missing"], 0);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("Function findings: 2") && text.contains("before filtering"));
+    assert!(text.contains("No groups match"));
+    p.write("briarpatch.toml", "max_function_lines=1\nmax_parameters=0");
+    p.write(
+        "routes/web.php",
+        r"<?php use Illuminate\Support\Facades\Route;
+Route::group([], function ($arg) {
+    Route::get('/a', 'A');
+});",
+    );
+    let filtered = p.local(&["--rule", "function-lines"], 0);
+    assert!(!String::from_utf8_lossy(&filtered.stdout).contains("route registration"));
+    for body in ["R::get('/a', 'A'); handle();", "Other::get('/a', 'A');"] {
+        p.write(
+            "routes/web.php",
+            &format!(
+                r"<?php use Illuminate\Support\Facades\Route as R;
+R::group([], function () {{
+    {body}
+}});"
+            ),
+        );
+        assert!(
+            p.local_json(&[], 0)["priorities"][0]
+                .get("source")
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn rule_exclusions_preserve_other_checks_and_apply_to_both_audit_trees() {
+    let p = Project::new("rule-scope");
+    fs::create_dir(p.0.join("history")).unwrap();
+    let code = "<?php function run($x,$y) {\n return $x + $y;\n}";
+    p.write("history/a.php", code);
+    p.write("history-live.php", &code.replace("run", "live"));
+    p.write(
+        "briarpatch.toml",
+        "max_duplicate_tokens=4\nmax_function_lines=1\nmax_parameters=1",
+    );
+    assert!(
+        p.json(1)["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["rule"] == "duplication")
+    );
+    p.git(&["init", "-q"]);
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "fixture"]);
+    let settings = "max_duplicate_tokens=4
+max_function_lines=1
+max_parameters=1
+exclude_from_duplication=['history']
+exclude_from_function_lines=['history/a.php']";
+    p.write("briarpatch.toml", settings);
+    let j = p.json(1);
+    assert_eq!(j["parsed"], 2);
+    assert_eq!(j["findings"].as_array().unwrap().len(), 3);
+    assert_eq!(j["findings"], p.local_json(&[], 0)["findings"]);
+    p.write(
+        "history/a.php",
+        &code
+            .replace("$x,$y", "$x,$y,$z")
+            .replace(" return", "\n return"),
+    );
+    let audit = p.local_json(&["audit"], 1);
+    assert_eq!(audit["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(audit["findings"][0]["previous_score"], 2);
+    // A move into scope cannot inherit a length allowance from an excluded base file.
+    fs::rename(p.0.join("history/a.php"), p.0.join("moved.php")).unwrap();
+    let moved = p.local_json(&["audit"], 1);
+    let length = moved["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "function-lines")
+        .unwrap();
+    assert_eq!(length["path"], "moved.php");
+    assert!(length.get("previous_score").is_none());
+    p.write("history/a.php", "<?php if (");
+    p.check(2);
+    for invalid in ["['../history']", "['history','history']"] {
+        p.write(
+            "briarpatch.toml",
+            &format!("max_parameters=1\nexclude_from_duplication={invalid}"),
+        );
+        p.local(&["config", "validate"], 2);
+    }
+}

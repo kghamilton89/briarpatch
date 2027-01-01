@@ -287,12 +287,17 @@ impl Overview<'_> {
                 "  Check excluded paths for callers before removing code."
             )?;
         }
+        for (rule, paths) in config.rule_exclusions() {
+            if !paths.is_empty() {
+                writeln!(out, "  Skip {rule} in {}", single_line(&paths.join(", ")))?;
+            }
+        }
         let total = self.priorities.len();
         let shown = total.min(options.top.unwrap_or(5));
         if options.path.is_some() || options.rule.is_some() {
             writeln!(
                 out,
-                "\n  Filtered view · totals above cover the selected scope"
+                "\n  Filtered view · totals above cover the full scan before filtering"
             )?;
         }
         if total == 0 {

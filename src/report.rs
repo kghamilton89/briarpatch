@@ -364,7 +364,20 @@ impl Report {
                     parsed += 1;
                     if !items.is_empty() {
                         let path = relative_path(&entry.path);
-                        findings.extend(items.into_iter().map(|f| Violation::new(&path, f)));
+                        // Classify before display filters so selecting just length
+                        // cannot demote a registration with another violation.
+                        let mut registrations = file.route_blocks;
+                        if !registrations.is_empty() {
+                            for finding in &items {
+                                if finding.rule != "function-lines" {
+                                    registrations.remove(&finding.location);
+                                }
+                            }
+                        }
+                        findings.extend(items.into_iter().map(|f| {
+                            let registration = registrations.contains(&f.location);
+                            Violation::new(&path, f, registration)
+                        }));
                     }
                 }
                 Outcome::Ignored(reason) => {
@@ -525,6 +538,8 @@ impl Report {
 
 #[derive(Serialize)]
 struct Violation {
+    #[serde(skip)]
+    route_registration: bool,
     path: String,
     line: u32,
     column: u32,
@@ -557,6 +572,8 @@ enum Detail {
     Lines {
         first: u32,
         last: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        nested_lines: Option<u32>,
     },
     Deepest {
         line: u32,
@@ -596,6 +613,7 @@ fn duplicates(tokens: &[Token], files: &[(usize, String)], limit: u32) -> Vec<Vi
             })
             .collect();
         result.push(Violation {
+            route_registration: false,
             path: path(first),
             line,
             column,
@@ -611,7 +629,7 @@ fn duplicates(tokens: &[Token], files: &[(usize, String)], limit: u32) -> Vec<Vi
 }
 
 impl Violation {
-    fn new(path: &str, finding: Finding) -> Self {
+    fn new(path: &str, finding: Finding, route_registration: bool) -> Self {
         let (line, column) = finding.location;
         let evidence = match finding.evidence {
             Evidence::Cognitive(decisions) => decisions
@@ -624,7 +642,11 @@ impl Violation {
                     nesting: d.nesting,
                 })
                 .collect(),
-            Evidence::Lines { last } => vec![Detail::Lines { first: line, last }],
+            Evidence::Lines { last, nested_lines } => vec![Detail::Lines {
+                first: line,
+                last,
+                nested_lines: (nested_lines != 0).then_some(nested_lines),
+            }],
             Evidence::Parameters => Vec::new(),
             Evidence::Nesting {
                 deepest: (line, column),
@@ -650,6 +672,7 @@ impl Violation {
             line,
             column,
             rule: finding.rule,
+            route_registration,
             symbol: finding.symbol,
             score: finding.score,
             previous_score: None,
@@ -709,8 +732,16 @@ impl Violation {
                     "  copy {}:{line}:{column}-{end_line}:{end_column}",
                     single_line(path)
                 )?,
-                Detail::Lines { first, last } => {
-                    writeln!(out, "  lines {first} through {last} inclusive")?
+                Detail::Lines {
+                    first,
+                    last,
+                    nested_lines,
+                } => {
+                    write!(out, "  lines {first} through {last} inclusive")?;
+                    if let Some(n) = nested_lines {
+                        write!(out, " minus {n} nested callable lines")?;
+                    }
+                    writeln!(out)?
                 }
                 Detail::Deepest { line, column } => {
                     writeln!(out, "  {line}:{column} deepest control flow")?

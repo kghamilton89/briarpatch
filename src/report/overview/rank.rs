@@ -26,6 +26,7 @@ pub(super) enum Group {
 #[serde(rename_all = "snake_case")]
 pub(super) enum Source {
     Project,
+    RouteRegistration,
     Test,
     Generated,
     Composer,
@@ -39,7 +40,7 @@ impl Source {
     fn level(self) -> u8 {
         match self {
             Self::Project => 1,
-            Self::Test => 2,
+            Self::Test | Self::RouteRegistration => 2,
             Self::Generated | Self::Composer => 3,
         }
     }
@@ -48,6 +49,7 @@ impl Source {
         match self {
             Self::Project => "",
             Self::Test => " · tests/fixtures",
+            Self::RouteRegistration => " · route registration",
             Self::Generated => " · generated",
             Self::Composer => " · Composer",
         }
@@ -99,7 +101,13 @@ impl<'a> Sources<'a> {
 
     fn select(&self, item: &Violation, options: &Options) -> Option<(Source, Option<usize>)> {
         if item.rule != "duplication" {
-            return matches(&item.path, options).then(|| (self.classify(&item.path), None));
+            return matches(&item.path, options).then(|| {
+                let source = match self.classify(&item.path) {
+                    Source::Project if item.route_registration => Source::RouteRegistration,
+                    other => other,
+                };
+                (source, None)
+            });
         }
         item.evidence
             .iter()

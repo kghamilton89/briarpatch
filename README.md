@@ -175,6 +175,12 @@ briarpatch check . --report-only
 This shows every finding without failing the check. If Briarpatch can't
 finish the scan, it still reports an error. See [what each rule counts](docs/reference.md#function-health).
 
+Development builds after beta.4 adjust the suggested settings for
+[nested callables](docs/reference.md#nested-callables) and property-only
+constructors. Existing configuration files keep their scoring. You can also
+[exclude paths from one rule](docs/reference.md#exclude-paths-from-one-rule)
+without removing those files from the scan.
+
 ## In pull requests
 
 In beta.4, [`briarpatch audit --base origin/main`](docs/reference.md#compare-changes)

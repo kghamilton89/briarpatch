@@ -115,6 +115,29 @@ impl Collector<'_> {
         }
     }
 
+    // A ranking hint only. Never infer a route from a filename or demote
+    // executable handlers alongside the surrounding registration block.
+    pub(super) fn route_registration(&self, expr: &Expr<'_, '_>) -> bool {
+        let mut current = unwrapped(expr);
+        while let ExprKind::MethodCall(call) = &current.kind {
+            if actions::argument(call.method, &call.args, false).is_some()
+                || identifier(call.method, "group")
+            {
+                return self.route_builder(call.object);
+            }
+            if !["name", "middleware", "where"]
+                .iter()
+                .any(|name| identifier(call.method, name))
+            {
+                return false;
+            }
+            current = unwrapped(call.object);
+        }
+        matches!(&current.kind, ExprKind::StaticMethodCall(call)
+            if (actions::argument(call.method, &call.args, true).is_some()
+                || identifier(call.method, "group")) && self.route_facade(call.class))
+    }
+
     fn route_facade(&self, class: &Expr<'_, '_>) -> bool {
         matches!(self.receiver(class), Receiver::Named { name }
             if name.eq_ignore_ascii_case(r"Illuminate\Support\Facades\Route"))

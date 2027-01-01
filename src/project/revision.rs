@@ -82,6 +82,14 @@ fn read_tree(
             continue;
         }
         let name = String::from_utf8_lossy(raw);
+        // Match rule-specific paths against the original filename just as
+        // in the working tree, even when its display form is lossy.
+        #[cfg(unix)]
+        let path = {
+            use std::os::unix::ffi::OsStrExt;
+            Path::new(std::ffi::OsStr::from_bytes(raw))
+        };
+        #[cfg(not(unix))]
         let path = Path::new(name.as_ref());
         if !header.starts_with("100")
             || !has_extension(path, "php")
@@ -112,7 +120,7 @@ fn read_tree(
         }
         entries.push(Entry {
             path: path.into(),
-            outcome: parse_source(&mut parser, &data),
+            outcome: parse_source(&mut parser, &data, path),
         });
     }
     Ok(entries)

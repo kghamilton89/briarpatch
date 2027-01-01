@@ -91,7 +91,7 @@ function load(report, name) {
       if (primary?.type !== "copy" || typeof primary.path !== "string" ||
           !Number.isInteger(primary.line)) throw new Error();
     }
-    const label = {test: "tests/fixtures", generated: "generated", composer: "Composer"};
+    const label = {test: "tests/fixtures", generated: "generated", composer: "Composer", route_registration: "route registration"};
     const suffix = Object.hasOwn(label, ref.source) ? " · " + label[ref.source] : "";
     const location = primary.path + ":" + primary.line + suffix;
     const symbol = first.symbol || (first.class ? first.class + "::" : "") + first.name;
@@ -103,13 +103,21 @@ function load(report, name) {
   if (indexed.size !== report.findings.length + report.review.findings.length) throw new Error();
   const exclusions = report.settings?.exclude ?? [];
   const matches = report.review.excluded ?? [];
-  if (![exclusions, matches].every(paths => Array.isArray(paths) &&
+  const lengthPaths = report.settings?.exclude_from_function_lines ?? [];
+  const duplicatePaths = report.settings?.exclude_from_duplication ?? [];
+  if (![exclusions, matches, lengthPaths, duplicatePaths].every(paths => Array.isArray(paths) &&
       paths.every(path => typeof path === "string"))) throw new Error();
   const scope = byId("scope");
-  scope.hidden = !exclusions.length && !matches.length;
-  scope.textContent = "Exclusions (" + matches.length + " matched) · " +
-    (exclusions.length ? exclusions : matches).join(", ") +
-    ". Check excluded files for callers and declarations.";
+  const notes = [];
+  if (exclusions.length || matches.length) {
+    notes.push("Exclusions (" + matches.length + " matched) · " +
+      (exclusions.length ? exclusions : matches).join(", ") +
+      ". Check excluded files for callers and declarations.");
+  }
+  if (lengthPaths.length) notes.push("Skip function-lines in " + lengthPaths.join(", "));
+  if (duplicatePaths.length) notes.push("Skip duplication in " + duplicatePaths.join(", "));
+  scope.hidden = !notes.length;
+  scope.textContent = notes.join(" · ");
   groups = next;
   summary = name + " · " + report.parsed + " PHP files · " + report.configuration + " limits · ";
   filter.value = "";

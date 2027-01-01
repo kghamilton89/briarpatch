@@ -143,6 +143,14 @@ impl Branches<'_> {
         function.metrics.paths.sort_by_key(|branch| branch.location);
         // Spans are half-open. The final byte belongs to the last physical line.
         function.metrics.last_line = self.map.offset_to_line_col(end - 1).line + 1;
+        // Only direct children contribute. Grandchildren are already inside
+        // their parent's span. Keep boundary lines shared with the caller.
+        if self.config.ignore_nested_callable_lines
+            && let Some(parent) = &mut self.current
+        {
+            let first = self.map.offset_to_line_col(start.start).line + 1;
+            parent.metrics.nested_lines += function.metrics.last_line.saturating_sub(first + 1);
+        }
         function.metrics.parameters = parameters;
         self.checked += 1;
         check_function(
