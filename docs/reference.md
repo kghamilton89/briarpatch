@@ -563,7 +563,10 @@ Other dynamic expressions are separate from these counts. For example,
 `new ('App\\Reports\\' . $type)()` keeps matching report classes uncertain
 while allowing review elsewhere. Briarpatch checks fixed prefixes and
 suffixes case-insensitively. A bare `new $type()` leaves every class possible.
-Reflection, skipped callers and missing entry points can still prevent
+An anonymous class such as `new class {}` declares its type inline and
+does not block unrelated candidates. Review still checks its constructor
+arguments, attributes, inheritance and body for references and dynamic
+lookups. Reflection, skipped callers and missing entry points can still prevent
 findings even when `unresolved` is zero.
 
 The default overview, ordinary review and CI checks leave this search off.

@@ -2589,6 +2589,7 @@ fn query_reads_require_an_unbroken_builder_chain() {
         r"\Illuminate\Database\DatabaseManager::macro('table', $callback);",
         r"\Illuminate\Database\Connection::resolverFor('mysql', $callback);",
         r"namespace Illuminate\Support\Facades; class DB {}",
+        r"new class extends \Illuminate\Database\Query\Builder {};",
         r"class Custom extends \Illuminate\Database\Query\Builder {}",
         r"class Custom extends \Illuminate\Database\Connection {}",
         r"class Custom extends \Illuminate\Database\DatabaseManager {}",
@@ -2720,4 +2721,52 @@ fn development_mocks_only_bound_literal_query_columns() {
         &manifest.replace(r#""App\\":"src/""#, r#""App\\":"src/","Tests\\":"tests/""#),
     );
     assert_eq!(review("['id']")["candidates"], 0);
+}
+
+#[test]
+fn anonymous_construction_keeps_nested_class_evidence_without_a_dynamic_lookup() {
+    let p = internal_project("anonymous-construction");
+    p.write(
+        "src/Internal/Spare.php",
+        r"<?php namespace App\Internal; final class Spare {}",
+    );
+    p.write("caller.php", "<?php new class {};");
+    let plain = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(plain["coverage"]["classes"]["candidates"], 2);
+    let review = |expr: &str| {
+        p.write(
+            "caller.php",
+            &format!(r"<?php use App\Internal\OldRate as Rate; {expr};"),
+        );
+        p.local_json(CLASS_REVIEW, 0)
+    };
+    for expr in [
+        "new class(new Rate()) { public function __construct($rate) {} }",
+        "new class { public function price(Rate $rate) {} }",
+        "new #[Rate] class {}",
+        "new class { public function create() { return new class {
+            public function rate() { return new Rate(); }
+        }; } }",
+    ] {
+        let r = review(expr);
+        let c = &r["coverage"]["classes"];
+        assert_eq!(c["dynamic_blockers"], serde_json::json!({}), "{expr}: {c}");
+        assert_eq!(c["referenced"], 1, "{expr}");
+        assert_eq!(c["candidates"], 1, "{expr}");
+        assert_eq!(r["findings"][0]["name"], r"App\Internal\Spare");
+    }
+    for expr in [
+        "new class(new $type()) {}",
+        "new class { public function run() { return new $type(); } }",
+        "new class {}; new $type()",
+    ] {
+        let r = review(expr);
+        let c = &r["coverage"]["classes"];
+        assert_eq!(c["dynamic_blockers"]["class_operand"], 1, "{expr}: {c}");
+        assert_eq!(c["candidates"], 0);
+    }
+    let r = review("new class(app($id)) {}");
+    let c = &r["coverage"]["classes"];
+    assert_eq!(c["lookup_blockers"]["helper"], 1);
+    assert_eq!(c["candidates"], 0);
 }
