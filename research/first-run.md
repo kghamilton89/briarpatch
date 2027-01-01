@@ -54,10 +54,12 @@ Three warm text runs took 6.08, 5.62 and 6.80 seconds on macOS arm64.
 Peak resident memory measured with `wait4` ranged from 389 to 553 MiB.
 These measurements include process startup and output redirected to a file.
 
-Two of the first five groups are Composer support files copied across
-applications. This is worth checking in future ranking changes. Keep
-those matches available and verify any change to their priority against
-a project with real application code in similarly named directories.
+At e182f9c, two of the first five groups were Composer support files and
+one was a test data provider. Prioritising project code kept the missing
+method at the top and surfaced the schema migration, sharing backend,
+server registration and mail search. All 2,141 groups remained available,
+including 987 test or fixture groups and 72 Composer groups. The first
+five on Laravel and Firefly III stayed the same.
 
 ### Repeat the large-project check
 

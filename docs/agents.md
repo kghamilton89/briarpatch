@@ -32,7 +32,8 @@ for group in report["priorities"][:5]:
     else:
         for index in group["findings"]:
             item = report["findings"][index]
-            print(*(item[k] for k in ("path", "line", "rule", "score", "limit")))
+            at = item["evidence"][group["primary_copy"]] if "primary_copy" in group else item
+            print(at["path"], at["line"], item["rule"], item["score"], item["limit"])
 ```
 
 Return to the original evidence for details. Compare scores with

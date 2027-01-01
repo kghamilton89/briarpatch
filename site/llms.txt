@@ -18,6 +18,8 @@ when present. Excluded files cannot supply callers or declarations. Keep
 the requested scope on errors unless the user approves narrowing it.
 Read the first five `priorities`. Resolve each group's `findings` indexes into
 `findings` or its `review` index into `review.findings`. Index zero is valid.
+For a duplicate with `primary_copy`, start at that index in the finding's
+`evidence` array. The optional group `source` label explains reading order.
 Inspect source before recommending changes. Use `briarpatch explain <rule>`
 for scoring context. If priorities are absent, `start_here` refers only to
 the first suggested health or duplication finding.

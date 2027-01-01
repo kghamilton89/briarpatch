@@ -32,11 +32,25 @@ each advisory finding gets its own row. The review uses
 [extensionless PHP commands](symbols.md#scope) as caller evidence only.
 
 1. Check missing method and missing Laravel action references first.
-2. Review functions and duplicates by their largest proportional excess over
-   a limit. Divide the excess by at least one, rounding down to thousandths.
-   More triggered rules break a tie, then source order.
+2. Review function and duplicate groups in project code first, followed by
+   tests and fixtures, then generated files and Composer support classes.
+   Within each level, rank by the largest excess divided by the limit
+   (using one for a zero limit), rounded down to thousandths. More triggered
+   rules break a tie, then source order.
 3. Review unresolved Laravel inheritance, then possible unused code. Verify
    external callers, dynamic dispatch and framework hooks before editing.
+
+Briarpatch recognises whole directory names `tests` and `fixtures` without
+regard to case. A leading PHP comment line starting with `@generated` or
+a Composer generation header marks generated code. Composer support files
+must have both the expected path ending (`composer/ClassLoader.php` or
+`composer/InstalledVersions.php`) and the corresponding fully qualified class.
+Other code, including migrations and directories named `Testing`, retains
+normal priority. These are hints about where to start reading.
+
+A duplicate uses the highest-priority matching copy. Use `--path tests`
+to focus on copies in that tree. Missing references still come first,
+including in tests. No files are skipped by these ranking rules.
 
 Within a level, the first five slots favour different files. The rest keep
 their ranked order. This is a reading order. Enforcement uses the project
@@ -89,6 +103,10 @@ the `overview` object includes these fields.
 - `priorities` gives the full reading order. Each group contains either
   `{"findings":[1,2]}` pointing into `findings`, or `{"review":0}` pointing into
   `review.findings`. Indexes are zero-based and local to this report. An
+  optional `source` label identifies `test`, `generated` or `composer` groups.
+  For duplicate groups, `primary_copy` is the zero-based index into that
+  finding's `evidence` when the selected copy differs from the first one.
+  The original evidence always stays in source order. An
   incomplete scan returns no priorities. See [agent and editor workflows](agents.md).
 - `findings` holds all function and duplication evidence. `start_here` is a
   zero-based index into that array, or null. `exceptions` reports reviewed limits.

@@ -80,7 +80,7 @@ impl Report {
         let complete = report.errors.is_empty();
         let review = report.review_json(false)?;
         let priorities = if complete {
-            rank(&report.findings, &review, options)
+            rank(&report, &review, options)
         } else {
             Vec::new()
         };
@@ -97,7 +97,7 @@ impl Report {
             callables: report.checked,
             lines: report.lines,
             start_here: priorities.iter().find_map(|g| match g {
-                Group::Findings(ids) => ids.first().copied(),
+                Group::Findings { findings, .. } => findings.first().copied(),
                 _ => None,
             }),
             priorities,
@@ -312,9 +312,13 @@ impl Overview<'_> {
             for (i, g) in self.priorities.iter().take(shown).enumerate() {
                 write!(out, "  {mint}{:02}{reset}  ", i + 1)?;
                 match g {
-                    Group::Findings(ids) => {
+                    Group::Findings {
+                        findings: ids,
+                        primary_copy,
+                        source,
+                    } => {
                         let f = &self.findings[ids[0]];
-                        let (path, line) = location(f, options).unwrap();
+                        let (path, line) = location(f, *primary_copy);
                         let name = if f.rule == "duplication" {
                             format!("{} copies", f.evidence.len())
                         } else {
@@ -333,7 +337,12 @@ impl Overview<'_> {
                                 )
                             })
                             .collect::<Vec<_>>();
-                        writeln!(out, "      {}", scores.join(" · "))?;
+                        writeln!(
+                            out,
+                            "      {}{dim}{}{reset}",
+                            scores.join(" · "),
+                            source.label()
+                        )?;
                         if f.rule == "duplication"
                             && !options.verbose
                             && let Some((other, at)) = f.evidence.iter().find_map(|e| match e {
@@ -351,7 +360,7 @@ impl Overview<'_> {
                             }
                         }
                     }
-                    Group::Review(j) => {
+                    Group::Review { review: j } => {
                         let item = &self.review.findings[*j];
                         let n = note(item);
                         let owner = n

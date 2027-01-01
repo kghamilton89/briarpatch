@@ -15,6 +15,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     io::{self, Write},
     path::Path,
     process::ExitCode,
@@ -43,6 +44,8 @@ pub struct Report {
     dependency_types: usize,
     #[serde(skip)]
     checked: usize,
+    #[serde(skip)]
+    generated: HashSet<String>,
     #[serde(skip)]
     lines: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -314,6 +317,7 @@ impl Report {
     pub fn from_scan(entries: Vec<Entry>, duplicate_limit: Option<u32>) -> Self {
         let mut tokens = Vec::new();
         let mut files = Vec::new();
+        let mut generated = HashSet::new();
         let mut checked = 0;
         let mut lines = 0;
         let mut parsed = 0;
@@ -328,6 +332,9 @@ impl Report {
                     if !file_tokens.is_empty() {
                         files.push((tokens.len(), relative_path(&entry.path)));
                         tokens.extend(file_tokens);
+                    }
+                    if file.generated {
+                        generated.insert(relative_path(&entry.path));
                     }
                     checked += file.checked;
                     lines += file.lines;
@@ -375,6 +382,7 @@ impl Report {
             status,
             dependency_types: 0,
             checked,
+            generated,
             lines,
             audit: None,
             parsed,

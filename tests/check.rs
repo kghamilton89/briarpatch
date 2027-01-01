@@ -1305,3 +1305,83 @@ fn excluded_callers_and_duplicate_copies_leave_the_selected_scope() {
     );
     assert_eq!(all, p.local_json(&[], 0));
 }
+
+#[test]
+fn ranking_recognises_support_code_without_hiding_source_or_changing_checks() {
+    let p = Project::new("support-ranking");
+    for dir in [
+        "tests",
+        "lib/Fixtures",
+        "pkg/composer",
+        "src/Testing",
+        "src/composer",
+    ] {
+        fs::create_dir_all(p.0.join(dir)).unwrap();
+    }
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.write(
+        "tests/Data.php",
+        "<?php class Cases { function cases($a,$b,$c,$d,$e,$f) {} }",
+    );
+    p.write(
+        "lib/Fixtures/Orders.php",
+        "<?php class Orders { function setup($a,$b,$c,$d,$e) {} }",
+    );
+    p.write(
+        "generated.php",
+        "<?php /** @generated */ class Code { function run($a,$b,$c,$d,$e,$f,$g) {} }",
+    );
+    p.write("pkg/composer/ClassLoader.php",r"<?php namespace Composer\Autoload; class ClassLoader { function load($a,$b,$c,$d,$e,$f,$g,$h) {} }");
+    p.write(
+        "src/composer/ClassLoader.php",
+        r"<?php namespace App; class ClassLoader { function load($a,$b,$c) {} }",
+    );
+    p.write(
+        "src/Testing/TestCase.php",
+        r"<?php class TestCase { function build($a,$b) { return '@generated'; } }",
+    );
+    p.write("tests/broken.php", "<?php class Order {} Order::missing();");
+    let report = p.local_json(&[], 0);
+    assert_eq!(report["findings"], p.json(1)["findings"]);
+    assert_eq!(report["review"], p.local_json(&["review"], 0));
+    let order = report["priorities"].as_array().unwrap();
+    assert_eq!(order.len(), 7);
+    assert_eq!(order[0]["review"], 0);
+    let path = |i: usize| {
+        report["findings"][order[i]["findings"][0].as_u64().unwrap() as usize]["path"]
+            .as_str()
+            .unwrap()
+    };
+    assert_eq!(path(1), "src/composer/ClassLoader.php");
+    assert_eq!(path(2), "src/Testing/TestCase.php");
+    assert_eq!(path(3), "tests/Data.php");
+    assert_eq!(path(4), "lib/Fixtures/Orders.php");
+    assert_eq!(path(5), "pkg/composer/ClassLoader.php");
+    assert_eq!(path(6), "generated.php");
+    assert_eq!(report, p.local_json(&[], 0));
+    p.write("generated.php","<?php // the @generated marker is absent\n class Code { function run($a,$b,$c,$d,$e,$f,$g) {} }");
+    let changed = p.local_json(&[], 0);
+    assert_eq!(
+        changed["findings"][changed["start_here"].as_u64().unwrap() as usize]["path"],
+        "generated.php"
+    );
+}
+
+#[test]
+fn duplicate_rank_uses_the_best_matching_copy_and_keeps_source_order() {
+    let p = Project::new("support-copies");
+    for dir in ["fixtures", "src"] {
+        fs::create_dir(p.0.join(dir)).unwrap();
+    }
+    p.write("briarpatch.toml", "max_duplicate_tokens=6");
+    p.write("fixtures/data.php", "<?php $x=trim($s);");
+    p.write("src/data.php", "<?php $x=trim($s);");
+    let report = p.local_json(&[], 0);
+    assert_eq!(report["findings"], p.json(1)["findings"]);
+    assert_eq!(report["findings"][0]["path"], "fixtures/data.php");
+    assert_eq!(report["priorities"][0]["primary_copy"], 1);
+    let text = String::from_utf8(p.local(&[], 0).stdout).unwrap();
+    assert!(text.contains("2 copies  src/data.php:1") && text.contains("↳ fixtures/data.php:1"));
+    let filtered = String::from_utf8(p.local(&["--path", "fixtures"], 0).stdout).unwrap();
+    assert!(filtered.contains("2 copies  fixtures/data.php:1"));
+}

@@ -49,9 +49,13 @@ def main():
     if health != list(range(len(report["findings"]))) or advisory != list(range(len(review["findings"]))):
         raise ValueError("Ranking dropped or repeated a finding")
     print(f"Scoped JSON median {median(times):.0f} ms, peak {max(peaks):.1f} MiB")
+    if any("source" in group for group in groups[:5]):
+        raise ValueError("Check why support code displaced project code in the first five")
     for group in groups[:5]:
         item = (review["findings"][group["review"]] if "review" in group
                 else report["findings"][group["findings"][0]])
+        if "primary_copy" in group:
+            item = item["evidence"][group["primary_copy"]]
         print(f'{item["path"]}:{item["line"]}')
 
 

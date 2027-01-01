@@ -1,16 +1,117 @@
-use super::{Detail, Finding, Options, ReviewJson, Violation};
+use super::{Detail, Finding, Options, Report, ReviewJson, Violation};
 use serde::Serialize;
 use std::{
     cmp::Reverse,
     collections::{HashMap, HashSet},
 };
 
-// Keep the evidence in source order. The ranking is only a list of indexes.
+// Evidence stays in source order. A mixed duplicate group may point at
+// a more useful copy for display without moving the original evidence.
 #[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(untagged)]
 pub(super) enum Group {
-    Findings(Vec<usize>),
-    Review(usize),
+    Findings {
+        findings: Vec<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        primary_copy: Option<usize>,
+        #[serde(skip_serializing_if = "Source::is_project")]
+        source: Source,
+    },
+    Review {
+        review: usize,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Source {
+    Project,
+    Test,
+    Generated,
+    Composer,
+}
+
+impl Source {
+    fn is_project(&self) -> bool {
+        *self == Self::Project
+    }
+
+    fn level(self) -> u8 {
+        match self {
+            Self::Project => 1,
+            Self::Test => 2,
+            Self::Generated | Self::Composer => 3,
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Project => "",
+            Self::Test => " · tests/fixtures",
+            Self::Generated => " · generated",
+            Self::Composer => " · Composer",
+        }
+    }
+}
+
+struct Sources<'a> {
+    generated: &'a HashSet<String>,
+    composer: HashSet<&'a str>,
+}
+
+impl<'a> Sources<'a> {
+    fn new(report: &'a Report) -> Self {
+        let mut composer = HashSet::new();
+        for symbol in report.symbols.iter().flatten() {
+            if symbol.declaration.kind != crate::symbols::Kind::Class {
+                continue;
+            }
+            let file = match symbol.declaration.name.as_deref() {
+                Some(r"Composer\Autoload\ClassLoader") => "composer/ClassLoader.php",
+                Some(r"Composer\InstalledVersions") => "composer/InstalledVersions.php",
+                _ => continue,
+            };
+            if std::path::Path::new(&symbol.path).ends_with(file) {
+                composer.insert(symbol.path.as_str());
+            }
+        }
+        Self {
+            generated: &report.generated,
+            composer,
+        }
+    }
+
+    fn classify(&self, path: &str) -> Source {
+        if self.composer.contains(path) {
+            return Source::Composer;
+        }
+        if self.generated.contains(path) {
+            return Source::Generated;
+        }
+        if path
+            .split('/')
+            .any(|p| p.eq_ignore_ascii_case("tests") || p.eq_ignore_ascii_case("fixtures"))
+        {
+            return Source::Test;
+        }
+        Source::Project
+    }
+
+    fn select(&self, item: &Violation, options: &Options) -> Option<(Source, Option<usize>)> {
+        if item.rule != "duplication" {
+            return matches(&item.path, options).then(|| (self.classify(&item.path), None));
+        }
+        item.evidence
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| match e {
+                Detail::Copy { path, .. } if matches(path, options) => {
+                    Some((self.classify(path), (i != 0).then_some(i)))
+                }
+                _ => None,
+            })
+            .min_by_key(|(source, _)| source.level())
+    }
 }
 
 pub(super) struct Note<'a> {
@@ -93,59 +194,65 @@ fn matches(path: &str, options: &Options) -> bool {
     })
 }
 
-pub(super) fn location<'a>(item: &'a Violation, options: &Options) -> Option<(&'a str, u32)> {
-    if matches(&item.path, options) {
-        return Some((&item.path, item.line));
+pub(super) fn location(item: &Violation, primary_copy: Option<usize>) -> (&str, u32) {
+    if let Some(i) = primary_copy
+        && let Detail::Copy { path, line, .. } = &item.evidence[i]
+    {
+        return (path, *line);
     }
-    item.evidence.iter().find_map(|e| match e {
-        Detail::Copy { path, line, .. } if matches(path, options) => Some((path.as_str(), *line)),
-        _ => None,
-    })
+    (&item.path, item.line)
 }
 
-pub(super) fn rank(findings: &[Violation], review: &ReviewJson, options: &Options) -> Vec<Group> {
+pub(super) fn rank(report: &Report, review: &ReviewJson, options: &Options) -> Vec<Group> {
+    let findings = &report.findings;
+    let sources = Sources::new(report);
     let mut groups = Vec::new();
     let mut functions = HashMap::new();
     for (index, f) in findings.iter().enumerate() {
-        if options.rule.is_some_and(|r| r != f.rule) || location(f, options).is_none() {
+        if options.rule.is_some_and(|r| r != f.rule) {
             continue;
         }
-        if f.rule == "duplication" {
-            groups.push(Group::Findings(vec![index]));
-        } else {
-            let pos = *functions
-                .entry((&f.path, f.line, f.column, &f.symbol))
-                .or_insert_with(|| {
-                    groups.push(Group::Findings(Vec::new()));
-                    groups.len() - 1
-                });
-            if let Group::Findings(group) = &mut groups[pos] {
-                group.push(index);
+        let Some((source, primary_copy)) = sources.select(f, options) else {
+            continue;
+        };
+        if f.rule != "duplication" {
+            let key = (&f.path, f.line, f.column, &f.symbol);
+            if let Some(&pos) = functions.get(&key) {
+                if let Group::Findings { findings, .. } = &mut groups[pos] {
+                    findings.push(index);
+                }
+                continue;
             }
+            functions.insert(key, groups.len());
         }
+        groups.push(Group::Findings {
+            findings: vec![index],
+            source,
+            primary_copy,
+        });
     }
     for (index, item) in review.findings.iter().enumerate() {
         let n = note(item);
         if matches(n.path, options) && options.rule.is_none_or(|rule| rule == n.rule) {
-            groups.push(Group::Review(index));
+            groups.push(Group::Review { review: index });
         }
     }
     // Clear missing references first. Compare relative excess, not raw
     // values in different units. Source order breaks ties deterministically.
     let tier = |group: &Group| match group {
-        Group::Findings(_) => 1,
-        Group::Review(i) => match review.findings[*i] {
+        Group::Findings { source, .. } => source.level(),
+        Group::Review { review: i } => match review.findings[*i] {
             Finding::MissingMethod { .. }
             | Finding::LaravelAction {
                 reason: "missing", ..
             } => 0,
-            Finding::LaravelAction { .. } => 2,
-            _ => 3,
+            Finding::LaravelAction { .. } => 4,
+            _ => 5,
         },
     };
     groups.sort_by_cached_key(|group| match group {
-        Group::Review(_) => (tier(group), Reverse(0), Reverse(0)),
-        Group::Findings(ids) => {
+        Group::Review { .. } => (tier(group), Reverse(0), Reverse(0)),
+        Group::Findings { findings: ids, .. } => {
             let excess = ids
                 .iter()
                 .map(|&i| {
@@ -155,7 +262,7 @@ pub(super) fn rank(findings: &[Violation], review: &ReviewJson, options: &Option
                 })
                 .max()
                 .unwrap_or_default();
-            (1, Reverse(excess), Reverse(ids.len()))
+            (tier(group), Reverse(excess), Reverse(ids.len()))
         }
     });
     // Surface distinct files in the first five. Keep every other group
@@ -171,8 +278,12 @@ pub(super) fn rank(findings: &[Violation], review: &ReviewJson, options: &Option
             current = tier(&group);
         }
         let path = match &group {
-            Group::Findings(ids) => location(&findings[ids[0]], options).unwrap().0,
-            Group::Review(i) => note(&review.findings[*i]).path,
+            Group::Findings {
+                findings: ids,
+                primary_copy,
+                ..
+            } => location(&findings[ids[0]], *primary_copy).0,
+            Group::Review { review: i } => note(&review.findings[*i]).path,
         };
         if first.len() < 5 && paths.insert(path) {
             first.push(group);

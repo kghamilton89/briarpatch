@@ -84,10 +84,19 @@ function load(report, name) {
       return item;
     });
     const first = items[0];
-    const location = first.path + ":" + first.line;
+    let primary = first;
+    if (ref.primary_copy !== undefined) {
+      if (first.rule !== "duplication" || !Number.isInteger(ref.primary_copy)) throw new Error();
+      primary = first.evidence[ref.primary_copy];
+      if (primary?.type !== "copy" || typeof primary.path !== "string" ||
+          !Number.isInteger(primary.line)) throw new Error();
+    }
+    const label = {test: "tests/fixtures", generated: "generated", composer: "Composer"};
+    const suffix = Object.hasOwn(label, ref.source) ? " · " + label[ref.source] : "";
+    const location = primary.path + ":" + primary.line + suffix;
     const symbol = first.symbol || (first.class ? first.class + "::" : "") + first.name;
     const title = (i + 1) + ". " + (first.rule === "duplication" ? "Duplicate code" : symbol);
-    const search = [location, title, ...items.flatMap(f => [(f.rule || f.kind).replaceAll("_", "-"),
+    const search = [location, title, first.path + ":" + first.line, ...items.flatMap(f => [(f.rule || f.kind).replaceAll("_", "-"),
       ...(f.evidence || []).map(e => e.path)])].join(" ").toLowerCase();
     return {items, title, location, search};
   });
