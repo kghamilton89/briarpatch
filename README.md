@@ -90,10 +90,7 @@ return $verified && !$blocked;
 For [Composer](docs/composer.md), use `vendor/bin/briarpatch` wherever
 these examples say `briarpatch`.
 
-**Using beta.3?** Run `briarpatch review .` for advisory findings and
-[configure limits](#function-health) for health checks. The combined
-overview below requires beta.4. To try it from this checkout, build with
-`cargo build --locked --release` and use the binary in `target/release`.
+Run the combined overview with beta.4 or later.
 
 ```sh
 briarpatch
