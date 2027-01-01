@@ -2584,6 +2584,7 @@ fn query_reads_require_an_unbroken_builder_chain() {
     let caller = "Data::table('items')->whereNull('id')->get($cols);";
     for shadow in [
         r"\Illuminate\Support\Facades\DB::shouldReceive('table');",
+        r"\Illuminate\Support\Facades\DB::{$flag ? 'spy' : 'partialMock'}();",
         r"use Illuminate\Support\Facades\DB as Store; Store::swap($custom);",
         r"\Illuminate\Support\Facades\DB::extend('custom', $callback);",
         r"\Illuminate\Database\DatabaseManager::macro('table', $callback);",
@@ -3142,4 +3143,40 @@ fn public_method_test_calls_skip_entry_points_and_unstable_locals() {
         "<?php require 'tests/RateTest.php'; example();",
     );
     assert_eq!(rows(), serde_json::json!([]));
+}
+
+#[test]
+fn internal_class_review_bounds_only_literal_method_choices() {
+    let p = internal_project("ternary-methods");
+    let review = |expr: &str| {
+        p.write("index.php", &format!("<?php {expr};"));
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone()
+    };
+    let bounded = review(r"$notice->body()->{$ok ? 'success' : 'warning'}()->send()");
+    assert_eq!(bounded["candidates"], 1);
+    assert_eq!(bounded["dynamic_blockers"], serde_json::json!({}));
+    assert_eq!(bounded["bounded_method_calls"], 1);
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("Calls limited to two literal method names · 1"));
+    for expr in [
+        r"$x->{$ok ? 'success' : $other}()",
+        r"$x->{$ok ? $other : 'success'}()",
+        r"$x->{$other ?: 'warning'}()",
+        r"$x->{$ok ? 'success' : 'bad-name'}()",
+        r"$x->{$ok ? 'success' : 'warning'}($argument)",
+        r"$x->{$ok ? 'success' : 'warning'}(); $x->$method()",
+        r"$x->{$obj->$method() ? 'success' : 'warning'}()",
+        r"$x->{$ok ? 'make' : 'get'}($type)",
+        r"$x->{$ok ? 'get' : 'show'}()",
+        r"$x->{$ok ? 'getMethods' : 'show'}()",
+        r"$x->{$ok ? 'show' : ($more ? 'one' : 'two')}()",
+    ] {
+        let c = review(expr);
+        assert_eq!(c["dynamic_blockers"]["method"], 1, "{expr}: {c}");
+        assert_eq!(c["candidates"], 0, "{expr}");
+    }
+    assert_eq!(
+        review(r#"$x->{$ok ? "Old\x52ate" : 'warning'}()"#)["candidates"],
+        0
+    );
 }

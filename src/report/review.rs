@@ -272,6 +272,13 @@ impl Coverage<'_> {
                     classes.known_callable_calls
                 )?;
             }
+            if classes.bounded_method_calls > 0 {
+                writeln!(
+                    out,
+                    "  Calls limited to two literal method names · {}",
+                    classes.bounded_method_calls
+                )?;
+            }
             let calls = &classes.container_calls;
             if calls.bounded + calls.unresolved > 0 {
                 writeln!(

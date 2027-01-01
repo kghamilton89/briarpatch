@@ -727,7 +727,8 @@ common categories per group. Review JSON includes the full breakdown.
 | `lookup_blockers` | Each unresolved possible container call once. Groups distinguish helper calls, instance and static methods, and unconfirmed framework matches. The sum equals `container_calls.unresolved`. |
 | `blade_blockers` | The first unsupported construct per unresolved view. The sum equals `blade_templates.unresolved`. Resolving one construct can reveal another in the same file. |
 | `known_callable_calls` | Invocations traced to a known callable. These do not count as dynamic function blockers. |
-| `dynamic_blockers` | Unbounded class operands, dynamic functions and dynamic method names. A single expression can contribute multiple kinds of evidence. |
+| `bounded_method_calls` | Calls limited to two literal method names by a full ternary. Calls with arguments, possible container lookups and reflection lookups still count as blockers. |
+| `dynamic_blockers` | Unbounded class operands, dynamic functions and unresolved method calls. A single expression can contribute multiple kinds of evidence. |
 | `indirect_markers` | Distinct words such as `class_exists` that suggest indirect use. Strings and comments can match. The list gives no invocation counts. |
 
 Class review recognises immediately invoked closures and arrow functions.

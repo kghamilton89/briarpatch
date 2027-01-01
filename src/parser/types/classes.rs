@@ -102,6 +102,18 @@ impl Collector<'_> {
             return;
         };
         let Some(name) = &call.name else {
+            // Never credit a computed call with a framework exemption.
+            if let Some(names) = &call.possible_names
+                && super::bounded_method_choices(names, args)
+                && !names.iter().any(|name| container_method(name))
+            {
+                for name in names.iter() {
+                    // Escaped literals can hide a spelling from the raw index.
+                    review.observe(name);
+                }
+                review.bounded_method_calls += 1;
+                return;
+            }
             *review.dynamic_blockers.entry("method").or_default() += 1;
             return;
         };

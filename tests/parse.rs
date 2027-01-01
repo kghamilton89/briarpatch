@@ -6157,3 +6157,79 @@ class Rate { public function quote() {} private function hidden() {} public func
         }
     }
 }
+
+#[test]
+fn literal_ternary_methods_protect_both_names_without_choosing_a_target() {
+    let root = std::env::temp_dir().join(format!("briarpatch-method-choices-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("choices.php"),
+        r#"<?php
+class Notice {
+    function show($ok) { $this?->{($ok ? ('SuCcess') : "\x77arning")}(); }
+    private function success() { $this->format(); }
+    private function warning() {}
+    private function format() {}
+    private function spare() {}
+}
+trait Hooks {
+    function dispatch($ok) { self::{$ok ? 'save' : 'skip'}(); }
+}
+class Worker {
+    use Hooks;
+    private static function save() {}
+    private static function skip() {}
+    private static function spare() {}
+}
+class Unknown {
+    function show($ok,$name) { $this->{$ok ? 'success' : $name}(); }
+    private function spare() {}
+}
+class Short {
+    function show($name) { $this->{$name ?: 'success'}(); }
+    private function spare() {}
+}
+class MixedDispatch {
+    function show($ok,$name) { $this->{$ok ? 'a' : 'b'}(); $this->$name(); }
+    private function spare() {}
+}
+class Reflective {
+    function inspect($ok,$name) {
+        (new ReflectionClass($this))->{$ok ? 'getMethod' : 'getProperty'}($name);
+    }
+    private function spare() {}
+}
+"#,
+    )
+    .unwrap();
+    let r = symbols(&root, 0);
+    fs::remove_dir_all(&root).unwrap();
+    let review = |ty: usize, m: usize| &r["symbols"][ty]["methods"][m]["private_review"];
+    for m in [1, 2] {
+        assert_eq!(review(0, m)["reason"], "possible_name");
+    }
+    assert_eq!(review(0, 3)["reason"], "uncertain_caller");
+    assert_eq!(review(0, 4)["status"], "no_reference_found");
+    for m in [0, 1] {
+        assert_eq!(review(2, m)["reason"], "trait_use");
+    }
+    assert_eq!(review(2, 2)["status"], "no_reference_found");
+    for ty in [3, 4, 5, 6] {
+        assert_eq!(review(ty, 1)["reason"], "dynamic_dispatch");
+    }
+    let call = &r["instance_calls"][0];
+    assert_eq!(
+        call["possible_names"],
+        serde_json::json!(["SuCcess", "warning"])
+    );
+    assert_eq!(call["line"], 3);
+    assert_eq!(call["status"], "dynamic");
+    assert!(call["name"].is_null() && call.get("target").is_none());
+    assert_eq!(
+        r["static_calls"][0]["possible_names"],
+        serde_json::json!(["save", "skip"])
+    );
+    for i in [2, 3, 5] {
+        assert!(r["instance_calls"][i].get("possible_names").is_none());
+    }
+}
