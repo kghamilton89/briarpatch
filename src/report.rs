@@ -15,6 +15,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
+    collections::HashSet,
     io::{self, Write},
     path::Path,
     process::ExitCode,
@@ -44,11 +45,15 @@ pub struct Report {
     #[serde(skip)]
     checked: usize,
     #[serde(skip)]
+    generated: HashSet<String>,
+    #[serde(skip)]
     lines: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     audit: Option<baseline::Audit>,
     parsed: usize,
     ignored: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    excluded: Vec<String>,
     findings: Vec<Violation>,
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,24 +122,23 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    // Only parse --symbols reads configured entry points and requests file tracing.
+    // All modes honour exclusions. Only parse --symbols traces configured entry points.
     pub fn scan_symbols(root: &Path, format: Format) -> Self {
-        Self::scan_project(root, format, None)
+        match Config::read(root) {
+            Ok(config) => Self::scan_project(root, format, config.as_ref(), None),
+            Err(message) => Self::config_error(message),
+        }
     }
 
     fn scan_project(
         root: &Path,
         format: Format,
-        checks: Option<(&Config, &mut crate::parser::Declarations)>,
+        config: Option<&Config>,
+        counts: Option<&mut crate::parser::Declarations>,
     ) -> Self {
-        let entry_points = if matches!(format, Format::Json) {
-            match Config::entry_points(root) {
-                Ok(paths) => Some(paths),
-                Err(message) => return Self::config_error(message),
-            }
-        } else {
-            None
-        };
+        let entry_points = matches!(format, Format::Json)
+            .then(|| config.map_or(&[][..], |c| c.entry_points.as_slice()));
+        let exclude = config.map_or(&[][..], |c| c.exclude.as_slice());
         // Discovery and lookup must agree on which tree belongs to Composer.
         let mut vendor = None;
         let manifest = composer::manifest(root).and_then(|value| {
@@ -150,6 +154,7 @@ impl Report {
             Ok(value)
         });
         let mut callables = callables::Evidence::default();
+        let checks = config.zip(counts);
         let limit = checks
             .as_ref()
             .and_then(|(config, _)| config.max_duplicate_tokens);
@@ -158,7 +163,7 @@ impl Report {
             Some((config, counts)) => Analysis::Combined(&mut callables.hints, config, counts),
             None => Analysis::Symbols(&mut callables.hints),
         };
-        let mut entries = project::scan_excluding(root, analysis, vendor.as_deref().map(Path::new));
+        let mut entries = project::scan(root, analysis, exclude, vendor.as_deref().map(Path::new));
         let composer = match manifest.and_then(|value| composer::inspect(value, &entries)) {
             Ok(evidence) => evidence,
             Err(error) => {
@@ -170,7 +175,7 @@ impl Report {
             }
         };
         let eager_files = composer.eager_files(true);
-        let roots = entry_points.as_deref().and_then(|paths| {
+        let roots = entry_points.and_then(|paths| {
             match files::roots(&entries, &composer, &eager_files, paths) {
                 Ok(roots) => roots,
                 Err(message) => {
@@ -193,7 +198,14 @@ impl Report {
         let included = includes::from_autoload(&file_includes, &eager_files);
         let mut symbols = Vec::new();
         let mut class_references = Vec::new();
-        let mut calls = Vec::new();
+        let call_count = entries
+            .iter()
+            .map(|entry| match &entry.outcome {
+                Outcome::Parsed(file) => file.calls.len(),
+                _ => 0,
+            })
+            .sum();
+        let mut calls = Vec::with_capacity(call_count);
         let mut wrapper_calls = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
@@ -234,10 +246,14 @@ impl Report {
                 callables
                     .reflected_methods
                     .extend(sites(&path, &mut file.reflections));
-                symbols.extend(file.types.drain(..).map(|declaration| Symbol {
-                    path: path.clone(),
-                    declaration,
-                }));
+                symbols.extend(
+                    std::mem::take(&mut file.types)
+                        .into_iter()
+                        .map(|declaration| Symbol {
+                            path: path.clone(),
+                            declaration,
+                        }),
+                );
             }
         }
         let commands_only = combined
@@ -303,19 +319,33 @@ impl Report {
         report.file_includes = file_includes;
         report.symbols = Some(symbols);
         report.callables = callables;
-        (report.static_calls, report.instance_calls) = calls
-            .into_iter()
-            .partition(|site| site.item.operator.is_scoped());
+        // Preserve the order of both lists without allocating a second
+        // buffer for instance calls, which dominate large application scans.
+        report.static_calls = calls
+            .extract_if(.., |site| site.item.operator.is_scoped())
+            .collect();
+        report.instance_calls = calls;
         report
     }
 
     pub fn from_scan(entries: Vec<Entry>, duplicate_limit: Option<u32>) -> Self {
-        let mut tokens = Vec::new();
+        // The per-file streams already exist. Allocate the combined stream
+        // once so growing it never requires two project-sized buffers.
+        let token_count = entries
+            .iter()
+            .map(|entry| match &entry.outcome {
+                Outcome::Parsed(file) => file.tokens.len(),
+                _ => 0,
+            })
+            .sum();
+        let mut tokens = Vec::with_capacity(token_count);
         let mut files = Vec::new();
+        let mut generated = HashSet::new();
         let mut checked = 0;
         let mut lines = 0;
         let mut parsed = 0;
         let mut ignored = 0;
+        let mut excluded = Vec::new();
         let mut findings = Vec::new();
         let mut errors = Vec::new();
         for entry in entries {
@@ -326,6 +356,9 @@ impl Report {
                         files.push((tokens.len(), relative_path(&entry.path)));
                         tokens.extend(file_tokens);
                     }
+                    if file.generated {
+                        generated.insert(relative_path(&entry.path));
+                    }
                     checked += file.checked;
                     lines += file.lines;
                     parsed += 1;
@@ -334,7 +367,12 @@ impl Report {
                         findings.extend(items.into_iter().map(|f| Violation::new(&path, f)));
                     }
                 }
-                Outcome::Ignored(_) => ignored += 1,
+                Outcome::Ignored(reason) => {
+                    ignored += 1;
+                    if reason == project::EXCLUDED {
+                        excluded.push(relative_path(&entry.path));
+                    }
+                }
                 Outcome::Diagnostic(error) => errors.push(Problem::new(
                     relative_path(&entry.path),
                     error.location,
@@ -367,10 +405,12 @@ impl Report {
             status,
             dependency_types: 0,
             checked,
+            generated,
             lines,
             audit: None,
             parsed,
             ignored,
+            excluded,
             findings,
             errors,
             symbols: None,
@@ -445,6 +485,9 @@ impl Report {
             self.ignored,
             self.errors.len()
         )?;
+        if !self.excluded.is_empty() {
+            writeln!(out, "Excluded paths: {}", self.excluded.join(", "))?;
+        }
         if let Some(summary) = &self.baseline {
             summary.write(out)?;
         }
@@ -696,7 +739,7 @@ pub fn list_files(entries: &[Entry]) {
 }
 
 fn sites<'a, T>(path: &'a str, items: &'a mut Vec<T>) -> impl Iterator<Item = Site<T>> + 'a {
-    items.drain(..).map(move |item| Site {
+    std::mem::take(items).into_iter().map(move |item| Site {
         path: path.to_owned(),
         item,
     })

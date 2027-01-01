@@ -18,6 +18,8 @@ pub struct Config {
     pub exceptions: Vec<Exception>,
     #[serde(default)]
     pub entry_points: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -50,6 +52,12 @@ fn named_symbol(symbol: &str) -> bool {
     owner.split('\\').all(identifier) && method.is_none_or(identifier)
 }
 
+pub fn exact_path(path: &str) -> bool {
+    !path.contains(['\\', ':', '*', '?'])
+        && !path.chars().any(char::is_control)
+        && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
+}
+
 pub const STARTER: &str = include_str!("starter.toml");
 
 impl Config {
@@ -77,13 +85,7 @@ impl Config {
         Ok(self)
     }
 
-    pub fn entry_points(root: &Path) -> Result<Vec<String>, String> {
-        Ok(Self::read(root)?
-            .map(|config| config.entry_points)
-            .unwrap_or_default())
-    }
-
-    fn read(root: &Path) -> Result<Option<Self>, String> {
+    pub fn read(root: &Path) -> Result<Option<Self>, String> {
         let path = root.join("briarpatch.toml");
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -98,7 +100,7 @@ impl Config {
         if config.retired_limit.is_some() {
             return Err("max_if_complexity was retired. Use max_cognitive_complexity and review the limit because more constructs now count.".into());
         }
-        config.validate_entry_points()?;
+        config.validate_paths()?;
         config.validate_exceptions()?;
         Ok(Some(config))
     }
@@ -113,13 +115,28 @@ impl Config {
         ]
     }
 
-    fn validate_entry_points(&self) -> Result<(), String> {
+    pub fn validate_paths(&self) -> Result<(), String> {
+        let mut excluded = HashSet::new();
+        for (index, path) in self.exclude.iter().enumerate() {
+            if !exact_path(path) {
+                return Err(format!(
+                    "exclude[{index}] must be an exact project-relative file or directory using forward slashes"
+                ));
+            }
+            if !excluded.insert(path) {
+                return Err(format!("duplicate path at exclude[{index}]"));
+            }
+        }
         let mut seen = HashSet::new();
         for (index, path) in self.entry_points.iter().enumerate() {
-            if path.contains(['\\', ':', '*', '?'])
-                || path.chars().any(char::is_control)
-                || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            if self
+                .exclude
+                .iter()
+                .any(|base| Path::new(path).starts_with(base))
             {
+                return Err(format!("entry_points[{index}] is excluded"));
+            }
+            if !exact_path(path) {
                 return Err(format!(
                     "entry_points[{index}] must be an exact project-relative file path using forward slashes"
                 ));

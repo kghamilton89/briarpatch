@@ -20,11 +20,11 @@ use std::{
 
 const HELP: &str = "Briarpatch — code health for PHP
 
-Usage: briarpatch [--top N | --all] [--path PATH] [--rule RULE] [--verbose | --quiet]
-       briarpatch --format json
+Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE] [--verbose | --quiet]
+       briarpatch [--exclude PATH] --format json
        briarpatch explain <rule>
        briarpatch config show|validate
-       briarpatch init [directory] [--dry-run] [--functions-only]
+       briarpatch init [directory] [--dry-run] [--functions-only] [--exclude PATH]
        briarpatch audit [--base <revision>] [--format text|json]
        briarpatch check [directory] [--format text|json] [--report-only] [--baseline]
        briarpatch baseline [directory]
@@ -34,6 +34,7 @@ Usage: briarpatch [--top N | --all] [--path PATH] [--rule RULE] [--verbose | --q
 
   (no command)       Explore health, duplication and advisory findings without writing files
   --top N            Show N ranked groups (default 5), or use --all
+  --exclude PATH     Skip a project-relative file or directory in overview or init (repeatable)
   --path PATH        Focus on a project-relative file or directory
   --rule RULE        Focus on one rule. Run briarpatch explain for names
   --verbose          Show evidence for the selected groups
@@ -125,14 +126,25 @@ fn command_hint(root: &Path) -> &'static str {
 
 fn init(root: &Path, options: &[OsString]) -> ExitCode {
     let (mut preview, mut functions) = (false, false);
-    for option in options {
+    let mut exclude = Vec::new();
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
         match option.to_str() {
+            Some("--exclude") => match cli::exclusion(options.next().and_then(|v| v.to_str())) {
+                Ok(path) if !exclude.contains(&path) => exclude.push(path),
+                Ok(_) => (),
+                Err(message) => return cli::fail(message),
+            },
             Some("--dry-run") if !preview => preview = true,
             Some("--functions-only") if !functions => functions = true,
-            _ => return cli::fail("Use init [directory] [--dry-run] [--functions-only]."),
+            _ => {
+                return cli::fail(
+                    "Use init [directory] [--dry-run] [--functions-only] [--exclude PATH].",
+                );
+            }
         }
     }
-    let template = if functions {
+    let mut template = if functions {
         engine::STARTER
             .lines()
             .filter(|l| !l.starts_with("max_duplicate_tokens") && !l.starts_with("# Duplication"))
@@ -141,6 +153,12 @@ fn init(root: &Path, options: &[OsString]) -> ExitCode {
     } else {
         engine::STARTER.to_owned()
     };
+    if !exclude.is_empty() {
+        // Validated paths contain no controls or backslashes. JSON string
+        // quoting also escapes embedded double quotes in TOML basic strings.
+        let paths = serde_json::to_string(&exclude).expect("serializing paths");
+        template.push_str(&format!("\nexclude = {paths}\n"));
+    }
     if preview {
         print!("{template}");
         return ExitCode::SUCCESS;
@@ -284,7 +302,12 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
     let mut counts = Declarations::default();
     let track = baseline || !config.exceptions.is_empty();
     let mut report = Report::from_scan(
-        project::scan(root, Analysis::Check(&config, track.then_some(&mut counts))),
+        project::scan(
+            root,
+            Analysis::Check(&config, track.then_some(&mut counts)),
+            &config.exclude,
+            None,
+        ),
         config.max_duplicate_tokens,
     );
     if baseline {
@@ -303,7 +326,12 @@ fn baseline(root: &Path) -> ExitCode {
     };
     let mut counts = Declarations::default();
     let report = Report::from_scan(
-        project::scan(root, Analysis::Check(&config, Some(&mut counts))),
+        project::scan(
+            root,
+            Analysis::Check(&config, Some(&mut counts)),
+            &config.exclude,
+            None,
+        ),
         config.max_duplicate_tokens,
     );
     match report.save_baseline(root, &counts, &config.exceptions) {
@@ -330,7 +358,14 @@ fn baseline(root: &Path) -> ExitCode {
 }
 
 fn parse(root: &Path, list: bool) -> ExitCode {
-    let entries = project::scan(root, Analysis::Parse);
+    let config = match Config::read(root) {
+        Ok(config) => config,
+        Err(message) => {
+            return write_report(Report::config_error(message), Format::Parse, Mode::Enforce);
+        }
+    };
+    let exclude = config.as_ref().map_or(&[][..], |c| c.exclude.as_slice());
+    let entries = project::scan(root, Analysis::Parse, exclude, None);
     if list {
         report::list_files(&entries);
     }

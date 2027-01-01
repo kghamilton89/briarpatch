@@ -22,7 +22,11 @@ fn output(args: &[&str]) -> io::Result<Vec<u8>> {
     Ok(result.stdout)
 }
 
-pub fn scan(base: &str, analysis: Analysis<'_>) -> io::Result<(String, Vec<Entry>)> {
+pub fn scan(
+    base: &str,
+    analysis: Analysis<'_>,
+    exclude: &[String],
+) -> io::Result<(String, Vec<Entry>)> {
     let commit = output(&[
         "rev-parse",
         "--verify",
@@ -43,6 +47,7 @@ pub fn scan(base: &str, analysis: Analysis<'_>) -> io::Result<(String, Vec<Entry
         .spawn()?;
     let entries = read_tree(
         &tree,
+        exclude,
         Parser::new(analysis),
         child.stdin.take().unwrap(),
         BufReader::new(child.stdout.take().unwrap()),
@@ -57,6 +62,7 @@ pub fn scan(base: &str, analysis: Analysis<'_>) -> io::Result<(String, Vec<Entry
 
 fn read_tree(
     tree: &[u8],
+    exclude: &[String],
     mut parser: Parser<'_>,
     mut input: impl Write,
     mut output: impl BufRead,
@@ -64,11 +70,19 @@ fn read_tree(
     let invalid = || io::Error::other("Incomplete Git tree or blob");
     let mut entries = Vec::new();
     for row in tree.split(|b| *b == 0).filter(|row| !row.is_empty()) {
-        // Like project::relative_path, use lossy names for reporting. We
-        // read by object ID, so a replacement character cannot redirect I/O.
-        let row = String::from_utf8_lossy(row);
-        let (header, name) = row.split_once('\t').ok_or_else(invalid)?;
-        let path = Path::new(name);
+        let tab = row.iter().position(|&b| b == b'\t').ok_or_else(invalid)?;
+        let header = std::str::from_utf8(&row[..tab]).map_err(|_| invalid())?;
+        let raw = &row[tab + 1..];
+        // Git emits slash-separated bytes. Match before lossy display conversion
+        // so an invalid byte never aliases a literal replacement character.
+        if exclude.iter().any(|base| {
+            raw.strip_prefix(base.as_bytes())
+                .is_some_and(|tail| tail.is_empty() || tail.starts_with(b"/"))
+        }) {
+            continue;
+        }
+        let name = String::from_utf8_lossy(raw);
+        let path = Path::new(name.as_ref());
         if !header.starts_with("100")
             || !has_extension(path, "php")
             || is_blade(path)
@@ -110,7 +124,13 @@ mod tests {
     #[test]
     fn unrelated_paths_do_not_require_utf8() {
         let tree = b"100644 blob abcd\tdata-\xff.txt\x00100644 blob ef12\tvendor/\xff.php\0";
-        let result = read_tree(tree, Parser::new(Analysis::Parse), Vec::new(), io::empty());
+        let result = read_tree(
+            tree,
+            &[],
+            Parser::new(Analysis::Parse),
+            Vec::new(),
+            io::empty(),
+        );
         assert!(result.unwrap().is_empty());
     }
 }

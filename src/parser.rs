@@ -62,6 +62,7 @@ pub enum Analysis<'a> {
 #[derive(Default)]
 pub struct Parsed {
     pub php_command: bool,
+    pub generated: bool,
     pub checked: usize,
     pub lines: usize,
     pub findings: Vec<Finding>,
@@ -159,6 +160,7 @@ impl<'a> Parser<'a> {
         };
         Ok(Parsed {
             checked,
+            generated: matches!(self.analysis, Analysis::Combined(..)) && source::generated(source),
             lines: if matches!(self.analysis, Analysis::Combined(..)) {
                 bytes.iter().filter(|&&b| b == b'\n').count()
                     + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))

@@ -120,3 +120,36 @@ pub(super) fn prepare(bytes: &[u8]) -> Result<(Cow<'_, str>, Expansions), Diagno
     }
     Ok((Cow::Owned(text), expansions))
 }
+
+/// Recognise a generator's file header, without treating string literals,
+/// inline comments in a method or prose about a marker as declarations.
+pub(super) fn generated(source: &str) -> bool {
+    if !source.contains("@generated") {
+        return false;
+    }
+    let mut lexer = Lexer::new(source);
+    if lexer.next_token().kind != TokenKind::OpenTag {
+        return false;
+    }
+    loop {
+        let token = lexer.next_token();
+        if !token.kind.is_comment() {
+            return false;
+        }
+        if lexer.token_text(&token).lines().any(|line| {
+            let text = line.trim_start_matches([' ', '\t', '/', '*', '#']);
+            let mut words = text.trim_end_matches("*/").split_whitespace();
+            match words.next() {
+                Some("@generated") => true,
+                Some(name) if name.ends_with(".php") => {
+                    words.next() == Some("@generated")
+                        && words.next() == Some("by")
+                        && words.next() == Some("Composer")
+                }
+                _ => false,
+            }
+        }) {
+            return true;
+        }
+    }
+}

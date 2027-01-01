@@ -32,11 +32,25 @@ each advisory finding gets its own row. The review uses
 [extensionless PHP commands](symbols.md#scope) as caller evidence only.
 
 1. Check missing method and missing Laravel action references first.
-2. Review functions and duplicates by their largest proportional excess over
-   a limit. Divide the excess by at least one, rounding down to thousandths.
-   More triggered rules break a tie, then source order.
+2. Review function and duplicate groups in project code first, followed by
+   tests and fixtures, then generated files and Composer support classes.
+   Within each level, rank by the largest excess divided by the limit
+   (using one for a zero limit), rounded down to thousandths. More triggered
+   rules break a tie, then source order.
 3. Review unresolved Laravel inheritance, then possible unused code. Verify
    external callers, dynamic dispatch and framework hooks before editing.
+
+Briarpatch recognises whole directory names `tests` and `fixtures` without
+regard to case. A leading PHP comment line starting with `@generated` or
+a Composer generation header marks generated code. Composer support files
+must have both the expected path ending (`composer/ClassLoader.php` or
+`composer/InstalledVersions.php`) and the corresponding fully qualified class.
+Other code, including migrations and directories named `Testing`, retains
+normal priority. These are hints about where to start reading.
+
+A duplicate uses the highest-priority matching copy. Use `--path tests`
+to focus on copies in that tree. Missing references still come first,
+including in tests. No files are skipped by these ranking rules.
 
 Within a level, the first five slots favour different files. The rest keep
 their ranked order. This is a reading order. Enforcement uses the project
@@ -51,7 +65,7 @@ briarpatch check --help
 ```
 
 Use a project-relative path with forward slashes. A match on any copy
-includes the duplicate group. Filters select evidence after the full scan.
+includes the duplicate group. The `--path` and `--rule` filters select evidence after scanning. To skip reading files, [exclude them](#exclude-files).
 The summary still covers the project. Use `--all` for every matching group,
 `--verbose` for details and `briarpatch explain` for rule names. Use `--quiet`
 alone for errors only. Redirected output is plain text. Set `NO_COLOR` to
@@ -89,6 +103,10 @@ the `overview` object includes these fields.
 - `priorities` gives the full reading order. Each group contains either
   `{"findings":[1,2]}` pointing into `findings`, or `{"review":0}` pointing into
   `review.findings`. Indexes are zero-based and local to this report. An
+  optional `source` label identifies `test`, `generated` or `composer` groups.
+  For duplicate groups, `primary_copy` is the zero-based index into that
+  finding's `evidence` when the selected copy differs from the first one.
+  The original evidence always stays in source order. An
   incomplete scan returns no priorities. See [agent and editor workflows](agents.md).
 - `findings` holds all function and duplication evidence. `start_here` is a
   zero-based index into that array, or null. `exceptions` reports reviewed limits.
@@ -287,6 +305,52 @@ briarpatch parse /path/to/project --list
   discovery, reading or parsing failed, or no PHP files were selected.
   Successful parsing alone cannot establish that PHP will execute the
   program or that it meets any code health limits.
+
+### Exclude files
+
+In beta.4, if a project includes tooling stubs with alternative declarations,
+inspect the files before deciding whether they belong in the scan. The default
+scan still reports any parse errors. To try a narrower scope without writing
+settings, run the following from the project root.
+
+```sh
+briarpatch --exclude build/stubs
+briarpatch --exclude build/stubs --format json
+```
+
+Repeat `--exclude` to skip additional files or directories. The overview adds
+these paths to any saved exclusions for this run only. By contrast,
+`--path src` still scans the selected project and filters the display.
+
+On a new project, preview with `briarpatch init --exclude build/stubs --dry-run`.
+Remove `--dry-run` to create the file. If you already have a
+`briarpatch.toml`, add this top-level setting alongside the limits, before
+any TOML tables.
+
+```toml
+exclude = ["build/stubs"]
+```
+
+Use exact, case-sensitive project-relative paths with forward slashes.
+Omit trailing slashes, wildcards, drive names and `.` or `..` segments.
+`build/stubs` leaves `build/stubs-live` and `other/build/stubs` in scope.
+Paths can be absent, for example on another branch. An explicit entry point
+inside an exclusion is a configuration error. Selecting no PHP files still
+fails analysis.
+
+- Run `briarpatch config show` for the configured list and `briarpatch parse . --list`
+  for actual matches. Each skipped directory counts once.
+- Overview JSON has the requested paths in `settings.exclude` and matched paths
+  in `review.excluded`. Check, audit, symbol and review JSON list matches under
+  `excluded`. Empty arrays are omitted. Audit reports working-tree matches and
+  applies the current exclusions to both revisions.
+- Saved exclusions affect PHP discovery for every command, including
+  baseline creation. Plain parse and review now validate a present settings
+  file too. They still work without one. The root Composer manifest and the
+  optional dependency lookup remain separate from PHP source selection.
+- An excluded file cannot contribute a caller, declaration or duplicate copy.
+  Inspect excluded paths before acting on missing or unused code. Review
+  scope changes alongside limit changes before enabling them in CI.
 
 ### Review functions and private methods
 
