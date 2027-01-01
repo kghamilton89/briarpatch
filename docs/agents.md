@@ -25,6 +25,12 @@ calls. Use the [blocker breakdown](reference.md#why-class-candidates-were-withhe
 to explain the largest groups. Each unresolved view contributes only its
 first unsupported construct. Other dynamic lookups can still withhold results. Verify framework registration before proposing removal.
 
+Report [test reference locations](reference.md#direct-references-under-tests)
+separately from unused-code findings. Check whether a test utility or UAT
+runner intentionally consumes the class. A class listed in
+`coverage.classes.test_only_references` has observed callers. Do not
+recommend deleting it on that evidence.
+
 ## Give a coding agent a scoped task
 
 > Run a read-only Briarpatch overview. Check whether it completed and tell

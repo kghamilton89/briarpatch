@@ -101,6 +101,64 @@ fn write_blockers(
     writeln!(out)
 }
 
+fn write_test_references(
+    out: &mut dyn Write,
+    rows: &[crate::symbols::classes::TestReferences],
+) -> io::Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    writeln!(
+        out,
+        "  Direct PHP references only under tests/ · {}",
+        rows.len()
+    )?;
+    writeln!(
+        out,
+        "    Check whether test use is intentional. Runtime callers may be invisible."
+    )?;
+    for row in rows.iter().take(5) {
+        let class = &row.declaration;
+        writeln!(
+            out,
+            "    {}:{}:{}  {}",
+            single_line(&class.path),
+            class.line,
+            class.column,
+            single_line(&class.name)
+        )?;
+        let mut files = row.references.chunk_by(|a, b| a.path == b.path);
+        for sites in files.by_ref().take(3) {
+            let first = &sites[0];
+            write!(
+                out,
+                "      ↳ {}:{}:{}",
+                single_line(&first.path),
+                first.line,
+                first.column
+            )?;
+            if sites.len() > 1 {
+                write!(out, "  +{} more", sites.len() - 1)?;
+            }
+            writeln!(out)?;
+        }
+        let remaining = files.count();
+        if remaining > 0 {
+            writeln!(out, "      … {remaining} more")?;
+        }
+    }
+    if rows.len() > 5 {
+        writeln!(out, "    Showing 5 of {} classes.", rows.len())?;
+    }
+    if rows.len() > 5 || rows.iter().any(|r| r.references.len() > 1) {
+        writeln!(
+            out,
+            "    Use --format json for all classes and reference locations."
+        )?;
+    }
+    Ok(())
+}
+
 impl Coverage<'_> {
     pub(super) fn write(&self, out: &mut dyn Write) -> io::Result<()> {
         writeln!(
@@ -176,6 +234,7 @@ impl Coverage<'_> {
                     "  Verify configuration, discovery and external callers before removal."
                 )?;
             }
+            write_test_references(out, &classes.test_only_references)?;
         }
         let u = &self.unreviewed;
         let types = u.classes + u.interfaces + u.traits + u.enums;

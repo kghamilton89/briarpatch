@@ -90,10 +90,16 @@ fn test_mock(
 pub type Blockers = BTreeMap<&'static str, usize>;
 
 #[derive(Default)]
+struct WordCount {
+    total: u8,
+    outside_tests: u8,
+}
+
+#[derive(Default)]
 pub struct Evidence {
     // Count the declaration itself. Any second spelling, even in a comment,
     // import, string or unrelated namespace, is enough to withhold a finding.
-    words: HashMap<u64, u8>,
+    words: HashMap<u64, WordCount>,
     // Probe each pair of edge lengths once per class, even for thousands
     // of generated lookups with different prefixes of the same length.
     patterns: HashMap<(usize, usize), HashSet<NamePattern>>,
@@ -125,6 +131,7 @@ pub struct Review {
     pub referenced: usize,
     pub uncertain: usize,
     pub candidates: usize,
+    pub test_only_references: Vec<TestReferences>,
     pub container_calls: ContainerCalls,
     pub framework_calls: usize,
     pub known_callable_calls: usize,
@@ -135,14 +142,80 @@ pub struct Review {
     pub indirect_markers: Vec<&'static str>,
     pub withheld: Vec<&'static str>,
     #[serde(skip)]
-    pub locations: Vec<Candidate>,
+    pub locations: Vec<ClassLocation>,
 }
 
-pub struct Candidate {
+#[derive(Serialize)]
+pub struct TestReferences {
+    #[serde(flatten)]
+    pub declaration: ClassLocation,
+    pub references: Vec<TestSite>,
+}
+
+#[derive(Serialize)]
+pub struct TestSite {
+    pub path: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+#[derive(Serialize)]
+pub struct ClassLocation {
     pub path: String,
     pub name: String,
     pub line: u32,
     pub column: u32,
+}
+
+#[derive(Default)]
+struct References {
+    other: HashSet<String>,
+    test_declarations: HashSet<String>,
+    tests: HashMap<String, Vec<TestSite>>,
+}
+
+impl References {
+    fn record(&mut self, entry: &Entry, file: &crate::parser::Parsed, roots: &Roots) {
+        let path = entry
+            .path
+            .starts_with("tests")
+            .then(|| project::relative_path(&entry.path))
+            .filter(|p| !roots.contains_key(p));
+        if entry.path.starts_with("tests") {
+            // A test double may have the same qualified name as the application type.
+            self.test_declarations.extend(
+                file.types
+                    .iter()
+                    .filter_map(|ty| ty.name.as_deref().map(str::to_ascii_lowercase)),
+            );
+        }
+        let mut record = |name: &str, line, column| {
+            let key = name.to_ascii_lowercase();
+            if let Some(path) = &path {
+                if !self.other.contains(&key) {
+                    self.tests.entry(key).or_default().push(TestSite {
+                        path: path.clone(),
+                        line,
+                        column,
+                    });
+                }
+            } else {
+                // A reference elsewhere wins regardless of discovery order.
+                self.tests.remove(&key);
+                self.other.insert(key);
+            }
+        };
+        for reference in &file.class_references {
+            if let Some(name) = &reference.name {
+                record(name, reference.line, reference.column);
+            }
+        }
+        for relation in file.types.iter().flat_map(|ty| &ty.relations) {
+            if let Some(name) = &relation.name {
+                record(name, relation.line, relation.column);
+            }
+        }
+    }
 }
 
 impl Review {
@@ -153,12 +226,19 @@ impl Review {
 
 impl Evidence {
     pub fn observe(&mut self, source: &str) {
+        self.observe_file(source, false);
+    }
+
+    pub fn observe_file(&mut self, source: &str, test: bool) {
         for word in source.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
             if !word.is_empty() {
                 // Retain no arbitrary source strings. A collision can only suppress a finding.
                 let key = xxh3_64(word.to_ascii_lowercase().as_bytes());
                 let count = self.words.entry(key).or_default();
-                *count = count.saturating_add(1);
+                count.total = count.total.saturating_add(1);
+                if !test {
+                    count.outside_tests = count.outside_tests.saturating_add(1);
+                }
             }
         }
     }
@@ -230,7 +310,7 @@ impl Evidence {
             known_callable_calls: self.known_callable_calls,
             ..Review::default()
         };
-        let mut referenced = HashSet::new();
+        let mut referenced = References::default();
         let mut selected = false;
         let mut shadowed = HashSet::new();
         let mut test_override = false;
@@ -268,17 +348,7 @@ impl Evidence {
                         }
                     }
                     selected |= entry.path.parent().is_some_and(|p| p.starts_with(dir));
-                    referenced.extend(
-                        file.class_references
-                            .iter()
-                            .filter_map(|r| r.name.as_ref().map(|n| n.to_ascii_lowercase())),
-                    );
-                    referenced.extend(
-                        file.types
-                            .iter()
-                            .flat_map(|t| &t.relations)
-                            .filter_map(|r| r.name.as_ref().map(|n| n.to_ascii_lowercase())),
-                    );
+                    referenced.record(entry, file, roots);
                 }
                 Outcome::Ignored(project::BLADE) if composer.requires_laravel => {}
                 Outcome::Ignored(reason) => gaps |= *reason != project::DEPENDENCY_DIR,
@@ -363,7 +433,6 @@ impl Evidence {
             let path = project::relative_path(&entry.path);
             if !entry.path.starts_with(dir)
                 || ty.kind != Kind::Class
-                || !ty.is_final
                 || ty.is_abstract
                 || file.generated
                 || file.attributed
@@ -379,24 +448,46 @@ impl Evidence {
             {
                 continue;
             }
-            if referenced.contains(&name.to_ascii_lowercase()) {
-                review.referenced += 1;
+            let words = self
+                .words
+                .get(&xxh3_64(short.to_ascii_lowercase().as_bytes()));
+            let declaration = || ClassLocation {
+                path: path.clone(),
+                name: name.clone(),
+                line: ty.line,
+                column: ty.column,
+            };
+            let key = name.to_ascii_lowercase();
+            if referenced.other.contains(&key) || referenced.tests.contains_key(&key) {
+                // Non-final classes can have test evidence, but remain outside
+                // unused-class coverage and can never become candidates.
+                if ty.is_final {
+                    review.referenced += 1;
+                }
+                if !gaps
+                    && !referenced.test_declarations.contains(&key)
+                    && words.is_some_and(|w| w.outside_tests == 1)
+                    && !self.possible_target(name)
+                    && let Some(mut references) = referenced.tests.remove(&key)
+                {
+                    references.sort_by(|a, b| {
+                        (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column))
+                    });
+                    review.test_only_references.push(TestReferences {
+                        declaration: declaration(),
+                        references,
+                    });
+                }
+            } else if !ty.is_final {
+                continue;
             } else if !review.withheld.is_empty()
                 || self.possible_target(name)
-                || self
-                    .words
-                    .get(&xxh3_64(short.to_ascii_lowercase().as_bytes()))
-                    != Some(&1)
+                || !words.is_some_and(|w| w.total == 1)
             {
                 review.uncertain += 1;
             } else {
                 review.candidates += 1;
-                review.locations.push(Candidate {
-                    path,
-                    name: name.clone(),
-                    line: ty.line,
-                    column: ty.column,
-                });
+                review.locations.push(declaration());
             }
         }
         review.container_calls = self.container_calls;
