@@ -543,6 +543,28 @@ object still covers functions and private methods only.
   scan cannot see runtime data, vendor callers, custom loaders or arbitrary
   non-PHP configuration. Never delete a class solely on this evidence.
 
+#### Direct references under tests/
+
+Development builds after beta.4 include a separate list in
+`coverage.classes.test_only_references`. These classes have direct PHP
+references only under the project-root `tests/` directory. A reference
+can be a type hint, an inheritance relationship or a class constant.
+It does not prove a method ran. A script such as `tests/uat/run.php` may
+be an intentional consumer. Check the listed files and any runtime
+registration before concluding that a production integration is missing.
+
+The terminal shows up to five declarations and the first reference in
+each of up to three files per class. Use `--format json` for every
+declaration and its `references`, each with `path`, `line` and `column`.
+
+This list also accepts non-final classes that pass the other declaration
+checks. It leaves unused-class counts, findings and exit status unchanged.
+Project entry points under `tests/` count as other callers. Excluded files,
+symlinks, competing test declarations or a matching short name outside
+tests can suppress a hint. Dynamic calls and unsupported Blade expressions
+can still hide callers even when direct references are listed. Read
+`withheld` alongside the locations.
+
 #### How lookups affect class review
 
 `coverage.classes.container_calls` counts possible container calls throughout

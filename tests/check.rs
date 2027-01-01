@@ -2770,3 +2770,135 @@ fn anonymous_construction_keeps_nested_class_evidence_without_a_dynamic_lookup()
     assert_eq!(c["lookup_blockers"]["helper"], 1);
     assert_eq!(c["candidates"], 0);
 }
+
+#[test]
+fn test_only_references_are_separate_from_unused_class_candidates() {
+    let p = internal_project("test-references");
+    fs::create_dir_all(p.0.join("tests/uat")).unwrap();
+    p.write(
+        "src/Internal/Service.php",
+        r"<?php namespace App\Internal; class Service {}",
+    );
+    p.write(
+        "tests/Feature.php",
+        "<?php use App\\Internal\\OldRate as Alias;\nnew Alias();\nnew \\App\\Internal\\Service();",
+    );
+    p.write(
+        "tests/uat/run.php",
+        "<?php\napp(\\App\\Internal\\OLDRATE::class);",
+    );
+    let r = p.local_json(CLASS_REVIEW, 0);
+    let c = &r["coverage"]["classes"];
+    let rows = &c["test_only_references"];
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[0]["name"], r"App\Internal\OldRate");
+    assert_eq!(rows[0]["path"], "src/Internal/OldRate.php");
+    assert_eq!(rows[0]["line"], 2);
+    assert_eq!(
+        rows[0]["references"],
+        serde_json::json!([
+            {"path":"tests/Feature.php","line":2,"column":5},
+            {"path":"tests/uat/run.php","line":2,"column":5}
+        ])
+    );
+    assert_eq!(rows[1]["name"], r"App\Internal\Service");
+    assert_eq!(c["referenced"], 1);
+    assert_eq!(c["candidates"], 0);
+    assert_eq!(r["coverage"]["unreviewed"]["classes"], 1);
+    assert_eq!(r["findings"], serde_json::json!([]));
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("Direct PHP references only under tests/"));
+    assert!(text.contains("tests/Feature.php:2:5"));
+    assert!(text.contains("tests/uat/run.php:2:5"));
+    assert!(!text.contains("no class reference found"));
+    assert!(
+        p.local_json(&["review"], 0)["coverage"]
+            .get("classes")
+            .is_none()
+    );
+    p.write("tests/uat/run.php", "<?php");
+    p.write("tests/Feature.php", "<?php");
+    let r = p.local_json(CLASS_REVIEW, 0);
+    let c = &r["coverage"]["classes"];
+    assert_eq!(c["test_only_references"], serde_json::json!([]));
+    assert_eq!(c["candidates"], 1);
+    assert_eq!(r["findings"][0]["name"], r"App\Internal\OldRate");
+}
+
+#[test]
+fn other_caller_evidence_suppresses_test_only_hints() {
+    let p = internal_project("test-reference-guards");
+    fs::create_dir(p.0.join("tests")).unwrap();
+    p.write("tests/check.php", r"<?php new \App\Internal\OldRate();");
+    let review = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone();
+    for caller in [
+        r"new \App\Internal\OldRate();",
+        r"use App\Internal\OldRate;",
+        r"function cost(\App\Internal\OLDRATE $r) {}",
+        r"class Child extends \App\Internal\OldRate {}",
+        r#"app("App\\Internal\\Old\x52ate");"#,
+        r"new ('App\\Internal\\Old'.$suffix)();",
+        r"// OldRate",
+    ] {
+        p.write("z.php", &format!("<?php {caller}"));
+        let c = review();
+        assert_eq!(c["test_only_references"], serde_json::json!([]), "{caller}");
+        assert_eq!(c["referenced"], 1);
+    }
+    p.write("z.php", "<?php new $unknown();");
+    let c = review();
+    assert_eq!(c["test_only_references"].as_array().unwrap().len(), 1);
+    assert_eq!(c["candidates"], 0);
+    p.write("a.php", r"<?php new \App\Internal\OldRate();");
+    assert_eq!(review()["test_only_references"], serde_json::json!([]));
+    p.write("a.php", "<?php");
+    p.write(
+        "tests/Double.php",
+        r"<?php namespace App\Internal; class OldRate {}",
+    );
+    assert_eq!(review()["test_only_references"], serde_json::json!([]));
+    p.write("tests/Double.php", "<?php");
+    assert_eq!(
+        review()["test_only_references"].as_array().unwrap().len(),
+        1
+    );
+    p.write("briarpatch.toml", "exclude=['z.php']");
+    assert_eq!(review()["test_only_references"], serde_json::json!([]));
+    p.write("briarpatch.toml", "entry_points=['tests/check.php']");
+    assert_eq!(review()["test_only_references"], serde_json::json!([]));
+    p.write("tests/check.php", "<?php class {");
+    assert!(p.local_json(CLASS_REVIEW, 2)["coverage"].is_null());
+}
+
+#[test]
+fn test_reference_summary_is_bounded_and_respects_the_requested_directory() {
+    let p = internal_project("test-references-summary");
+    fs::create_dir(p.0.join("tests")).unwrap();
+    let mut calls = String::from(r"<?php new \App\External();");
+    p.write(
+        "src/External.php",
+        r"<?php namespace App; class External {}",
+    );
+    for i in 0..6 {
+        p.write(
+            &format!("src/Internal/Item{i}.php"),
+            &format!(r"<?php namespace App\Internal; class Item{i} {{}}"),
+        );
+        calls.push_str(&format!(r" new \App\Internal\Item{i}();"));
+    }
+    for i in 0..4 {
+        p.write(&format!("tests/Suite{i}.php"), &calls);
+    }
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("Item4.php") && !text.contains("Item5.php"));
+    assert!(text.contains("Suite2.php") && !text.contains("Suite3.php"));
+    assert!(text.contains("--format json"));
+    let r = p.local_json(CLASS_REVIEW, 0);
+    let rows = r["coverage"]["classes"]["test_only_references"]
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[5]["references"][3]["path"], "tests/Suite3.php");
+    assert_eq!(r["coverage"]["classes"]["candidates"], 1);
+    assert_eq!(r["findings"][0]["name"], r"App\Internal\OldRate");
+}

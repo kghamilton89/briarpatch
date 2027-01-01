@@ -149,7 +149,7 @@ impl<'a> Parser<'a> {
                 let mut file =
                     types::collect(&result.program, &map, hints, classes.as_deref_mut())?;
                 if let Some(evidence) = classes {
-                    evidence.observe(source);
+                    evidence.observe_file(source, path.starts_with("tests") && !command);
                     file.generated = source::generated(source);
                 }
                 return Ok(file);
