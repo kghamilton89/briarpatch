@@ -583,9 +583,15 @@ explicit controllers or closures. Literal `RateController@index` actions
 also qualify, including a literal `uses` array with an optional string
 `as` key. The controller suffix already places the type outside review.
 Eloquent `Attribute::make` accepts named `get` and `set` closures here.
-With `filament/filament` installed as a
-root requirement, selected component factories such as `TextColumn::make('price')`
-also qualify. Briarpatch checks the resolved type and arguments. Local
+Collection and cache reads can include a positional default such as
+`Cache::get($key, false)` or `$items->get($key, fn () => [])`. An unknown
+default variable still blocks candidates.
+
+When the root package also requires `filament/filament`, selected factories
+qualify, including `TextColumn::make('price')`, `Group::make([])` and
+`Livewire::make(Widget::class, [])`. The two-argument Livewire form needs
+an explicit class constant and an array. A dynamic component name still
+blocks candidates. Briarpatch checks the resolved type and arguments. Local
 definitions or subclasses can invalidate a match. A nested `app($id)`
 still counts as unresolved even inside a recognised framework call.
 

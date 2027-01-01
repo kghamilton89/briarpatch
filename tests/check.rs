@@ -2468,3 +2468,67 @@ fn class_callables_follow_stable_value_captures_only() {
         assert_eq!(c["candidates"], 0);
     }
 }
+
+#[test]
+fn framework_defaults_and_components_require_matching_receivers_and_arguments() {
+    let p = laravel_internal("framework-receivers");
+    let review = |caller: &str| {
+        p.write("use.php", &format!(r"<?php use Illuminate\Support\Facades\Cache as Store; use Filament\Schemas\Components as UI; {caller}"));
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone()
+    };
+    for caller in [
+        "Store::get($key, false);",
+        "Store::get($key, fn()=>1);",
+        r"function read(\Illuminate\Support\Collection $items){$items->get($key, []);}",
+        r"function read(\Illuminate\Cache\Repository $cache){$cache->get($key, null);}",
+        r"UI\Group::make([]);",
+        r"UI\Group::make(fn()=>[]);",
+        r"UI\Grid::make(['sm'=>2]);",
+        r"UI\Livewire::make(\App\Widget::class,['id'=>1]);",
+        r"UI\EmbeddedSchema::make('form');",
+        r"UI\Tabs\Tab::make('Details');",
+        r"\Filament\Widgets\StatsOverviewWidget\Stat::make('Count', $value);",
+        r"\Filament\Forms\Components\Toggle::make('enabled');",
+        r"\Filament\Forms\Components\Hidden::make('id');",
+        r"\Filament\Infolists\Components\ViewEntry::make('detail');",
+        r"\Filament\Tables\Filters\Filter::make('active');",
+    ] {
+        let c = review(caller);
+        assert_eq!(c["framework_calls"], 1, "{caller}: {c}");
+        assert_eq!(c["candidates"], 1, "{caller}");
+    }
+    for caller in [
+        "Store::get($key, $callback);",
+        "Store::get($key, default: 1);",
+        "Store::get($key, ...$args);",
+        "Store::get($key, 1, 2);",
+        "Store::get($key, fn()=>app($id));",
+        r"function read(\Illuminate\Support\Collection $items){$items=$other; $items->get($key, []);}",
+        r"function read(\Illuminate\Container\Container $items){$items->get($key, []);}",
+        r"class Example {function read(){$this->get($key, null);}}",
+        r"\App\Group::make([]);",
+        r"UI\Group::make([app($id)]);",
+        r"UI\Group::make($fields);",
+        r"UI\Grid::make('columns');",
+        r"UI\Livewire::make($class,[]);",
+        r"UI\Livewire::make('name',[]);",
+        r"UI\Livewire::make(\App\Widget::class,$params);",
+        r"\Filament\Widgets\StatsOverviewWidget\Stat::make('Count');",
+        r"\Filament\Forms\Components\Toggle::make($field);",
+    ] {
+        let c = review(caller);
+        assert_eq!(c["container_calls"]["unresolved"], 1, "{caller}: {c}");
+        assert_eq!(c["candidates"], 0, "{caller}");
+    }
+    let c = review(r"UI\Group::make([UI\Livewire::make(\App\Internal\OldRate::class,[])]);");
+    assert_eq!(c["framework_calls"], 2);
+    assert_eq!(c["referenced"], 1);
+    assert_eq!(c["candidates"], 0);
+    p.write(
+        "override.php",
+        r"<?php class Custom extends \Filament\Schemas\Components\Group {}",
+    );
+    let c = review(r"UI\Group::make([]);");
+    assert_eq!(c["lookup_blockers"]["unconfirmed_framework"], 1);
+    assert_eq!(c["candidates"], 0);
+}
