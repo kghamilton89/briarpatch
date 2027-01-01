@@ -198,7 +198,14 @@ impl Report {
         let included = includes::from_autoload(&file_includes, &eager_files);
         let mut symbols = Vec::new();
         let mut class_references = Vec::new();
-        let mut calls = Vec::new();
+        let call_count = entries
+            .iter()
+            .map(|entry| match &entry.outcome {
+                Outcome::Parsed(file) => file.calls.len(),
+                _ => 0,
+            })
+            .sum();
+        let mut calls = Vec::with_capacity(call_count);
         let mut wrapper_calls = Vec::new();
         for entry in &mut entries {
             if let Outcome::Parsed(file) = &mut entry.outcome {
@@ -239,10 +246,14 @@ impl Report {
                 callables
                     .reflected_methods
                     .extend(sites(&path, &mut file.reflections));
-                symbols.extend(file.types.drain(..).map(|declaration| Symbol {
-                    path: path.clone(),
-                    declaration,
-                }));
+                symbols.extend(
+                    std::mem::take(&mut file.types)
+                        .into_iter()
+                        .map(|declaration| Symbol {
+                            path: path.clone(),
+                            declaration,
+                        }),
+                );
             }
         }
         let commands_only = combined
@@ -308,14 +319,26 @@ impl Report {
         report.file_includes = file_includes;
         report.symbols = Some(symbols);
         report.callables = callables;
-        (report.static_calls, report.instance_calls) = calls
-            .into_iter()
-            .partition(|site| site.item.operator.is_scoped());
+        // Preserve the order of both lists without allocating a second
+        // buffer for instance calls, which dominate large application scans.
+        report.static_calls = calls
+            .extract_if(.., |site| site.item.operator.is_scoped())
+            .collect();
+        report.instance_calls = calls;
         report
     }
 
     pub fn from_scan(entries: Vec<Entry>, duplicate_limit: Option<u32>) -> Self {
-        let mut tokens = Vec::new();
+        // The per-file streams already exist. Allocate the combined stream
+        // once so growing it never requires two project-sized buffers.
+        let token_count = entries
+            .iter()
+            .map(|entry| match &entry.outcome {
+                Outcome::Parsed(file) => file.tokens.len(),
+                _ => 0,
+            })
+            .sum();
+        let mut tokens = Vec::with_capacity(token_count);
         let mut files = Vec::new();
         let mut generated = HashSet::new();
         let mut checked = 0;
@@ -716,7 +739,7 @@ pub fn list_files(entries: &[Entry]) {
 }
 
 fn sites<'a, T>(path: &'a str, items: &'a mut Vec<T>) -> impl Iterator<Item = Site<T>> + 'a {
-    items.drain(..).map(move |item| Site {
+    std::mem::take(items).into_iter().map(move |item| Site {
         path: path.to_owned(),
         item,
     })
