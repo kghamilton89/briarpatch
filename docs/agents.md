@@ -23,7 +23,10 @@ in `coverage.classes.container_calls`. Check [Laravel and Blade coverage](refere
 when available. Report unresolved templates separately from container
 calls. Use the [blocker breakdown](reference.md#why-class-candidates-were-withheld)
 to explain the largest groups. Each unresolved view contributes only its
-first unsupported construct. Other dynamic lookups can still withhold results. Verify framework registration before proposing removal.
+first unsupported construct. Other dynamic lookups can still withhold results. Verify framework
+registration before proposing removal. For class findings marked
+`non_final`, check for external subclasses and generated proxies. The
+`coverage.classes.non_final` count is included in the review totals.
 
 Report [test reference locations](reference.md#direct-references-under-tests)
 separately from unused-code findings. Check whether a test utility or UAT
