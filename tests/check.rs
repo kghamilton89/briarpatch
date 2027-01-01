@@ -3929,3 +3929,66 @@ fn expired_deferrals_restore_active_findings_including_audit() {
     );
     p.local(&["config", "validate"], 2);
 }
+
+#[test]
+fn focused_hints_match_the_leading_rule_and_can_be_previewed() {
+    let p = Project::new("focused-hints");
+    p.write("briarpatch.toml", "max_parameters=1\nmax_function_lines=0");
+    p.write(
+        "Reader.php",
+        "<?php\nclass Reader { function read($a,$b) {} }",
+    );
+    let render = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
+    assert!(!render(&[]).contains("briarpatch defer"));
+    let focus = ["--rule", "parameters"];
+    let text = render(&focus);
+    assert!(text.contains("Explain  briarpatch explain parameters"));
+    assert!(text.contains(r#"Defer    briarpatch defer Reader.php:2 "reason" --rule parameters"#));
+    let args = ["defer", "Reader.php:2", "API", "--rule", "parameters"];
+    assert!(render(&[&args[..], &["--dry-run"]].concat()).contains("Reader::read"));
+    assert!(!render(&["--rule", "parameters", "--exclude", "build"]).contains("briarpatch defer"));
+    p.baseline(0);
+    assert!(!render(&focus).contains("briarpatch defer"));
+}
+
+#[test]
+fn verbose_hints_do_not_offer_ambiguous_or_already_reviewed_deferrals() {
+    let p = Project::new("safe-hints");
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.write(
+        "a.php",
+        "<?php function first($a,$b,$c) {}\nfunction second($a,$b) {}",
+    );
+    let verbose = || String::from_utf8(p.local(&["--verbose"], 0).stdout).unwrap();
+    let text = verbose();
+    assert_eq!(text.matches("briarpatch explain ").count(), 1);
+    assert_eq!(text.matches("briarpatch defer ").count(), 1);
+    assert!(text.contains("defer a.php:1 \"reason\"\n"));
+    p.write("b.php", "<?php function FIRST() {}");
+    assert!(!verbose().contains("briarpatch defer"));
+    p.write("b.php", "<?php");
+    p.local(&["defer", "a.php:1", "Public API"], 0);
+    p.write("a.php", "<?php function first($a,$b,$c,$d) {}");
+    assert!(!verbose().contains("briarpatch defer"));
+}
+
+#[test]
+fn focused_hints_avoid_unsafe_paths_callbacks_and_same_line_matches() {
+    let p = Project::new("unsupported-hints");
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.write("space here.php", "<?php function first($a,$b) {}");
+    p.write("callback.php", "<?php $callback = function ($a,$b) {};");
+    p.write(
+        "same.php",
+        "<?php function one($a,$b) {} function two($a,$b) {}",
+    );
+    for path in ["space here.php", "callback.php", "same.php"] {
+        let text = String::from_utf8(p.local(&["--path", path, "--verbose"], 0).stdout).unwrap();
+        assert!(text.contains("briarpatch explain parameters"));
+        assert!(!text.contains("briarpatch defer"));
+    }
+    let review =
+        String::from_utf8(p.local(&["--rule", "function", "--verbose"], 0).stdout).unwrap();
+    assert!(review.contains("briarpatch explain function"));
+    assert!(!review.contains("briarpatch defer"));
+}

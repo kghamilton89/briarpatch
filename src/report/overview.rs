@@ -63,9 +63,15 @@ impl Report {
             }
             Ok((config, suggested))
         });
+        let focused = options.verbose || options.path.is_some() || options.rule.is_some();
+        let mut counts = match &settings {
+            Ok((config, _)) if focused && !options.json && config.exceptions.is_empty() => {
+                Declarations::for_hints()
+            }
+            _ => Declarations::default(),
+        };
         let (report, settings, source) = match settings {
             Ok((mut config, suggested)) => {
-                let mut counts = Declarations::default();
                 let mut report = Self::scan_project(
                     root,
                     super::Format::Review {
@@ -168,7 +174,7 @@ impl Report {
                 );
             }
         } else if !options.quiet {
-            overview.print(root, options, start, out)?;
+            overview.print(root, options, &counts, start, out)?;
         }
         Ok(if complete {
             ExitCode::SUCCESS
@@ -217,10 +223,65 @@ impl Palette {
 }
 
 impl Overview<'_> {
+    fn hints(
+        &self,
+        root: &Path,
+        options: &Options,
+        counts: &Declarations,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        let command = crate::command_hint(root);
+        let f = match &self.priorities[0] {
+            Group::Findings { findings, .. } => &self.findings[findings[0]],
+            Group::Review { review } => {
+                let rule = note(&self.review.findings[*review]).rule;
+                return writeln!(out, "      Explain  {command} explain {rule}");
+            }
+        };
+        writeln!(out, "      Explain  {command} explain {}", f.rule)?;
+        if f.rule == "duplication"
+            || !options.exclude.is_empty()
+            || !simple_path(&f.path)
+            || !crate::engine::named_symbol(&f.symbol)
+            || counts.count(&f.symbol) != 1
+            || self.exceptions.iter().any(|e| e.matches(f))
+            || root
+                .join("briarpatch.baseline.json")
+                .symlink_metadata()
+                .is_ok()
+        {
+            return Ok(());
+        }
+        // Filters hide other matches that defer will still see on a fresh scan.
+        let mut needs_rule = !self.exceptions.is_empty();
+        for other in self
+            .findings
+            .iter()
+            .filter(|other| other.path == f.path && other.line == f.line)
+        {
+            if other.rule != f.rule {
+                needs_rule = true;
+            } else if other.column != f.column || other.symbol != f.symbol {
+                return Ok(());
+            }
+        }
+        let selector = if needs_rule {
+            format!(" --rule {}", f.rule)
+        } else {
+            String::new()
+        };
+        writeln!(
+            out,
+            "      Defer    {command} defer {}:{} \"reason\"{selector}",
+            f.path, f.line
+        )
+    }
+
     fn print(
         &self,
         root: &Path,
         options: &Options,
+        counts: &Declarations,
         start: Instant,
         out: &mut impl Write,
     ) -> io::Result<()> {
@@ -332,6 +393,8 @@ impl Overview<'_> {
                 out,
                 "\n  {bold}Start here{reset}   {dim}{shown} of {total} groups · score/limit{reset}\n"
             )?;
+            let focused = options.verbose
+                || (shown == 1 && (options.path.is_some() || options.rule.is_some()));
             for (i, g) in self.priorities.iter().take(shown).enumerate() {
                 write!(out, "  {mint}{:02}{reset}  ", i + 1)?;
                 match g {
@@ -343,7 +406,7 @@ impl Overview<'_> {
                         related_duplication,
                         source,
                         ..
-                    } => {
+                    } => 'group: {
                         let (f, selected) = match shared_block {
                             Some(shared) => (shared.block, shared.primary_copy),
                             None => (&self.findings[ids[0]], *primary_copy),
@@ -368,7 +431,7 @@ impl Overview<'_> {
                             } else {
                                 writeln!(out, "      ↳ Use --verbose for all locations")?;
                             }
-                            continue;
+                            break 'group;
                         }
                         let scores = ids
                             .iter()
@@ -467,6 +530,9 @@ impl Overview<'_> {
                             item.write_context(out)?;
                         }
                     }
+                }
+                if focused && i == 0 {
+                    self.hints(root, options, counts, out)?;
                 }
             }
             if total > shown {

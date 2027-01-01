@@ -25,6 +25,11 @@ pub(super) struct Review {
 }
 
 impl Review {
+    pub(super) fn matches(&self, finding: &Violation) -> bool {
+        self.exception.rule == finding.rule
+            && self.exception.symbol.eq_ignore_ascii_case(&finding.symbol)
+    }
+
     pub(super) fn expired(&self) -> bool {
         matches!(self.outcome, Outcome::Expired)
     }

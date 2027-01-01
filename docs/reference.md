@@ -138,6 +138,14 @@ alone for errors only. Redirected output is plain text. Set `NO_COLOR` to
 disable terminal colours. JSON always contains all evidence and rejects
 these display options.
 
+In development builds after beta.4, use `briarpatch --verbose --top 1`
+to see the leading finding with its `explain` command. Filtering by path
+or rule down to one displayed group also shows the hint. For a unique
+named function or method you may see a [defer command](#defer-a-finding).
+Replace `"reason"` with your rationale. Add `--dry-run` to preview the
+change. The hint is omitted for existing exceptions, projects with a
+baseline, temporary exclusions and paths that need shell quoting.
+
 ### Adopt limits
 
 ```sh
