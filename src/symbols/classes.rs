@@ -24,9 +24,16 @@ const MANAGER: &str = r"illuminate\database\databasemanager";
 
 fn replaces_database(call: &super::methods::Call) -> bool {
     use super::methods::Receiver;
-    let (Receiver::Named { name }, Some(method)) = (&call.receiver, &call.name) else {
+    let Receiver::Named { name } = &call.receiver else {
         return false;
     };
+    call.name
+        .iter()
+        .chain(call.possible_names.iter().flat_map(|names| names.iter()))
+        .any(|method| replaces_database_method(name, method))
+}
+
+fn replaces_database_method(name: &str, method: &str) -> bool {
     if name.eq_ignore_ascii_case(DB_FACADE) || name.eq_ignore_ascii_case(MANAGER) {
         [
             "swap",
@@ -111,6 +118,7 @@ pub struct Evidence {
     pub literal_query_reads: usize,
     pub framework: HashMap<String, usize>,
     pub known_callable_calls: usize,
+    pub bounded_method_calls: usize,
     blade: BladeTemplates,
     pub lookup_blockers: Blockers,
     blade_blockers: Blockers,
@@ -140,6 +148,7 @@ pub struct Review {
     pub container_calls: ContainerCalls,
     pub framework_calls: usize,
     pub known_callable_calls: usize,
+    pub bounded_method_calls: usize,
     pub blade_templates: BladeTemplates,
     pub lookup_blockers: Blockers,
     pub blade_blockers: Blockers,
@@ -327,6 +336,7 @@ impl Evidence {
         let mut review = Review {
             directory: dir.into(),
             known_callable_calls: self.known_callable_calls,
+            bounded_method_calls: self.bounded_method_calls,
             ..Review::default()
         };
         let mut referenced = References::default();

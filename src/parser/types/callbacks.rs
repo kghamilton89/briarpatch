@@ -50,7 +50,7 @@ impl Collector<'_> {
         operator: Operator,
         args: &[Arg<'_, '_>],
     ) {
-        let call = self.method_use(self.receiver(class), method, operator);
+        let call = self.method_use(self.receiver(class), method, operator, args);
         if matches!(&call.receiver, Receiver::Named { name } if name.eq_ignore_ascii_case("Closure"))
             && call
                 .name

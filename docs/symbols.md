@@ -1236,6 +1236,19 @@ Briarpatch keeps evidence for the original object too, since a later
 by reference, other intervening statements and unknown object types can
 hide uses.
 
+In development builds after beta.4, a full ternary such as
+`$this->{$ok ? 'success' : 'warning'}()` records both possible names in
+`possible_names` in true-branch then false-branch order. The call stays
+`dynamic` with a null `name` and no target. Both names remain protected
+even when the analyser cannot identify the receiver. An unrelated private
+method can still be reviewed.
+
+Both branches must be literal ASCII method identifiers. Shorthand
+ternaries, nested choices and variable branches keep the broader
+uncertainty. Calls with arguments can pass another method name or callback.
+Those calls and possible reflection lookups keep the broader safeguard
+even when both names are known.
+
 A computed method name can have a fixed beginning or ending. For example,
 `$this->{"get{$driver}Arguments"}()` can point to `getMysqlArguments` or
 `getArguments`. Both get a `dynamic_dispatch` hint. This call alone leaves

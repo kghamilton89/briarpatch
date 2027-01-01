@@ -181,6 +181,34 @@ fn include_operand(expr: &Expr<'_, '_>) -> Operand {
     }
 }
 
+// A full ternary has exactly two result expressions. Neither the
+// condition nor a truthy shorthand operand is a literal alternative.
+fn method_choices(method: &Expr<'_, '_>) -> Option<Box<[String; 2]>> {
+    let ExprKind::Ternary(choice) = &unwrapped(method).kind else {
+        return None;
+    };
+    let literal = |expr: &Expr<'_, '_>| {
+        let ExprKind::String(text) = &unwrapped(expr).kind else {
+            return None;
+        };
+        let name = text.to_str()?;
+        (name.is_ascii() && callbacks::identifier(name)).then(|| name.to_owned())
+    };
+    Some(Box::new([
+        literal(choice.then_expr?)?,
+        literal(choice.else_expr)?,
+    ]))
+}
+
+// Arguments can supply a second method name or a callback. Reflection
+// can enumerate private methods even without arguments.
+fn bounded_method_choices(names: &[String; 2], args: &[Arg<'_, '_>]) -> bool {
+    args.is_empty()
+        && !names.iter().any(|name| {
+            name.eq_ignore_ascii_case("getMethod") || name.eq_ignore_ascii_case("getMethods")
+        })
+}
+
 // Inspect only the first and last operands of concatenation or interpolation.
 // A conversion, variable or conditional at either end leaves that end open.
 fn name_pattern<'a>(value: &'a Expr<'_, '_>) -> Option<NamePattern> {
@@ -447,7 +475,7 @@ impl Collector<'_> {
 
     fn call(&mut self, site: &php_ast::MethodCallExpr<'_, '_>, operator: Operator) {
         let receiver = self.instance_receiver(site.object);
-        let mut call = self.method_use(receiver, site.method, operator);
+        let mut call = self.method_use(receiver, site.method, operator, &site.args);
         if matches!(call.receiver, Receiver::Dynamic)
             && matches!(site.method.kind, ExprKind::Identifier(_))
         {
@@ -508,6 +536,7 @@ impl Collector<'_> {
         receiver: Receiver,
         method: &Expr<'_, '_>,
         operator: Operator,
+        args: &[Arg<'_, '_>],
     ) -> Call {
         let (line, column) = self
             .map
@@ -536,12 +565,23 @@ impl Collector<'_> {
                     | Receiver::LateStatic
                     | Receiver::This { scope: None }
             );
+        let possible_names = if name.is_none() {
+            method_choices(method)
+        } else {
+            None
+        };
         let local = self.method_patterns.remove(&method.span.start);
         for hints in self.method_hints() {
             if let Some(name) = &name {
                 // A parameter or property can hold a subclass even when lookup
                 // on the declared type finds a candidate.
                 if possible {
+                    hints.possible_use(Some(name));
+                }
+            } else if let Some(names) = &possible_names
+                && bounded_method_choices(names, args)
+            {
+                for name in names.iter() {
                     hints.possible_use(Some(name));
                 }
             } else {
@@ -570,6 +610,7 @@ impl Collector<'_> {
             operator,
             receiver,
             name,
+            possible_names,
             line,
             column,
             lookup: Lookup::Incomplete,
@@ -579,11 +620,16 @@ impl Collector<'_> {
     fn callable(&mut self, kind: &CallableCreateKind<'_, '_>, span: Span) -> Reference {
         match kind {
             CallableCreateKind::StaticMethod { class, method } => Reference::ScopedMethod(
-                self.method_use(self.receiver(class), method, Operator::Scoped),
+                self.method_use(self.receiver(class), method, Operator::Scoped, &[]),
             ),
-            CallableCreateKind::Method { object, method } => Reference::InstanceMethod(
-                self.method_use(self.instance_receiver(object), method, Operator::Instance),
-            ),
+            CallableCreateKind::Method { object, method } => {
+                Reference::InstanceMethod(self.method_use(
+                    self.instance_receiver(object),
+                    method,
+                    Operator::Instance,
+                    &[],
+                ))
+            }
             CallableCreateKind::Function(expr) => self.function_reference(expr),
             _ => {
                 let (line, column) = self.map.offset_to_line_col(span.start).to_one_based();
