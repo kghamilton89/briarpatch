@@ -1,5 +1,7 @@
 //! Declaration lookup for scoped and instance calls. A candidate does not prove that the
 //! caller can invoke it, that a call succeeds or that the file is loaded.
+mod container;
+pub use container::{ContainerRequest, link_container_calls};
 mod parents;
 mod traits;
 pub use parents::UnindexedParent;
@@ -63,6 +65,8 @@ pub(crate) enum ThisContext {
 
 #[derive(Serialize)]
 pub struct Call {
+    #[serde(skip_serializing_if = "ContainerRequest::unlinked")]
+    pub(crate) container_candidate: Option<Box<ContainerRequest>>,
     #[serde(skip)]
     pub(crate) this_context: ThisContext,
     #[serde(skip)]

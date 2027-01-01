@@ -5935,3 +5935,123 @@ function factory() { $x = make(); $x->gone(); }
         ]
     );
 }
+
+#[test]
+fn laravel_direct_container_calls_preserve_runtime_uncertainty() {
+    let root = std::env::temp_dir().join(format!("briarpatch-direct-container-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("a.php"),
+        r"<?php namespace Billing;
+class Rate {
+    public function quote() {}
+    private function hidden() {}
+    public static function shared() {}
+}
+class Other { public function quote() {} }
+interface Contract { public function quote(); }
+",
+    )
+    .unwrap();
+    fs::write(
+        root.join("index.php"),
+        r"<?php namespace Shop;
+use Billing\Rate as Price;
+use function resolve as service;
+app(Price::class)->quote();
+\resolve(\Billing\Rate::class)?->QUOTE();
+service(Price::class)->quote();
+app(Price::class)->missing();
+app(Price::class)->hidden();
+app(Price::class)->shared();
+app(\Billing\Contract::class)->quote();
+app($class)->quote();
+app(abstract: Price::class)->quote();
+app(Price::class, [])->quote();
+app(Price::class)->$method();
+app(Price::class)->quote()->next();
+$rate = app(Price::class);
+$rate->quote();
+\Custom\app(Price::class)->quote();
+app(Price::class)->quote(...);
+app('Billing\Rate')->quote();
+app(Price::OTHER)->quote();
+app(...$args)->quote();
+app(Price::class)->{'quote'}();
+class Local { public function quote() { app(self::class)->quote(); } }
+",
+    )
+    .unwrap();
+    let plain = symbols(&root, 0);
+    let review = review_json(&root, 0);
+    fs::write(
+        root.join("composer.json"),
+        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    )
+    .unwrap();
+    let report = symbols(&root, 0);
+    let after = review_json(&root, 0);
+    fs::write(
+        root.join("shadow.php"),
+        r"<?php namespace Shop; function APP($type) {}",
+    )
+    .unwrap();
+    let local = symbols(&root, 0);
+    fs::write(root.join("shadow.php"), r"<?php function resolve($id) {}").unwrap();
+    let global = symbols(&root, 0);
+    fs::write(root.join("shadow.php"), r"<?php function App($id) {}").unwrap();
+    let replaced = symbols(&root, 0);
+    fs::write(
+        root.join("shadow.php"),
+        r"<?php namespace Billing; class Rate { public function quote() {} }",
+    )
+    .unwrap();
+    let duplicate = symbols(&root, 0);
+    fs::write(root.join("shadow.php"), "<?php if (").unwrap();
+    let broken = symbols(&root, 2);
+    fs::remove_dir_all(&root).unwrap();
+    for r in [&plain, &duplicate, &replaced, &broken] {
+        assert!(
+            r["instance_calls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c.get("container_candidate").is_none())
+        );
+    }
+    assert_eq!(review["findings"], after["findings"]);
+    let calls = report["instance_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 20);
+    for c in calls {
+        assert_eq!(c["status"], "dynamic");
+        assert_eq!(c["receiver"]["kind"], "dynamic");
+        assert!(c.get("target").is_none());
+        let line = c["line"].as_u64().unwrap();
+        if matches!(line, 4..=6) || (line == 15 && c["name"] == "quote") {
+            assert_eq!(
+                c["container_candidate"],
+                serde_json::json!({"helper":if line==5 || line==6 {"resolve"} else {"app"},"requested":r"Billing\Rate","target":0,"method":0})
+            );
+        } else {
+            assert!(c.get("container_candidate").is_none(), "{c}");
+        }
+    }
+    assert!(
+        local["instance_calls"][0]
+            .get("container_candidate")
+            .is_none()
+    );
+    assert_eq!(
+        local["instance_calls"][1]["container_candidate"]["target"],
+        0
+    );
+    assert_eq!(
+        global["instance_calls"][0]["container_candidate"]["target"],
+        0
+    );
+    assert!(
+        global["instance_calls"][1]
+            .get("container_candidate")
+            .is_none()
+    );
+}

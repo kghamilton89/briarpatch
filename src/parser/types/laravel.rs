@@ -8,11 +8,47 @@ use super::{
     ResolvedName, identifier, include_operand, unwrapped,
 };
 use crate::symbols::laravel::{ConfigPath, ProviderList, Registration, Source};
+use crate::symbols::methods::ContainerRequest;
 use php_ast::{
     Arg, ArgKind, BinaryOp, MethodCallExpr, MethodDecl, Program, StaticMethodCallExpr, StmtKind,
 };
 
 impl Collector<'_> {
+    pub(super) fn container_request(
+        &self,
+        site: &MethodCallExpr<'_, '_>,
+    ) -> Option<Box<ContainerRequest>> {
+        let ExprKind::FunctionCall(call) = &unwrapped(site.object).kind else {
+            return None;
+        };
+        let [
+            Arg {
+                name: None,
+                kind: ArgKind::Value(value),
+                ..
+            },
+        ] = &call.args[..]
+        else {
+            return None;
+        };
+        if !matches!(site.method.kind, ExprKind::Identifier(_)) {
+            return None;
+        }
+        let requested = super::classes::class_constant_name(&self.names, value)?;
+        let Reference::Function { names, .. } = self.function_reference(call.name) else {
+            return None;
+        };
+        let (local, global) = match names.as_slice() {
+            [exact] => (None, exact),
+            [local, global] => (Some(local.name.to_ascii_lowercase()), global),
+            _ => return None,
+        };
+        let helper = ["app", "resolve"]
+            .into_iter()
+            .find(|h| global.name.eq_ignore_ascii_case(h))?;
+        Some(Box::new(ContainerRequest::new(helper, local, requested)))
+    }
+
     // Accept only a direct statement in commands(), outside nested
     // callbacks and conditions. Check the owning class after resolution.
     pub(super) fn command_load(&self, method: &MethodDecl<'_, '_>) -> Option<(u32, u32)> {

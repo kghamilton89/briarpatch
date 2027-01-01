@@ -330,6 +330,12 @@ impl Report {
             );
             laravel.resolve_actions(&symbols, &types, review_routes);
             if inspect_laravel {
+                symbols::methods::link_container_calls(
+                    &mut calls,
+                    &symbols,
+                    &types,
+                    &callables.functions,
+                );
                 laravel.collect_commands(&composer, &symbols, &types, &calls);
                 laravel.collect_policies(&composer, &symbols, &types);
             }

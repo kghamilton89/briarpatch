@@ -439,6 +439,27 @@ The scanner has no evidence here about the type of `$invoice`.
 - A candidate describes a possible declaration. Subclasses can override
   methods, closures can be rebound and a nullsafe call may never run.
 
+### Direct Laravel container calls
+
+Development builds after beta.4 can link a direct call such as
+`app(Invoice::class)->send()` or `resolve(Invoice::class)?->send()` to
+a possible declaration. Run `briarpatch parse . --symbols` in a project
+that requires `laravel/framework` in Composer.
+
+Look for `instance_calls[].container_candidate`. Its `helper` is `app` or
+`resolve`, and `requested` is the expanded class name. Follow `target` and
+`method` inside that object to `symbols[target].methods[method]`. The
+declaring type may be a parent or trait. The outer call stays `dynamic`
+because the container can return another implementation. These links do
+not affect reachability, unused-code findings or missing-method review.
+
+A link requires a single positional named class constant, a literal method
+name and a unique public instance method with a body. Briarpatch checks
+imports and competing helper declarations across the scan. It omits the
+link for incomplete scans, interfaces, `self::class`, service strings,
+assigned services and first-class callable references. Only the first
+call in a chain can use this evidence.
+
 ## First-class callable references
 
 PHP's [first-class callable syntax](https://www.php.net/manual/en/functions.first_class_callable_syntax.php)
