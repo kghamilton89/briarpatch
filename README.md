@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/kghamilton89/briarpatch/actions/workflows/ci.yml"><img src="https://github.com/kghamilton89/briarpatch/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://packagist.org/packages/briarpatch/briarpatch"><img src="https://img.shields.io/packagist/vpre/briarpatch/briarpatch?label=Packagist" alt="Latest Briarpatch version on Packagist"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-005335" alt="MIT licence"></a>
 </p>
 
@@ -28,7 +29,25 @@
 
 ---
 
-**Start with the code you have.** Briarpatch records where your PHP project
+## Try the first check
+
+From your PHP project root, install the beta from [Packagist](https://packagist.org/packages/briarpatch/briarpatch)
+as a development dependency and run your first scan.
+
+```sh
+composer require --dev briarpatch/briarpatch:@beta
+vendor/bin/briarpatch
+```
+
+Use [Composer 2](docs/composer.md) with PHP CLI 8.0 or later on Apple silicon
+macOS, Linux x64 with glibc or Windows x64. On Windows, run
+`vendor\bin\briarpatch.bat`. In the examples below, use `vendor/bin/briarpatch`
+wherever you see `briarpatch`. For a [standalone installation](#build-locally)
+or [Homebrew](docs/homebrew.md), run `briarpatch` directly.
+
+## How baselines work
+
+Briarpatch records where your PHP project
 already exceeds your team's limits. You can then check every pull request
 for new problems without fixing years of old code first.
 
@@ -44,7 +63,7 @@ and the length check works like this.
 
 The same checks run locally and in [GitHub Actions](docs/ci.md).
 Briarpatch reads your code offline without executing it or uploading it.
-You don't need an account or a PHP installation.
+The standalone binary runs without PHP. The Composer launcher needs PHP CLI 8.0 or later.
 
 ## What else can you check?
 
@@ -84,19 +103,9 @@ condition in mind. Here the same rule fits on one line and [scores 1](docs/cogni
 return $verified && !$blocked;
 ```
 
-## Try the first check
+## Read the overview
 
-[Install Briarpatch](#build-locally) and open your PHP project directory.
-For [Composer](docs/composer.md), use `vendor/bin/briarpatch` wherever
-these examples say `briarpatch`.
-
-Run the combined overview with beta.4 or later.
-
-```sh
-briarpatch
-```
-
-This reads your PHP files once. It checks function health, duplication
+The scan reads your PHP files once. It checks function health, duplication
 and possible missing or unused code without changing your project.
 It uses your configured rules or, if there is no configuration, the
 [suggested limits](#function-health) and a 99-token duplication limit.
@@ -227,16 +236,16 @@ alone. Add the directory to your PATH or use the printed path. To choose
 another location, set `BRIARPATCH_BIN_DIR` to an absolute directory.
 To uninstall, remove the installed executable.
 
-To try the published advisory review on macOS or Linux without keeping an installation, run
+To try the overview on macOS or Linux without keeping an installation, run
 this inside your project. Arguments after `--run` go directly to Briarpatch.
 
 ```sh
-curl -fsSL https://briarpatch.dev/install.sh | sh -s -- --run review .
+curl -fsSL https://briarpatch.dev/install.sh | sh -s -- --run
 ```
 
 
 [Check PHP and platform compatibility](docs/compatibility.md) or
-[upgrade an existing installation](docs/compatibility.md#upgrading-from-beta2-to-beta3).
+[upgrade an existing installation](docs/compatibility.md#upgrading-from-beta3-to-beta4).
 
 With [Rust and Cargo](https://rustup.rs/) installed, run this command to
 install the same build as the [GitHub Action](docs/ci.md).

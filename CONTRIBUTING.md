@@ -105,14 +105,12 @@ Review the draft assets against the exact tagged commit using the
 the release notes and publish manually. A failed upload can leave a partial
 draft. Inspect it before retrying and never publish an incomplete set.
 
-## Register the Composer package
+## Verify the Composer package
 
-For the first release with a root `composer.json`, wait until its verified
-Composer ZIP is public. Submit `https://github.com/kghamilton89/briarpatch`
-at [Packagist](https://packagist.org/packages/submit) using the personal
-maintainer account. Older tags lack this manifest. Leave automatic tag
-updates off while tags precede the public assets. After each publication,
-refresh the package on Packagist and check the version and distribution URL.
+After the verified Composer ZIP is public, refresh
+[Briarpatch on Packagist](https://packagist.org/packages/briarpatch/briarpatch) from the personal maintainer account.
+Leave automatic tag updates off while tags precede the public assets.
+Check the indexed version and distribution URL.
 
 In a clean PHP project with no custom repositories, install the exact
 published version and confirm the binary version and a sample scan.
@@ -120,7 +118,7 @@ published version and confirm the binary version and a sample scan.
 ```sh
 composer require --dev "briarpatch/briarpatch:VERSION" --prefer-dist
 vendor/bin/briarpatch --version
-vendor/bin/briarpatch review .
+vendor/bin/briarpatch
 ```
 
 ## Update the installation guides

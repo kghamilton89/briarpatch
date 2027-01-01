@@ -8,6 +8,11 @@ Prefer vendor/bin/briarpatch when installed through Composer. Check its version 
 - [Limits, baselines and exceptions](https://briarpatch.dev/docs/ci/)
 - [Known limitations](https://briarpatch.dev/docs/symbols/)
 
+If Briarpatch is missing and dependency changes are authorized, install from
+Packagist with `composer require --dev briarpatch/briarpatch:@beta` and run
+`vendor/bin/briarpatch --format json`. For read-only requests, leave project
+dependencies unchanged. See https://briarpatch.dev/docs/composer/ for requirements.
+
 ## Read-only review
 
 With beta.4 or later, run `briarpatch --format json`.
