@@ -449,6 +449,7 @@ impl Collector<'_> {
     fn call(&mut self, site: &php_ast::MethodCallExpr<'_, '_>, operator: Operator) {
         let receiver = self.instance_receiver(site.object);
         let mut call = self.method_use(receiver, site.method, operator);
+        call.container_candidate = self.container_request(site);
         if matches!(call.receiver, Receiver::This { scope: Some(_) })
             && let Some(slots) = self.scope.owner.and_then(|i| self.callback_slots.get(&i))
             && let Some(value) = slots.argument(site)
@@ -538,6 +539,7 @@ impl Collector<'_> {
         let named_static =
             matches!(receiver, Receiver::Named { .. }) && matches!(operator, Operator::Scoped);
         Call {
+            container_candidate: None,
             this_context: if named_static {
                 self.named_call_context()
             } else {

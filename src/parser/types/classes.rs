@@ -185,12 +185,21 @@ pub(super) fn container_method(name: &str) -> bool {
 }
 
 pub(super) fn named_class_constant(names: &NameResolver, expr: &Expr<'_, '_>) -> bool {
+    class_constant_name(names, expr).is_some()
+}
+
+pub(super) fn class_constant_name(names: &NameResolver, expr: &Expr<'_, '_>) -> Option<String> {
     let ExprKind::ClassConstAccess(access) = &unwrapped(expr).kind else {
-        return false;
+        return None;
     };
-    identifier(access.member, "class")
-        && matches!(&access.class.kind, ExprKind::Name(name)
-            if matches!(names.resolve_name(name, NameContext::Class), ResolvedName::Fqn(_)))
+    if identifier(access.member, "class")
+        && let ExprKind::Name(name) = &access.class.kind
+        && let ResolvedName::Fqn(name) = names.resolve_name(name, NameContext::Class)
+    {
+        Some(name)
+    } else {
+        None
+    }
 }
 
 // Only a single positional argument has an unambiguous role across these APIs.
