@@ -68,6 +68,9 @@ impl CallbackSlots {
 
 impl Collector<'_> {
     pub(super) fn collect_bindings(&mut self, params: &[Param<'_, '_>], body: Body<'_, '_>) {
+        if let Body::Named(block) = body {
+            self.collect_class_callables(params, block, &[]);
+        }
         let review_private = matches!(body, Body::Named(_))
             && self
                 .scope
@@ -79,15 +82,9 @@ impl Collector<'_> {
         } else {
             None
         };
-        let mut uses = Uses {
-            slots: slots.filter(|_| callable.is_some()),
-            names: &self.names,
-            captures: Vec::new(),
-            stored_target: None,
-            bindings: HashMap::new(),
-            depth: 0,
-            track_method_names: review_private,
-        };
+        let mut uses = Uses::new(&self.names);
+        uses.slots = slots.filter(|_| callable.is_some());
+        uses.track_method_names = review_private;
         // Named functions and methods have their own locals. A closure
         // may already have captured a variable by reference.
         if let Body::Named(block) = body {
@@ -157,6 +154,99 @@ impl Collector<'_> {
                 }
             }
         }
+    }
+
+    // Class review needs the actual target. The private-method pass also
+    // accepts Closure parameters, which can wrap arbitrary external callables.
+    // Keep these facts separate so opting in cannot change ordinary results.
+    pub(super) fn collect_class_callables(
+        &mut self,
+        params: &[Param<'_, '_>],
+        block: &Block<'_, '_>,
+        captures: &[php_ast::ClosureUseVar<'_>],
+    ) {
+        if self.class_review.is_none() {
+            return;
+        }
+        let mut uses = Uses::new(&self.names);
+        for stmt in block.stmts.iter() {
+            let StmtKind::Expression(expr) = &stmt.kind else {
+                continue;
+            };
+            let ExprKind::Assign(assign) = &expr.kind else {
+                continue;
+            };
+            let ExprKind::Variable(var) = &assign.target.kind else {
+                continue;
+            };
+            let name = var.as_str();
+            if !assign.by_ref
+                && assign.op == AssignOp::Assign
+                && !NON_LOCALS.contains(&name)
+                && self.known_class_callable(unwrapped(assign.value))
+            {
+                uses.bindings.insert(name, Binding::closure(expr.span));
+            }
+        }
+        if uses.bindings.is_empty() {
+            return;
+        }
+        for name in params
+            .iter()
+            .filter_map(|p| p.name.as_str())
+            .chain(captures.iter().filter_map(|v| v.name.as_str()))
+        {
+            uses.bindings.remove(name);
+        }
+        uses.collect_captures();
+        if uses.visit_block(block).is_break() {
+            return;
+        }
+        for binding in uses.bindings.into_values() {
+            if let Binding::Closure { calls, .. } = binding {
+                self.class_callable_sites.extend(calls);
+            }
+        }
+    }
+
+    fn known_class_callable(&self, value: &Expr<'_, '_>) -> bool {
+        // Only accept syntax whose class is also visited directly by
+        // expression_class. Never turn a runtime string into an imported name.
+        let method = match &value.kind {
+            ExprKind::Closure(_) | ExprKind::ArrowFunction(_) => return true,
+            ExprKind::Array(items) => {
+                let [owner, method] = &items[..] else {
+                    return false;
+                };
+                if items.iter().any(|item| {
+                    item.key.is_some() || !matches!(item.kind, php_ast::ArrayElementKind::Value(_))
+                }) || !super::classes::named_class_constant(&self.names, owner.value())
+                {
+                    return false;
+                }
+                let ExprKind::String(text) = &unwrapped(method.value()).kind else {
+                    return false;
+                };
+                let Some(name) = text.to_str() else {
+                    return false;
+                };
+                name
+            }
+            ExprKind::CallableCreate(call) => {
+                let CallableCreateKind::StaticMethod { class, method } = &call.kind else {
+                    return false;
+                };
+                if !matches!(self.receiver(class), Receiver::Named { .. }) {
+                    return false;
+                }
+                let ExprKind::Identifier(id) = &method.kind else {
+                    return false;
+                };
+                id.as_str()
+            }
+            _ => return false,
+        };
+        callbacks::identifier(method) && !super::classes::container_method(method)
     }
 
     fn parameter_binding(
@@ -284,6 +374,18 @@ struct Uses<'a> {
 }
 
 impl<'a> Uses<'a> {
+    fn new(names: &'a NameResolver) -> Self {
+        Self {
+            slots: None,
+            names,
+            captures: Vec::new(),
+            stored_target: None,
+            bindings: HashMap::new(),
+            depth: 0,
+            track_method_names: false,
+        }
+    }
+
     fn visit_body(&mut self, body: Body<'_, '_>) -> ControlFlow<()> {
         match body {
             Body::Named(block) | Body::Closure(block) => self.visit_block(block),
@@ -316,15 +418,8 @@ impl<'a> Uses<'a> {
         body: Body<'_, '_>,
         captures: impl Fn(&str) -> bool,
     ) {
-        let mut inner = Uses {
-            slots: None,
-            names: self.names,
-            bindings: HashMap::new(),
-            captures: Vec::new(),
-            stored_target: None,
-            depth: self.depth,
-            track_method_names: false,
-        };
+        let mut inner = Uses::new(self.names);
+        inner.depth = self.depth;
         for &(name, span) in &self.captures {
             if span.end <= pos && captures(name) {
                 inner.bindings.insert(name, Binding::closure(span));

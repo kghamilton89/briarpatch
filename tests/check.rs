@@ -2339,3 +2339,132 @@ fn framework_class_review_checks_literal_routes_and_accessor_callbacks() {
         assert_eq!(review()["candidates"], 0, "{caller}");
     }
 }
+
+#[test]
+fn known_local_callable_invocations_preserve_the_target_and_release_unrelated_classes() {
+    let p = internal_project("known-local-calls");
+    p.write(
+        "src/Internal/Spare.php",
+        r"<?php namespace App\Internal; final class Spare {}",
+    );
+    for body in [
+        r"$run = static fn() => new Rate(); $run();",
+        r"$run = function() { return Rate::cost(); }; $run();",
+        r"$run = [Rate::class, 'cost']; $run();",
+        r"$run = Rate::cost(...); $run();",
+        r"(static fn() => new Rate())();",
+    ] {
+        for owner in [
+            format!("function task() {{ {body} }}"),
+            format!("class Worker {{ public function task() {{ {body} }} }}"),
+            format!("register(function () {{ {body} }});"),
+        ] {
+            p.write(
+                "caller.php",
+                &format!(r"<?php use App\Internal\OldRate as Rate; {owner}"),
+            );
+            let r = p.local_json(CLASS_REVIEW, 0);
+            let c = &r["coverage"]["classes"];
+            assert_eq!(c["referenced"], 1, "{owner}: {c}");
+            assert_eq!(c["candidates"], 1, "{owner}: {c}");
+            assert_eq!(c["known_callable_calls"], 1);
+            assert_eq!(c["dynamic_blockers"], serde_json::json!({}));
+            assert_eq!(
+                r["findings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|f| f["kind"] == "class")
+                    .unwrap()["name"],
+                r"App\Internal\Spare"
+            );
+        }
+    }
+    p.write(
+        "caller.php",
+        r"<?php function example(){ $work=fn()=>1; $work(); $work(); }",
+    );
+    let r = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(r["coverage"]["classes"]["known_callable_calls"], 2);
+    assert_eq!(r["coverage"]["classes"]["candidates"], 2);
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("Known callable invocations · 2"));
+    let plain = p.local_json(&["review"], 0);
+    assert!(plain["coverage"].get("classes").is_none());
+}
+
+#[test]
+fn callable_aliases_escapes_and_unknown_scopes_still_withhold_class_candidates() {
+    let p = internal_project("unknown-local-calls");
+    for body in [
+        r"$run(); $run=fn()=>1;",
+        r"if ($x) { $run=fn()=>1; } $run();",
+        r"$run=fn()=>1; $run=$x; $run();",
+        r"$run=fn()=>1; while ($x) { $run(); $run=$x; }",
+        r"$run=fn()=>1; mutate($run); $run();",
+        r"$run=fn()=>1; $alias=&$run; $run();",
+        r"$run=fn()=>1; $run(); $alias=&$run;",
+        r"$run=fn()=>1; $set=function() use (&$run) { $run='app'; }; $run();",
+        r"$run=fn()=>1; extract($data); $run();",
+        r"$run=fn()=>1; $$key=$x; $run();",
+        r"$run=fn()=>1; include 'setup.php'; $run();",
+        r"$run=fn()=>1; foreach ($values as &$run) {} $run();",
+        r"$run=fn()=>1; try {} catch (Exception $run) {} $run();",
+        r"$run=fn()=>1; $inner=function ($run) { $run(); }; $inner();",
+        r"$run=[Handler::class,$method]; $run();",
+        r"$run=[$class,'run']; $run();",
+        r"$run=[Container::class,'make']; $run($id);",
+        r"$run=Container::get(...); $run($id);",
+        r"$run='app'; $run($id);",
+        r"$run=fn()=> $unknown(); $run();",
+        r"$run=fn()=>1; $run($unknown());",
+        r"$run=fn()=>1; $run(); $GLOBALS['run']();",
+    ] {
+        p.write("caller.php", &format!("<?php function task() {{ {body} }}"));
+        let c = &p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"];
+        assert_eq!(c["candidates"], 0, "{body}: {c}");
+        assert!(
+            c["dynamic_blockers"]["function"].as_u64().unwrap_or(0) > 0,
+            "{body}: {c}"
+        );
+    }
+    for source in [
+        r"$run=fn()=>1; $run();",
+        r"function task(Closure $run){$run();}",
+        r"function task(callable $run){$run();}",
+        r"function task(&$run){$run=fn()=>1; $run();}",
+        r"register(function () use (&$run){$run=fn()=>1; $run();});",
+        r"function task(){ $run=fn()=>app($id); $run(); }",
+        r"function task(){ $run=fn()=>1; $run(new $type()); }",
+    ] {
+        p.write("caller.php", &format!("<?php {source}"));
+        let c = &p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"];
+        assert_eq!(c["candidates"], 0, "{source}: {c}");
+    }
+}
+
+#[test]
+fn class_callables_follow_stable_value_captures_only() {
+    let p = internal_project("captured-class-calls");
+    for target in ["static fn()=>1", "[Handler::class,'run']"] {
+        let body = format!(
+            "$run={target}; $proxy=function() use ($run) {{ return $run(); }}; $arrow=fn()=> $run(); $proxy(); $arrow();"
+        );
+        p.write("caller.php", &format!("<?php function task() {{ {body} }}"));
+        let c = &p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"];
+        assert_eq!(c["known_callable_calls"], 4, "{body}: {c}");
+        assert_eq!(c["candidates"], 1);
+    }
+    for body in [
+        "$run=fn()=>1; $proxy=function() use ($run){$run=$other; $run();}; $proxy();",
+        "$run=fn()=>1; $proxy=fn($run)=>$run(); $proxy($other);",
+        "$run=fn()=>1; $proxy=fn()=>$run(); mutate($run);",
+        "$run=fn()=>1; $proxy=function()use(&$run){$run();};",
+        "$proxy=fn()=>$run(); $run=fn()=>1;",
+    ] {
+        p.write("caller.php", &format!("<?php function task() {{ {body} }}"));
+        let c = &p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"];
+        assert_eq!(c["dynamic_blockers"]["function"], 1, "{body}: {c}");
+        assert_eq!(c["candidates"], 0);
+    }
+}

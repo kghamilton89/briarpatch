@@ -620,8 +620,18 @@ common categories per group. Review JSON includes the full breakdown.
 | --- | --- |
 | `lookup_blockers` | Each unresolved possible container call once. Groups distinguish helper calls, instance and static methods, and unconfirmed framework matches. The sum equals `container_calls.unresolved`. |
 | `blade_blockers` | The first unsupported construct per unresolved view. The sum equals `blade_templates.unresolved`. Resolving one construct can reveal another in the same file. |
+| `known_callable_calls` | Invocations traced to a known callable. These do not count as dynamic function blockers. |
 | `dynamic_blockers` | Unbounded class operands, dynamic functions and dynamic method names. A single expression can contribute multiple kinds of evidence. |
 | `indirect_markers` | Distinct words such as `class_exists` that suggest indirect use. Strings and comments can match. The list gives no invocation counts. |
+
+Class review recognises immediately invoked closures and arrow functions.
+It also follows a single direct local assignment in a function, method or
+closure, including one level of capture by value. Supported targets include
+literal closures, arrow functions, `[Handler::class, 'run']` and
+`Handler::run(...)`. The class reference, body and arguments still count
+as evidence. Reassignment, reference captures, unknown parameters (even
+`Closure` or `callable`) and possible container callbacks such as
+`[Container::class, 'make']` can still block candidates.
 
 A large group like `instance_get` describes what the analyser could not
 resolve. It does not measure unused classes or require application changes.
