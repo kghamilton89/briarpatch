@@ -2046,3 +2046,156 @@ fn an_unknown_lookup_still_vetoes_every_candidate() {
         assert_eq!(c["withheld"].as_array().unwrap().len(), 1, "{caller}");
     }
 }
+
+fn laravel_internal(name: &str) -> Project {
+    let p = internal_project(name);
+    p.write("composer.json",r#"{"type":"project","require":{"laravel/framework":"^13","filament/filament":"^5"},"autoload":{"psr-4":{"App\\":"src/"}}}"#);
+    p
+}
+
+#[test]
+fn blade_protects_visible_class_names_and_withholds_unknown_callers() {
+    let p = laravel_internal("blade-class");
+    p.write(
+        "src/Internal/Spare.php",
+        r"<?php namespace App\Internal; final class Spare {}",
+    );
+    let file = "view.blade.php";
+    p.write(file, "<p>{{ $title }}</p>");
+    let ordinary = p.local_json(&["review"], 0);
+    let review = || p.local_json(CLASS_REVIEW, 0);
+    let r = review();
+    assert_eq!(r["coverage"]["classes"]["candidates"], 2);
+    assert_eq!(r["ignored"], ordinary["ignored"]);
+    assert_eq!(r["parsed"], ordinary["parsed"]);
+    for source in [
+        r"{{ \App\Internal\OldRate::class }}",
+        r"@inject('rate', 'App\Internal\OldRate') <p>{{ $rate }}</p>",
+        r"{{ app(\App\Internal\OldRate::class) }}",
+    ] {
+        p.write(file, source);
+        let r = review();
+        assert_eq!(r["coverage"]["classes"]["uncertain"], 1, "{source}");
+        assert_eq!(r["coverage"]["classes"]["candidates"], 1, "{source}");
+        assert_eq!(r["findings"][0]["name"], r"App\Internal\Spare");
+        assert_eq!(p.local_json(&["review"], 0), ordinary);
+    }
+    p.write("other.blade.php", "<p>Static</p>");
+    for source in [
+        r"{{ app($name) }}",
+        r"@inject('rate',$service)",
+        r"@inject('rate', 'billing')",
+        r"{{ app(Rate::class) }}",
+        r"@php new $type(); @endphp",
+        r"<x-alert />",
+        r"<livewire:foo/>",
+        r"<?php new $type();",
+        r"{{ $title",
+        r"{!! $markup !!}",
+        r"@custom($name)",
+        r"{{ $title }}{{ $name::run() }}",
+    ] {
+        p.write(file, source);
+        let r = review();
+        let c = &r["coverage"]["classes"];
+        assert_eq!(c["candidates"], 0, "{source}");
+        assert_eq!(
+            c["blade_templates"],
+            serde_json::json!({"bounded":1,"unresolved":1})
+        );
+        assert!(!c["withheld"].as_array().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn laravel_data_operations_require_known_receivers_and_keep_nested_lookups() {
+    let p = laravel_internal("laravel-data");
+    let review = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone();
+    for caller in [
+        r"use Illuminate\Support\Collection as Bag; function run(Bag $bag){ $bag->get($key); }",
+        r"(new \Illuminate\Database\Query\Builder($db))->get($columns);",
+        r"function run(\Illuminate\Database\Eloquent\Builder $q){ $q->get(['name']); }",
+        r"function run(\Illuminate\Database\Eloquent\Factories\Factory $f){ $f->make($attrs); }",
+        r"\Illuminate\Support\Facades\Validator::make($data,$rules);",
+        r"\Illuminate\Support\Facades\Route::get('/foo', [\App\Http\Other::class,'show']);",
+        r"use Filament\Tables\Columns\TextColumn as Field; Field::make('label');",
+    ] {
+        p.write("calls.php", &format!("<?php {caller}"));
+        let c = review();
+        assert_eq!(c["candidates"], 1, "{caller}");
+        assert_eq!(c["framework_calls"], 1, "{caller}");
+        assert_eq!(c["container_calls"]["unresolved"], 0);
+    }
+    for caller in [
+        r"$container->get($key);",
+        r"\Illuminate\Support\Facades\Route::get('/foo',[$handler,'run']);",
+        r"\Illuminate\Support\Facades\Route::get('/foo',fn()=>app($class));",
+        r"\Illuminate\Support\Facades\Cache::get(...$args);",
+        r"\Illuminate\Support\Facades\Validator::make(data: $data,rules: $rules);",
+        r"function run(\App\Collection $bag){ $bag->get($key); }",
+        r"function run(\Illuminate\Support\Collection $bag){ $bag = $container; $bag->get($key); }",
+        r"\Illuminate\Support\Facades\Route::get('/foo', $action);",
+        r"class A { function route(){\Illuminate\Support\Facades\Route::get('/foo', static::class);} }",
+        r"\Illuminate\Support\Facades\Validator::make(app($id),$rules);",
+        r"\Filament\Tables\Columns\TextColumn::make($field);",
+        r"\App\TextColumn::make('label');",
+        r"\Illuminate\Container\Container::getInstance()->make($id);",
+    ] {
+        p.write("calls.php", &format!("<?php {caller}"));
+        assert_eq!(review()["candidates"], 0, "{caller}");
+    }
+    p.write(
+        "calls.php",
+        r"<?php \Illuminate\Support\Facades\Validator::make($data,$rules);",
+    );
+    p.write(
+        "override.php",
+        r"<?php namespace Illuminate\Support\Facades; class Validator {}",
+    );
+    assert_eq!(review()["candidates"], 0);
+    p.write(
+        "override.php",
+        r"<?php class Custom extends \Illuminate\Support\Facades\Validator {}",
+    );
+    assert_eq!(review()["candidates"], 0);
+    p.write("override.php", "<?php");
+    p.write(
+        "calls.php",
+        r"<?php \Filament\Tables\Columns\TextColumn::make('label');",
+    );
+    p.write("composer.json",r#"{"type":"project","require":{"laravel/framework":"^13"},"autoload":{"psr-4":{"App\\":"src/"}}}"#);
+    assert_eq!(review()["candidates"], 0);
+    p.write(
+        "calls.php",
+        r"<?php \Illuminate\Support\Facades\Validator::make($data,$rules);",
+    );
+    p.write(
+        "composer.json",
+        r#"{"type":"project","autoload":{"psr-4":{"App\\":"src/"}}}"#,
+    );
+    assert_eq!(review()["candidates"], 0);
+}
+
+#[test]
+fn template_and_framework_evidence_share_the_project_scope() {
+    let p = laravel_internal("blade-scope");
+    p.write(
+        "index.php",
+        r"<?php \Illuminate\Support\Facades\Cache::get($key);",
+    );
+    p.write("page.BLADE.PHP", r"{{ $title }}");
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("Recognised framework calls · 1"));
+    assert!(text.contains("Blade templates · bounded 1 · unresolved 0"));
+    let review = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone();
+    assert_eq!(review()["candidates"], 1);
+    fs::write(p.0.join("page.BLADE.PHP"), [0xff]).unwrap();
+    assert_eq!(review()["blade_templates"]["unresolved"], 1);
+    p.write("briarpatch.toml", "exclude=['page.BLADE.PHP']");
+    let excluded = review();
+    assert_eq!(
+        excluded["blade_templates"],
+        serde_json::json!({"bounded":0,"unresolved":0})
+    );
+    assert_eq!(excluded["candidates"], 0);
+}

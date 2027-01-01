@@ -336,3 +336,79 @@ fn config_directory(method: &MethodDecl<'_, '_>, names: &NameResolver) -> Option
     }
     Some(dir.to_owned())
 }
+
+// These signatures use keys, columns, attributes or validation data. Never
+// infer the receiver from a variable name or the final segment of a class.
+pub(super) fn data_operation(
+    names: &NameResolver,
+    call: &super::Call,
+    args: &[Arg<'_, '_>],
+) -> Option<String> {
+    if args
+        .iter()
+        .any(|a| a.name.is_some() || !matches!(a.kind, ArgKind::Value(_)))
+    {
+        return None;
+    }
+    let scoped = call.operator.is_scoped();
+    let owner = match &call.receiver {
+        Receiver::Named { name } => name,
+        Receiver::Local { name } | Receiver::Parameter { name } if !scoped => name,
+        _ => return None,
+    }
+    .to_ascii_lowercase();
+    let method = call.name.as_ref()?.to_ascii_lowercase();
+    let first = unwrapped(args.first()?.value()?);
+    let known = match (scoped, owner.as_str(), method.as_str()) {
+        (
+            false,
+            r"illuminate\database\query\builder" | r"illuminate\database\eloquent\builder",
+            "get",
+        ) => args.len() == 1,
+        (
+            false,
+            r"illuminate\support\collection" | r"illuminate\database\eloquent\collection",
+            "get",
+        ) => args.len() == 1,
+        (
+            false,
+            r"illuminate\database\eloquent\factories\factory"
+            | r"illuminate\database\eloquent\builder",
+            "make",
+        ) => args.len() == 1,
+        (true, r"illuminate\support\collection", "make") => args.len() == 1,
+        (true, r"illuminate\support\facades\validator", "make")
+        | (false, r"illuminate\validation\factory", "make") => (2..=4).contains(&args.len()),
+        (true, r"illuminate\support\facades\cache", "get") => args.len() == 1,
+        (true, r"illuminate\support\facades\route", "get") if args.len() == 2 => {
+            let action = unwrapped(args[1].value()?);
+            match &action.kind {
+                ExprKind::Closure(_) | ExprKind::ArrowFunction(_) => true,
+                ExprKind::Array(items)
+                    if items.len() == 2
+                        && items.iter().all(|i| {
+                            i.key.is_none() && matches!(i.kind, php_ast::ArrayElementKind::Value(_))
+                        }) =>
+                {
+                    super::classes::named_class_constant(names, items[0].value())
+                        && matches!(unwrapped(items[1].value()).kind, ExprKind::String(_))
+                }
+                _ => super::classes::named_class_constant(names, action),
+            }
+        }
+        (
+            true,
+            r"filament\tables\columns\textcolumn"
+            | r"filament\infolists\components\textentry"
+            | r"filament\tables\filters\selectfilter"
+            | r"filament\forms\components\select"
+            | r"filament\forms\components\textinput"
+            | r"filament\forms\components\datepicker"
+            | r"filament\actions\action"
+            | r"filament\schemas\components\section",
+            "make",
+        ) => args.len() == 1 && matches!(first.kind, ExprKind::String(_)),
+        _ => false,
+    };
+    known.then_some(owner)
+}

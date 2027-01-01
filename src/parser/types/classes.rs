@@ -72,7 +72,7 @@ impl Collector<'_> {
                     n.name.eq_ignore_ascii_case("app") || n.name.eq_ignore_ascii_case("resolve")
                 }) =>
             {
-                container_lookup(review, &self.names, args)
+                container_lookup(review, &self.names, args, None)
             }
             Reference::Dynamic { .. } => review.unbounded = true,
             _ => {}
@@ -91,7 +91,7 @@ impl Collector<'_> {
             .iter()
             .any(|n| name.eq_ignore_ascii_case(n))
         {
-            container_lookup(review, &self.names, args);
+            container_lookup(review, &self.names, args, Some(call));
         }
     }
 
@@ -158,12 +158,22 @@ impl Collector<'_> {
     }
 }
 
+pub(super) fn named_class_constant(names: &NameResolver, expr: &Expr<'_, '_>) -> bool {
+    let ExprKind::ClassConstAccess(access) = &unwrapped(expr).kind else {
+        return false;
+    };
+    identifier(access.member, "class")
+        && matches!(&access.class.kind, ExprKind::Name(name)
+            if matches!(names.resolve_name(name, NameContext::Class), ResolvedName::Fqn(_)))
+}
+
 // Only a single positional argument has an unambiguous role across these APIs.
 // The ordinary visitor still records named ::class uses and nested calls.
 fn container_lookup(
     review: &mut crate::symbols::classes::Evidence,
     names: &NameResolver,
     args: &[Arg<'_, '_>],
+    method: Option<&Call>,
 ) {
     let bounded = match args {
         [] => true,
@@ -174,10 +184,7 @@ fn container_lookup(
                 ..
             },
         ] => match &unwrapped(value).kind {
-            ExprKind::ClassConstAccess(access) if identifier(access.member, "class") => {
-                matches!(&access.class.kind, ExprKind::Name(name)
-                    if matches!(names.resolve_name(name, NameContext::Class), ResolvedName::Fqn(_)))
-            }
+            ExprKind::ClassConstAccess(_) => named_class_constant(names, value),
             ExprKind::String(text) => {
                 // A decoded class string may have no raw spelling in the word index.
                 if let Some(name) = text.to_str().and_then(callbacks::qualified_literal)
@@ -195,6 +202,11 @@ fn container_lookup(
     };
     if bounded {
         review.container_calls.bounded += 1;
+    } else if let Some(owner) =
+        method.and_then(|call| super::laravel::data_operation(names, call, args))
+    {
+        // Confirm package requirements and competing declarations after the scan.
+        *review.framework.entry(owner).or_default() += 1;
     } else {
         review.container_calls.unresolved += 1;
     }

@@ -349,6 +349,8 @@ briarpatch parse /path/to/project --list
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
   and directories named `.git`, `vendor` or `node_modules`. Each skipped
   directory counts once. Git ignore rules do not affect selection.
+  [Opt-in class review](#laravel-and-blade) also reads Laravel views
+  for possible callers. They remain outside the PHP file counts.
   [Optional dependency review](#check-methods-inherited-from-composer-packages)
   keeps the configured dependency directory separate from project source.
 - The symbol scans (`review`, `parse --symbols` and `parse --private-methods`)
@@ -532,7 +534,7 @@ object still covers functions and private methods only.
 - A recognised class reference anywhere in scanned PHP counts as referenced.
   Even an import, string, comment or unrelated variable matching the short
   name can keep a class off the candidate list.
-- A missing application entry point, matched exclusion, symlink, skipped
+- A missing application entry point, matched exclusion, symlink, unsupported
   Blade template or evidence of dynamic lookup can withhold **all** class
   candidates. Check `withheld` before interpreting a zero. Keep the full
   caller scope.
@@ -566,6 +568,36 @@ findings even when `unresolved` is zero.
 
 The default overview, ordinary review and CI checks leave this search off.
 A complete review exits `0` even with candidates or withheld class results.
+
+#### Laravel and Blade
+
+When the root package requires `laravel/framework`, internal class review
+can distinguish some framework operations from container calls. For
+example, `$items->get($key)` on a known Laravel collection reads a value.
+The same call on an unknown receiver still withholds candidates.
+
+`coverage.classes.framework_calls` counts calls that would otherwise be
+unresolved. These include recognised query builder and collection reads,
+factory and validation calls, cache reads and route registrations with
+explicit controllers or closures. With `filament/filament` installed as a
+root requirement, selected component factories such as `TextColumn::make('price')`
+also qualify. Briarpatch checks the resolved type and arguments. Local
+definitions or subclasses can invalidate a match. A nested `app($id)`
+still counts as unresolved even inside a recognised framework call.
+
+`coverage.classes.blade_templates` reports views read as text. Briarpatch
+never compiles or runs them. They still count as ignored in the PHP scan.
+
+- `bounded` covers plain markup and a small set of expressions, including
+  `{{ $title }}`, `{{ \App\Billing\Rate::class }}`,
+  `{{ app(\App\Billing\Rate::class) }}` and
+  `@inject('rate', 'App\Billing\Rate')`. A matching class name keeps that
+  class uncertain. These text matches cannot establish runtime use.
+- `unresolved` includes other directives, component tags, raw PHP, dynamic
+  expressions, malformed echoes and non-UTF-8 views. One such file can
+  withhold all class candidates. Excluded files and symlinks remain unread
+  and can independently withhold results. A read error makes the scan
+  incomplete.
 
 ### Give a review to a coding agent
 

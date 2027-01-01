@@ -42,6 +42,22 @@ target, an unrelated class and a control with no known target. Keep the
 default review unchanged until held-out applications yield enough
 independently verified candidates to assess precision.
 
+## Framework evidence
+
+Keep possible framework calls separate until Composer requirements and
+local definitions are available. An imported alias can resolve to the
+framework type, while a local class with the same short name can implement
+arbitrary dispatch. Inspect nested expressions even when the outer call
+matches. Custom bindings, macros and external subclasses remain a manual
+check.
+
+Only the opt-in review reads Blade views in Laravel projects. A supported
+view contributes word matches to the same veto as PHP strings. Classify
+the entire view before accepting it. A simple first echo cannot make a
+later dynamic lookup safe. Keep unsupported views visible in
+[coverage](../docs/reference.md#laravel-and-blade) and preserve ordinary
+PHP scan counts.
+
 ## Checks before widening coverage
 
 Start with class declarations in applications. Evaluate public and protected
