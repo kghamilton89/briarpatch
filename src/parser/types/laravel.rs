@@ -361,7 +361,6 @@ pub(super) fn data_operation(
     {
         return None;
     }
-    let first = unwrapped(args.first()?.value()?);
     let known = match (scoped, owner.as_str(), method.as_str()) {
         (
             false,
@@ -370,9 +369,12 @@ pub(super) fn data_operation(
         ) => args.len() == 1,
         (
             false,
-            r"illuminate\support\collection" | r"illuminate\database\eloquent\collection",
+            r"illuminate\support\collection"
+            | r"illuminate\database\eloquent\collection"
+            | r"illuminate\cache\repository",
             "get",
-        ) => args.len() == 1,
+        )
+        | (true, r"illuminate\support\facades\cache", "get") => key_read(args),
         (
             false,
             r"illuminate\database\eloquent\factories\factory"
@@ -382,7 +384,6 @@ pub(super) fn data_operation(
         (true, r"illuminate\support\collection", "make") => args.len() == 1,
         (true, r"illuminate\support\facades\validator", "make")
         | (false, r"illuminate\validation\factory", "make") => (2..=4).contains(&args.len()),
-        (true, r"illuminate\support\facades\cache", "get") => args.len() == 1,
         (true, r"illuminate\support\facades\route", "get") if args.len() == 2 => {
             let action = unwrapped(args[1].value()?);
             match &action.kind {
@@ -402,29 +403,82 @@ pub(super) fn data_operation(
                 }
             }
         }
-        (
-            true,
-            r"filament\tables\columns\textcolumn"
-            | r"filament\infolists\components\textentry"
-            | r"filament\tables\filters\selectfilter"
-            | r"filament\forms\components\select"
-            | r"filament\forms\components\textinput"
-            | r"filament\forms\components\datepicker"
-            | r"filament\actions\action"
-            | r"filament\actions\testing\testaction"
-            | r"filament\forms\components\textarea"
-            | r"filament\infolists\components\repeatableentry"
-            | r"filament\tables\filters\ternaryfilter"
-            | r"filament\schemas\components\view"
-            | r"filament\schemas\components\section",
-            "make",
-        ) => args.len() == 1 && matches!(first.kind, ExprKind::String(_)),
-        (true, r"filament\schemas\components\grid", "make") => {
-            args.len() == 1 && matches!(first.kind, ExprKind::Int(_))
-        }
+        (true, _, "make") => filament_factory(names, &owner, args),
         _ => false,
     };
     known.then_some(owner)
+}
+
+// Laravel can execute a default closure on a miss. Only accept visible
+// defaults so the visitor can inspect any lookups in the fallback.
+fn key_read(args: &[Arg<'_, '_>]) -> bool {
+    match args {
+        [_] => true,
+        [_, default] => default.value().is_some_and(|value| {
+            matches!(
+                unwrapped(value).kind,
+                ExprKind::Null
+                    | ExprKind::Bool(_)
+                    | ExprKind::Int(_)
+                    | ExprKind::String(_)
+                    | ExprKind::Array(_)
+                    | ExprKind::Closure(_)
+                    | ExprKind::ArrowFunction(_)
+            )
+        }),
+        _ => false,
+    }
+}
+
+// data_operation already excluded named and unpacked arguments.
+fn filament_factory(names: &NameResolver, owner: &str, args: &[Arg<'_, '_>]) -> bool {
+    let Some(first) = args.first().and_then(Arg::value).map(unwrapped) else {
+        return false;
+    };
+    match owner {
+        r"filament\tables\columns\textcolumn"
+        | r"filament\infolists\components\textentry"
+        | r"filament\tables\filters\selectfilter"
+        | r"filament\forms\components\select"
+        | r"filament\forms\components\textinput"
+        | r"filament\forms\components\datepicker"
+        | r"filament\actions\action"
+        | r"filament\actions\testing\testaction"
+        | r"filament\forms\components\textarea"
+        | r"filament\infolists\components\repeatableentry"
+        | r"filament\tables\filters\ternaryfilter"
+        | r"filament\schemas\components\view"
+        | r"filament\schemas\components\section"
+        | r"filament\forms\components\toggle"
+        | r"filament\forms\components\hidden"
+        | r"filament\infolists\components\viewentry"
+        | r"filament\tables\filters\filter"
+        | r"filament\schemas\components\embeddedschema"
+        | r"filament\schemas\components\tabs\tab" => {
+            args.len() == 1 && matches!(first.kind, ExprKind::String(_))
+        }
+        r"filament\schemas\components\grid" => {
+            args.len() == 1 && matches!(first.kind, ExprKind::Int(_) | ExprKind::Array(_))
+        }
+        r"filament\schemas\components\group" => {
+            args.len() == 1
+                && matches!(
+                    first.kind,
+                    ExprKind::Array(_) | ExprKind::Closure(_) | ExprKind::ArrowFunction(_)
+                )
+        }
+        r"filament\schemas\components\livewire" => {
+            args.len() == 2
+                && super::classes::named_class_constant(names, first)
+                && args[1]
+                    .value()
+                    .is_some_and(|v| matches!(unwrapped(v).kind, ExprKind::Array(_)))
+        }
+        r"filament\widgets\statsoverviewwidget\stat" => {
+            args.len() == 2 && matches!(first.kind, ExprKind::String(_))
+        }
+        _ => false,
+    }
 }
 
 // Accessors may contain nested container lookups. The visitor still walks
