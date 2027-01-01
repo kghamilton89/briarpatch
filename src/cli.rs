@@ -9,6 +9,7 @@ pub struct Options<'a> {
     pub exclude: Vec<&'a str>,
     pub path: Option<&'a str>,
     pub rule: Option<&'a str>,
+    pub similar: bool,
     pub verbose: bool,
     pub quiet: bool,
     pub json: bool,
@@ -66,10 +67,14 @@ impl<'a> Options<'a> {
                             .ok_or("Unknown rule. Run briarpatch explain to list rules.")?,
                     );
                 }
+                "--similar" if !options.similar => options.similar = true,
                 "--verbose" if !options.verbose => options.verbose = true,
                 "--quiet" if !options.quiet => options.quiet = true,
                 _ => return Err("Unknown or conflicting option. Run briarpatch --help."),
             }
+        }
+        if options.similar && options.rule.is_some() {
+            return Err("Use --similar without --rule. Narrow comparisons with --path.");
         }
         if options.json
             && (options.quiet
@@ -184,6 +189,11 @@ fn help(command: &str) -> ExitCode {
             "Enforce your configured limits. Run init first. Exit 1 means violations, 2 means incomplete.",
             "check . --report-only --format json\n  briarpatch check --baseline",
             "check-results",
+        ),
+        "--similar" => (
+            "Compare named bodies of at least 100 tokens. Review changed names, literals and small insertions. Comparisons are advisory.",
+            "--similar\n  briarpatch --similar --path src --verbose\n  briarpatch --similar --format json",
+            "similar-bodies",
         ),
         "defer" => (
             "Save one named function finding at its current score in briarpatch.toml. Creates starter settings if missing. The optional date restores the check at 00:00 UTC.",
