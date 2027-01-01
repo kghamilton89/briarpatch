@@ -43,35 +43,26 @@
       <div class="brambles"></div>
     </div>
   </div>
-  <button class="music" data-track="$track" hidden type="button" aria-pressed="false" aria-label="Music">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path class="speaker" d="M6 9h4V7h2V5h2V3h3v18h-3v-2h-2v-2h-2v-2H6z"/>
-      <path class="mute" d="M15 8h3v3h3V8h3v3h-3v3h3v3h-3v-3h-3v3h-3v-3h3v-3h-3z"/>
-    </svg>
-  </button>
+  <nav class="links" aria-label="Resources">
+    <a href="docs/reference/">Docs</a>
+    <a href="$repo">GitHub <span aria-hidden="true">↗</span></a>
+    <button class="music" data-track="$track" hidden type="button" aria-pressed="false" aria-label="Music">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="speaker" d="M6 9h4V7h2V5h2V3h3v18h-3v-2h-2v-2h-2v-2H6z"/>
+        <path class="mute" d="M15 8h3v3h3V8h3v3h-3v3h3v3h-3v-3h-3v3h-3v-3h3v-3h-3z"/>
+      </svg>
+    </button>
+  </nav>
   <main>
     <div class="brand">
       <img alt="Briarpatch" src="static/briarpatch-dark.svg" width="586" height="142">
     </div>
     <h1>Catch tangled PHP before you merge.</h1>
-    <p>Flag overly complex logic, duplicate code and functions that may be unused.</p>
-    <div class="quick">
-      <span>From your PHP project directory</span>
-      <pre><code>$first_run</code></pre>
-      <a href="docs/composer/">Install with Composer</a> · <a href="docs/#build-locally">Other installs</a>
+    <p>Find complex functions, duplicate blocks and possible dead code in one local scan.</p>
+    <div class="controls">
+      <a class="key primary" href="docs/">Get started <span aria-hidden="true">→</span></a>
+      <a class="key" href="demo/">Explore a report</a>
     </div>
-    <nav class="controls" aria-label="Get started">
-      <a class="key primary" href="docs/">Run your first check</a>
-      <a class="key" href="docs/ci/">GitHub Actions</a>
-      <a class="key" href="$repo">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5h2v2H5v2H3v2h2v2h2v2H5v-2H3v-2H1V9h2V7h2zm8 0h2v2h2v2h2v2h-2v2h-2v2h-2v-2h2v-2h2V9h-2V7h-2zm-3-2h2v7h-2v7H8v-7h2z"/></svg>
-        Source
-      </a>
-      <a class="key" href="docs/reference/">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M1 3h7v1h4V3h7v13h-7v1H8v-1H1zm2 2v9h5v1h1V6H8V5zm14 0h-5v1h-1v9h1v-1h5z"/></svg>
-        Docs
-      </a>
-    </nav>
     <span class="sr" role="status"></span>
   </main>
 </body>

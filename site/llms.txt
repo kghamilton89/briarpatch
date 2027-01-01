@@ -13,7 +13,12 @@ Prefer vendor/bin/briarpatch when installed through Composer. Check its version 
 On builds with the combined overview, run `briarpatch --format json`.
 Read both `findings` and `review.findings`. Report file counts, disabled rules,
 whether limits are suggested or project-defined, and uncertain candidates.
-Use `start_here` to locate the first suggested finding. Inspect its source.
+Read the first five `priorities`. Resolve each group's `findings` indexes into
+`findings` or its `review` index into `review.findings`. Index zero is valid.
+Inspect source before recommending changes. Use `briarpatch explain <rule>`
+for scoring context. If priorities are absent, `start_here` refers only to
+the first suggested health or duplication finding.
+See [agent and editor workflows](https://briarpatch.dev/docs/agents/).
 
 With beta.3, run `briarpatch review . --format json` and, if configured,
 `briarpatch check . --report-only --format json`. Without briarpatch.toml,

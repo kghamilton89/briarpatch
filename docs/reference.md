@@ -24,11 +24,57 @@ briarpatch
 briarpatch --format json
 ```
 
-The terminal highlights up to ten function and duplication findings, then
-prints the advisory review. The first suggestion favours cognitive complexity,
-then cyclomatic complexity, nesting, duplication and other scores. Within
-a priority group the largest excess comes first. The review includes
+### Work through a large project
+
+“Start here” shows five groups. Each score is the measured value followed by
+its limit. Rules on a single function share a row. Each duplicate group and
+each advisory finding gets its own row. The review uses
 [extensionless PHP commands](symbols.md#scope) as caller evidence only.
+
+1. Check missing method and missing Laravel action references first.
+2. Review functions and duplicates by their largest proportional excess over
+   a limit. Divide the excess by at least one, rounding down to thousandths.
+   More triggered rules break a tie, then source order.
+3. Review unresolved Laravel inheritance, then possible unused code. Verify
+   external callers, dynamic dispatch and framework hooks before editing.
+
+Within a level, the first five slots favour different files. The rest keep
+their ranked order. This is a reading order. Enforcement uses the project
+rules. See the [large project measurements](../research/first-run.md).
+
+```sh
+briarpatch --top 20
+briarpatch --path src --rule nesting --verbose
+briarpatch --rule duplication --all
+briarpatch explain nesting
+briarpatch check --help
+```
+
+Use a project-relative path with forward slashes. A match on any copy
+includes the duplicate group. Filters select evidence after the full scan.
+The summary still covers the project. Use `--all` for every matching group,
+`--verbose` for details and `briarpatch explain` for rule names. Use `--quiet`
+alone for errors only. Redirected output is plain text. Set `NO_COLOR` to
+disable terminal colours. JSON always contains all evidence and rejects
+these display options.
+
+### Adopt limits
+
+```sh
+briarpatch config show
+briarpatch init --dry-run
+briarpatch init --functions-only
+briarpatch config validate
+briarpatch check --report-only
+```
+
+`config show` lists effective limits, including disabled rules, or the
+suggested limits if the file is absent. `config validate` requires a project
+file with at least one limit. It does not scan source. `init --dry-run` prints
+the starter file and accepts `--functions-only` too. Omit `--functions-only`
+to include duplication. [Baselines](ci.md#baselines) cover function rules only.
+
+### Read the overview
 
 **For automation**, read the exit code and `status` first. Exit 2 and
 `incomplete` mean the errors need attention. Partial function findings
@@ -38,6 +84,12 @@ the `overview` object includes these fields.
 
 - `configuration` identifies suggested limits, a project file or invalid input.
   `settings` lists the limits, with null for disabled rules.
+- `parsed` and `ignored` count files. `callables` counts checked bodies
+  and `lines` counts physical source lines in the health scan.
+- `priorities` gives the full reading order. Each group contains either
+  `{"findings":[1,2]}` pointing into `findings`, or `{"review":0}` pointing into
+  `review.findings`. Indexes are zero-based and local to this report. An
+  incomplete scan returns no priorities. See [agent and editor workflows](agents.md).
 - `findings` holds all function and duplication evidence. `start_here` is a
   zero-based index into that array, or null. `exceptions` reports reviewed limits.
 - `review` has the same [advisory JSON](#give-a-review-to-a-coding-agent)
@@ -254,7 +306,9 @@ After renaming a method, look for missing
 [literal callback array](symbols.md#literal-callback-arrays) and
 [private static instance callback](symbols.md#callbacks-on-a-private-static-instance)
 references at the top of the report. Check the caller before removing
-the renamed method. The report then lists [named functions](symbols.md#named-function-review) with no
+the renamed method. A direct expression such as `(new Cart())->price()`
+falls outside the local variable analysis. A clean report cannot establish
+that every runtime call resolves. The report then lists [named functions](symbols.md#named-function-review) with no
 recognised reference in the scan. Where possible, it shows which other
 files include their declarations. The private method review follows.
 Check for callers outside the project, in templates and in dynamic code.

@@ -20,6 +20,7 @@ GUIDES = {
         "docs/compatibility.md": "Compatibility and upgrades",
     },
     "Common tasks": {
+        "docs/agents.md": "Use an editor or agent",
         "docs/ci.md#baselines": "Set a baseline",
         "docs/ci.md#reviewed-exceptions": "Allow an exception",
         "docs/reference.md#duplication": "Find duplicate code",
@@ -162,19 +163,21 @@ def installers(output):
         (output / script).write_text(text, encoding="utf-8", newline="\n")
 
 
-    return version
-
-
 def build(output):
     shutil.copytree("site/static", output / "static")
-    version = installers(output)
+    installers(output)
     shutil.copyfile("site/llms.txt", output / "llms.txt")
     for name in ("briarpatch-dark.svg", "mark.svg"):
         shutil.copyfile(Path("assets") / name, output / "static" / name)
     write_guides(output)
+    demo = output / "demo"
+    demo.mkdir()
+    (demo / "index.html").write_text(Template(read("site/demo.html")).substitute(
+        repo=REPO, style=asset("style.css"), demo_style=asset("demo.css"),
+        script=asset("demo.js"), report=escape(read("site/static/demo.json")),
+    ), encoding="utf-8")
     home = Template(read("site/index.html")).substitute(
         repo=REPO,
-        first_run="briarpatch review ." if version == "0.9.0-beta.3" else "briarpatch",
         style=asset("style.css"),
         script=asset("site.js"),
         scene=asset("scene.js"),

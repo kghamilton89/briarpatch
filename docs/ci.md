@@ -200,9 +200,11 @@ does not affect `check`, baselines or exceptions.
 
 ## Baselines
 
-Baselines apply to function rules. The baseline command skips
-[duplication](../README.md#duplication) and prints a reminder when it is
-enabled. Every duplication finding still counts in `check --baseline`.
+Baselines apply to function rules. Every [duplicate group](../README.md#duplication)
+still counts in `check --baseline`. Starting in beta.4, `baseline` reports how
+many groups remain when duplication is enabled. Run `check --baseline --report-only`
+to review them. To start with function limits alone, use `briarpatch init --functions-only`
+on a new project or omit `max_duplicate_tokens` from your existing file.
 
 Choose limits and review a full scan first. Run the first command once from
 a trusted checkout of your project's base revision. Review and commit the

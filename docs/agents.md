@@ -1,0 +1,60 @@
+# Use an editor or agent
+
+From a PHP project root, run `briarpatch --version`. Prefer
+`vendor/bin/briarpatch` for a project-local installation. The overview
+and ranked groups require beta.4. On beta.3 run `briarpatch review . --format json`
+and, if configured, `briarpatch check . --report-only --format json`.
+
+## Give a coding agent a scoped task
+
+> Run a read-only Briarpatch overview. Check whether it completed and tell
+> me which limits were used. Show the top five groups with file and line,
+> the evidence for each, and a concrete first test. Identify uncertainty
+> and disabled rules. Verify callers before recommending removal. Leave
+> my files, dependencies and policy unchanged.
+
+Use `briarpatch --format json` once. Check exit status and the
+[overview fields](reference.md#read-the-overview) before selecting evidence.
+To keep the response small, this Python example prints only the first five
+groups. It reads a complete overview on standard input.
+
+```python
+import json
+import sys
+
+report = json.load(sys.stdin)
+if report.get("kind") != "overview" or report.get("status") != "complete":
+    sys.exit("Expected a complete overview. Inspect the scan errors.")
+print(report["parsed"], report["configuration"], report["review"]["uncertain"])
+for group in report["priorities"][:5]:
+    if "review" in group:
+        print(report["review"]["findings"][group["review"]])
+    else:
+        for index in group["findings"]:
+            item = report["findings"][index]
+            print(*(item[k] for k in ("path", "line", "rule", "score", "limit")))
+```
+
+Return to the original evidence for details. Compare scores with
+`briarpatch audit --base origin/main` when the revision exists locally.
+Keep advisory suggestions out of CI enforcement.
+
+## Run from VS Code
+
+Add this task to the `tasks` array of `.vscode/tasks.json`. Use the
+installed executable name or the path to your Composer binary. Run
+**Tasks → Run Task → Briarpatch overview** from the command palette.
+
+```json
+{
+  "label": "Briarpatch overview",
+  "type": "process",
+  "command": "briarpatch",
+  "args": ["--top", "5", "--verbose"],
+  "options": { "cwd": "${workspaceFolder}" },
+  "problemMatcher": []
+}
+```
+
+Change the arguments to `["--path", "src", "--rule", "nesting", "--all"]`
+to work through a single rule in a directory.
