@@ -19,6 +19,7 @@ pub enum Outcome {
 }
 
 pub const DEPENDENCY_DIR: &str = "excluded directory";
+pub const BLADE: &str = "Blade template";
 pub const EXCLUDED: &str = "project exclusion";
 
 pub fn scan(
@@ -153,7 +154,7 @@ fn is_blade(path: &Path) -> bool {
 
 fn parse_file(parser: &mut Parser, root: &Path, path: &Path) -> Outcome {
     if is_blade(path) {
-        return Outcome::Ignored("Blade template");
+        return Outcome::Ignored(BLADE);
     }
     let source = match fs::read(root.join(path)) {
         Ok(source) => source,

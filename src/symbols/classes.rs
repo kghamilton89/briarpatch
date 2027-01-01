@@ -1,5 +1,6 @@
 //! An opt-in search for isolated declarations in application-owned directories.
 //! Every parsed PHP file can veto a candidate, including unreachable files.
+mod blade;
 use super::{
     Kind,
     files::{Reason, Roots},
@@ -23,10 +24,18 @@ pub struct Evidence {
     patterns: HashMap<(usize, usize), HashSet<NamePattern>>,
     pub unbounded: bool,
     pub container_calls: ContainerCalls,
+    pub framework: HashMap<String, usize>,
+    blade: BladeTemplates,
 }
 
 #[derive(Default, Serialize)]
 pub struct ContainerCalls {
+    pub bounded: usize,
+    pub unresolved: usize,
+}
+
+#[derive(Default, Serialize)]
+pub struct BladeTemplates {
     pub bounded: usize,
     pub unresolved: usize,
 }
@@ -38,6 +47,8 @@ pub struct Review {
     pub uncertain: usize,
     pub candidates: usize,
     pub container_calls: ContainerCalls,
+    pub framework_calls: usize,
+    pub blade_templates: BladeTemplates,
     pub withheld: Vec<&'static str>,
     #[serde(skip)]
     pub locations: Vec<Candidate>,
@@ -123,7 +134,7 @@ impl Evidence {
     }
 
     pub fn review(
-        self,
+        mut self,
         dir: &str,
         entries: &[Entry],
         composer: &composer::Evidence,
@@ -135,12 +146,24 @@ impl Evidence {
         };
         let mut referenced = HashSet::new();
         let mut selected = false;
-        let dynamic =
-            self.unbounded || self.container_calls.unresolved > 0 || self.indirect_lookup();
+        let mut shadowed = HashSet::new();
         let mut gaps = false;
         for entry in entries {
             match &entry.outcome {
                 Outcome::Parsed(file) => {
+                    for ty in &file.types {
+                        // A local definition or subclass may change the framework contract.
+                        for name in ty
+                            .name
+                            .iter()
+                            .chain(ty.relations.iter().filter_map(|r| r.name.as_ref()))
+                        {
+                            let key = name.to_ascii_lowercase();
+                            if self.framework.contains_key(&key) {
+                                shadowed.insert(key);
+                            }
+                        }
+                    }
                     selected |= entry.path.parent().is_some_and(|p| p.starts_with(dir));
                     referenced.extend(
                         file.class_references
@@ -154,6 +177,7 @@ impl Evidence {
                             .filter_map(|r| r.name.as_ref().map(|n| n.to_ascii_lowercase())),
                     );
                 }
+                Outcome::Ignored(project::BLADE) if composer.requires_laravel => {}
                 Outcome::Ignored(reason) => gaps |= *reason != project::DEPENDENCY_DIR,
                 _ => {}
             }
@@ -183,7 +207,22 @@ impl Evidence {
         }) {
             review.withheld.push("no application entry point found");
         }
-        if dynamic {
+        if self.blade.unresolved > 0 {
+            review
+                .withheld
+                .push("unsupported Blade expressions could contain callers");
+        }
+        for (name, count) in &self.framework {
+            if composer.requires_laravel
+                && (!name.starts_with("filament\\") || composer.requires_filament)
+                && !shadowed.contains(name)
+            {
+                review.framework_calls += count;
+            } else {
+                self.container_calls.unresolved += count;
+            }
+        }
+        if self.unbounded || self.container_calls.unresolved > 0 || self.indirect_lookup() {
             review
                 .withheld
                 .push("dynamic class lookup could hide callers");
@@ -239,6 +278,7 @@ impl Evidence {
             }
         }
         review.container_calls = self.container_calls;
+        review.blade_templates = self.blade;
         Ok(review)
     }
 }

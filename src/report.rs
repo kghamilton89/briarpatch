@@ -184,6 +184,17 @@ impl Report {
                 composer::Evidence::default()
             }
         };
+        if composer.requires_laravel
+            && let Some(index) = &mut evidence
+        {
+            for entry in &mut entries {
+                if matches!(entry.outcome, Outcome::Ignored(project::BLADE))
+                    && let Err(error) = index.read_blade(&root.join(&entry.path))
+                {
+                    entry.outcome = Outcome::Failed(error.to_string());
+                }
+            }
+        }
         let eager_files = composer.eager_files(true);
         let roots = entry_points.and_then(|paths| {
             match files::roots(&entries, &composer, &eager_files, paths) {

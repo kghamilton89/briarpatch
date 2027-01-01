@@ -109,6 +109,21 @@ impl Coverage<'_> {
                     calls.bounded, calls.unresolved
                 )?;
             }
+            if classes.framework_calls > 0 {
+                writeln!(
+                    out,
+                    "  Recognised framework calls · {}",
+                    classes.framework_calls
+                )?;
+            }
+            let blade = &classes.blade_templates;
+            if blade.bounded + blade.unresolved > 0 {
+                writeln!(
+                    out,
+                    "  Blade templates · bounded {} · unresolved {}",
+                    blade.bounded, blade.unresolved
+                )?;
+            }
             for reason in &classes.withheld {
                 writeln!(out, "  Class candidates withheld · {reason}")?;
             }
