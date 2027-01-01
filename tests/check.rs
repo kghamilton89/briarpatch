@@ -2532,3 +2532,81 @@ fn framework_defaults_and_components_require_matching_receivers_and_arguments() 
     assert_eq!(c["lookup_blockers"]["unconfirmed_framework"], 1);
     assert_eq!(c["candidates"], 0);
 }
+
+#[test]
+fn query_reads_require_an_unbroken_builder_chain() {
+    let p = laravel_internal("query-chain");
+    let review = |caller: &str| {
+        p.write("use.php", &format!(r"<?php use Illuminate\Support\Facades\DB as Data; use Illuminate\Database\Query\Builder as Query; {caller}"));
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone()
+    };
+    for caller in [
+        "Data::table('items')->get(['id']);",
+        "Data::query()->from('items')->where('id', 1)->orderBy('id')->limit(2)->get($cols);",
+        r"\Illuminate\Support\Facades\DB::table('items')->leftJoin('t','t.id','=','items.id')->whereIn('t.id',$ids)->groupBy('id')->get(['id']);",
+        "function run(Query $q){ ($q->whereNull('deleted'))->orderByDesc('id')->get($cols); }",
+        "function run(){ $q=new Query($db); $q->select('id')->distinct()->get($cols); }",
+    ] {
+        let c = review(caller);
+        assert_eq!(c["framework_calls"], 1, "{caller}: {c}");
+        assert_eq!(c["candidates"], 1, "{caller}");
+    }
+    for caller in [
+        r"\App\DB::table('items')->where('id', 1)->get($cols);",
+        r"\App\Item::query()->where('id', 1)->get($cols);",
+        "Data::table('items')->when($test, $callback)->get($cols);",
+        "Data::table('items')->custom()->where('id',1)->get($cols);",
+        "Data::table('items')->first()->get($cols);",
+        "Data::table('items')->$method()->get($cols);",
+        "Data::table('items')->where(...$args)->get($cols);",
+        "Data::table(table:'items')->get($cols);",
+        "Data::table('items')->orderBy()->get($cols);",
+        "Data::table('items')->addSelect()->get($cols);",
+        "Data::table('items')->get(...$args);",
+        "Data::table('items')->get($a,$b);",
+        "Data::select('items')->get($cols);",
+        "function run(Query $q){ $q=$other; $q->whereNull('id')->get($cols); }",
+        "function run(Query $q){ mutate($q); $q->whereNull('id')->get($cols); }",
+        "function run($q){ $q->whereNull('id')->get($cols); }",
+    ] {
+        let c = review(caller);
+        assert_eq!(c["lookup_blockers"]["instance_get"], 1, "{caller}: {c}");
+        assert_eq!(c["candidates"], 0, "{caller}");
+    }
+    let c = review("Data::table('items')->where('id',app($key))->get($cols);");
+    assert_eq!(c["framework_calls"], 1);
+    assert_eq!(c["lookup_blockers"]["helper"], 1);
+    assert_eq!(c["candidates"], 0);
+    let c = review(r"Data::table('items')->get('App\\Internal\\OldRate');");
+    assert_eq!(c["container_calls"]["bounded"], 1);
+    assert_eq!(c["framework_calls"], 0);
+    assert_eq!(c["candidates"], 0);
+    let caller = "Data::table('items')->whereNull('id')->get($cols);";
+    for shadow in [
+        r"\Illuminate\Support\Facades\DB::shouldReceive('table');",
+        r"use Illuminate\Support\Facades\DB as Store; Store::swap($custom);",
+        r"\Illuminate\Support\Facades\DB::extend('custom', $callback);",
+        r"\Illuminate\Database\DatabaseManager::macro('table', $callback);",
+        r"\Illuminate\Database\Connection::resolverFor('mysql', $callback);",
+        r"namespace Illuminate\Support\Facades; class DB {}",
+        r"class Custom extends \Illuminate\Database\Query\Builder {}",
+        r"class Custom extends \Illuminate\Database\Connection {}",
+        r"class Custom extends \Illuminate\Database\DatabaseManager {}",
+    ] {
+        p.write("shadow.php", &format!("<?php {shadow}"));
+        let c = review(caller);
+        assert_eq!(
+            c["lookup_blockers"]["database_override"], 1,
+            "{shadow}: {c}"
+        );
+        assert_eq!(c["candidates"], 0);
+    }
+    p.write("shadow.php", "<?php");
+    p.write(
+        "composer.json",
+        r#"{"type":"project","autoload":{"psr-4":{"App\\":"src/"}}}"#,
+    );
+    let c = review(caller);
+    assert_eq!(c["lookup_blockers"]["unconfirmed_framework"], 1);
+    assert_eq!(c["candidates"], 0);
+}
