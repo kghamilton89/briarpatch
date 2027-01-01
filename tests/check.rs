@@ -1686,3 +1686,62 @@ fn first_index_explains_the_rank_without_reordering_the_evidence() {
         "nesting"
     );
 }
+
+#[test]
+fn unused_coverage_distinguishes_unreviewed_declarations_from_zero_candidates() {
+    let p = Project::new("unused-coverage");
+    p.write(
+        "app.php",
+        r"<?php
+function active() {}
+active();
+interface Contract { public function dispatch(); }
+trait Helpers { private function helper() {} }
+enum State { case Ready; }
+abstract class Worker {
+    abstract protected function execute();
+    private function __clone() {}
+    public function dispatch() { $this->send(); }
+    protected function prepare() {}
+    private function send() {}
+}
+$other = new class { private function local() {} };
+",
+    );
+    p.write(
+        "excluded.php",
+        "<?php class Excluded { function skipped() {} }",
+    );
+    p.write(
+        "briarpatch.toml",
+        "max_parameters=5\nexclude=['excluded.php']",
+    );
+    let review = p.local_json(&["review"], 0);
+    assert_eq!(review["findings"], serde_json::json!([]));
+    assert_eq!(
+        review["coverage"],
+        serde_json::json!({
+            "functions":{"referenced":1,"uncertain":0,"candidates":0},
+            "private_methods":{"referenced":1,"uncertain":0,"candidates":0},
+            "unreviewed":{"classes":2,"interfaces":1,"traits":1,"enums":1,
+                "public_methods":1,"protected_methods":1,"private_methods":3,"methods_without_body":2}
+        })
+    );
+    assert_eq!(p.local_json(&[], 0)["review"], review);
+    for args in [&[][..], &["review"][..]] {
+        let text = String::from_utf8(p.local(args, 0).stdout).unwrap();
+        assert!(text.contains("Unused-code review") && text.contains("Outside review"));
+        assert!(
+            text.contains("1 public") && text.contains("1 protected") && text.contains("3 private")
+        );
+    }
+    p.write("bad.php", "<?php if (");
+    for args in [&[][..], &["review"][..]] {
+        let text = String::from_utf8(p.local(args, 2).stdout).unwrap();
+        assert!(!text.contains("Unused-code review"));
+    }
+    assert_eq!(
+        p.local_json(&[], 2)["review"].get("coverage"),
+        Some(&serde_json::Value::Null)
+    );
+}

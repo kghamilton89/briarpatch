@@ -268,6 +268,9 @@ impl Overview<'_> {
             self.review.findings.len() - missing,
             uncertain
         )?;
+        if let Some(coverage) = &self.review.coverage {
+            coverage.write(out)?;
+        }
         if !self.exceptions.is_empty() {
             writeln!(
                 out,

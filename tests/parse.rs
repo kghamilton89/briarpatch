@@ -1441,6 +1441,10 @@ if ($enabled) include __DIR__ . '/a.php';
     assert_eq!(json["status"], "complete");
     assert!(json.get("symbols").is_none());
     assert_eq!(json["uncertain"]["functions"], 4);
+    assert_eq!(
+        json["coverage"]["functions"],
+        serde_json::json!({"referenced":3,"uncertain":4,"candidates":2})
+    );
     let findings = json["findings"].as_array().unwrap();
     assert_eq!(findings.len(), 3);
     assert_eq!(
@@ -1887,6 +1891,10 @@ class Invoice {
     );
     assert_eq!(candidates[2]["reason"], "only_self_reference");
     assert_eq!(review["uncertain"]["private_methods"], 3);
+    assert_eq!(
+        review["coverage"]["private_methods"],
+        serde_json::json!({"referenced":1,"uncertain":3,"candidates":3})
+    );
     // The scanner collects calls before callables, regardless of source order.
     let path = root.join("Invoice.php");
     let source = fs::read_to_string(&path).unwrap();

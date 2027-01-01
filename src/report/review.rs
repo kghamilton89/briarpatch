@@ -1,9 +1,9 @@
 use super::{Format, Problem, Report, single_line};
 use crate::symbols::{
-    Link,
+    Kind, Link,
     callables::{CallbackValue, FunctionReview, Reference},
     laravel::ActionReview,
-    methods::{Lookup, Method, Operator, Receiver, UnindexedParent},
+    methods::{Lookup, Method, Operator, Receiver, UnindexedParent, Visibility},
     private::{PrivateCaller, Reachability, ReferenceKind, ReferenceSite, Review},
 };
 use serde::Serialize;
@@ -33,6 +33,79 @@ pub(super) struct ReviewJson<'a> {
     unindexed_parents: Vec<ParentHint<'a>>,
     possible_file_loads: Vec<FileLoad<'a>>,
     pub(super) uncertain: Option<Uncertain>,
+    pub(super) coverage: Option<Coverage>,
+}
+
+#[derive(Default, Serialize)]
+struct Outcomes {
+    referenced: usize,
+    uncertain: usize,
+    candidates: usize,
+}
+
+impl Outcomes {
+    fn total(&self) -> usize {
+        self.referenced + self.uncertain + self.candidates
+    }
+}
+
+#[derive(Default, Serialize)]
+struct Unreviewed {
+    classes: usize,
+    interfaces: usize,
+    traits: usize,
+    enums: usize,
+    public_methods: usize,
+    protected_methods: usize,
+    private_methods: usize,
+    methods_without_body: usize,
+}
+
+impl Unreviewed {
+    fn record_method(&mut self, method: &Method) {
+        if !method.has_body {
+            self.methods_without_body += 1;
+            return;
+        }
+        match method.visibility {
+            Visibility::Public => self.public_methods += 1,
+            Visibility::Protected => self.protected_methods += 1,
+            Visibility::Private => self.private_methods += 1,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct Coverage {
+    functions: Outcomes,
+    private_methods: Outcomes,
+    unreviewed: Unreviewed,
+}
+
+impl Coverage {
+    pub(super) fn write(&self, out: &mut dyn Write) -> io::Result<()> {
+        writeln!(
+            out,
+            "  Unused-code review · named functions {} · private methods {}",
+            self.functions.total(),
+            self.private_methods.total()
+        )?;
+        let u = &self.unreviewed;
+        let types = u.classes + u.interfaces + u.traits + u.enums;
+        if types > 0 {
+            writeln!(
+                out,
+                "  Outside review · classes {} · interfaces {} · traits {} · enums {}",
+                u.classes, u.interfaces, u.traits, u.enums
+            )?;
+            writeln!(
+                out,
+                "                 · {} public, {} protected, {} private methods · {} bodyless",
+                u.public_methods, u.protected_methods, u.private_methods, u.methods_without_body
+            )?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -149,6 +222,7 @@ impl Report {
             unindexed_parents: Vec::new(),
             possible_file_loads: Vec::new(),
             uncertain: None,
+            coverage: None,
         };
         if complete {
             self.project_review(&mut Output::Json(&mut review))?;
@@ -186,12 +260,21 @@ impl Report {
         self.write_missing_methods(out)?;
         self.write_laravel_actions(out)?;
         let functions = self.write_functions(out)?;
-        let private_methods = self.write_private_methods(out)?;
-        if let Output::Json(report) = out {
-            report.uncertain = Some(Uncertain {
-                functions,
-                private_methods,
-            });
+        let (private_methods, unreviewed) = self.write_private_methods(out)?;
+        let coverage = Coverage {
+            functions,
+            private_methods,
+            unreviewed,
+        };
+        match out {
+            Output::Json(report) => {
+                report.uncertain = Some(Uncertain {
+                    functions: coverage.functions.uncertain,
+                    private_methods: coverage.private_methods.uncertain,
+                });
+                report.coverage = Some(coverage);
+            }
+            Output::Text(out) => coverage.write(*out)?,
         }
         Ok(())
     }
@@ -424,17 +507,16 @@ impl Report {
         Ok(())
     }
 
-    fn write_functions<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<usize> {
-        let mut candidates = 0;
-        let mut uncertain = 0;
+    fn write_functions<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<Outcomes> {
+        let mut counts = Outcomes::default();
         let mut candidate_files = HashSet::new();
         for site in &self.callables.functions {
             let function = &site.item;
             match &function.function_review {
-                Some(FunctionReview::Referenced) => continue,
-                Some(FunctionReview::Uncertain { .. }) => uncertain += 1,
+                Some(FunctionReview::Referenced) => counts.referenced += 1,
+                Some(FunctionReview::Uncertain { .. }) => counts.uncertain += 1,
                 Some(FunctionReview::NoReferenceFound) => {
-                    candidates += 1;
+                    counts.candidates += 1;
                     // A lossy filename could match a different file's include.
                     if !site.path.contains(char::REPLACEMENT_CHARACTER) {
                         candidate_files.insert(site.path.as_str());
@@ -490,25 +572,28 @@ impl Report {
         if let Output::Text(out) = out {
             writeln!(
                 out,
-                "Named functions for review (advisory): {candidates}, uncertain: {uncertain}"
+                "Named functions for review (advisory): {}, uncertain: {}",
+                counts.candidates, counts.uncertain
             )?;
-            if candidates > 0 {
+            if counts.candidates > 0 {
                 writeln!(
                     out,
                     "Check public APIs, dynamic calls and framework hooks before removing functions."
                 )?;
             }
         }
-        Ok(uncertain)
+        Ok(counts)
     }
 
-    fn write_private_methods<'a>(&'a self, out: &mut Output<'_, 'a>) -> io::Result<usize> {
+    fn write_private_methods<'a>(
+        &'a self,
+        out: &mut Output<'_, 'a>,
+    ) -> io::Result<(Outcomes, Unreviewed)> {
         let symbols = self
             .symbols
             .as_deref()
             .ok_or_else(|| io::Error::other("Private method review requires a symbol scan."))?;
-        let mut candidates = 0;
-        let mut uncertain = 0;
+        let mut counts = Outcomes::default();
         // Keep at most one lead per name and argument class, favouring
         // a matching class over a call on an unknown wrapped object.
         let mut wrappers = HashMap::new();
@@ -520,13 +605,21 @@ impl Report {
             );
             wrappers.entry(key).or_insert(site);
         }
-        for symbol in symbols {
-            let Some(class) = &symbol.declaration.name else {
-                continue;
-            };
-            let methods = &symbol.declaration.methods;
+        // Vendor lookup appends dependency declarations to the symbol table.
+        // They supply inheritance evidence only. Count project declarations once.
+        let mut unreviewed = Unreviewed::default();
+        for symbol in &symbols[..symbols.len() - self.dependency_types] {
+            let ty = &symbol.declaration;
+            match ty.kind {
+                Kind::Class => unreviewed.classes += 1,
+                Kind::Trait => unreviewed.traits += 1,
+                Kind::Interface => unreviewed.interfaces += 1,
+                Kind::Enum => unreviewed.enums += 1,
+            }
+            let methods = &ty.methods;
             for (index, method) in methods.iter().enumerate() {
-                let Some(review) = &method.private_review else {
+                let (Some(class), Some(review)) = (&ty.name, &method.private_review) else {
+                    unreviewed.record_method(method);
                     continue;
                 };
                 let callers: &[PrivateCaller] = match review {
@@ -541,15 +634,18 @@ impl Report {
                         reachability: Reachability::Uncertain,
                         ..
                     } => {
-                        uncertain += 1;
+                        counts.uncertain += 1;
                         continue;
                     }
                     Review::Referenced {
                         reachability: Reachability::EntryPath,
                         ..
-                    } => continue,
+                    } => {
+                        counts.referenced += 1;
+                        continue;
+                    }
                 };
-                candidates += 1;
+                counts.candidates += 1;
                 let wrapper = if wrappers.is_empty() {
                     None
                 } else {
@@ -570,16 +666,17 @@ impl Report {
         if let Output::Text(out) = out {
             writeln!(
                 out,
-                "Private methods for review (advisory): {candidates}, uncertain: {uncertain}"
+                "Private methods for review (advisory): {}, uncertain: {}",
+                counts.candidates, counts.uncertain
             )?;
-            if candidates > 0 {
+            if counts.candidates > 0 {
                 writeln!(
                     out,
                     "Check for naming mistakes, indirect calls and framework hooks before removing code."
                 )?;
             }
         }
-        Ok(uncertain)
+        Ok((counts, unreviewed))
     }
 }
 

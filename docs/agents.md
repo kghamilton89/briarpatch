@@ -18,7 +18,8 @@ vendor/bin/briarpatch --format json
 > Run a read-only Briarpatch overview. Check whether it completed and tell
 > me which limits were used. Show the top five groups with file and line,
 > the evidence for each, and a concrete first test. Identify uncertainty
-> and disabled rules. Verify callers before recommending removal. Leave
+> and disabled rules. Report which declarations were outside unused-code
+> review, or say when coverage is unavailable. Verify callers before recommending removal. Leave
 > my files, dependencies and policy unchanged.
 
 Use `briarpatch --format json` once. Check exit status and the
@@ -34,6 +35,7 @@ report = json.load(sys.stdin)
 if report.get("kind") != "overview" or report.get("status") != "complete":
     sys.exit("Expected a complete overview. Inspect the scan errors.")
 print(report["parsed"], report["configuration"], report["review"]["uncertain"])
+print("Unused-code coverage", report["review"].get("coverage", "unavailable"))
 for group in report["priorities"][:5]:
     if "review" in group:
         print(report["review"]["findings"][group["review"]])

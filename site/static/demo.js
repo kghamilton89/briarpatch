@@ -109,6 +109,25 @@ function load(report, name) {
       paths.every(path => typeof path === "string"))) throw new Error();
   const scope = byId("scope");
   const notes = [];
+  const coverage = report.review.coverage;
+  if (coverage == null) {
+    notes.push("Unused-code coverage unavailable in this report.");
+  } else {
+    const sum = (...values) => {
+      if (!values.every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error();
+      const result = values.reduce((a, b) => a + b, 0);
+      if (!Number.isSafeInteger(result)) throw new Error();
+      return result;
+    };
+    const total = counts => sum(counts.referenced, counts.uncertain, counts.candidates);
+    const u = coverage.unreviewed;
+    const functions = total(coverage.functions);
+    const methods = total(coverage.private_methods);
+    const outside = sum(u.public_methods, u.protected_methods, u.private_methods, u.methods_without_body);
+    const types = sum(u.classes, u.traits, u.interfaces, u.enums);
+    notes.push("Unused-code review · named functions " + functions + " · private methods " + methods);
+    if (types || outside) notes.push("Outside review · types " + types + " · methods " + outside);
+  }
   if (exclusions.length || matches.length) {
     notes.push("Exclusions (" + matches.length + " matched) · " +
       (exclusions.length ? exclusions : matches).join(", ") +
@@ -139,7 +158,7 @@ byId("file").onchange = async event => {
     const text = await file.text();
     if (id === request) load(JSON.parse(text), file.name);
   } catch {
-    if (id === request) byId("error").textContent = "Could not open this file. Choose a complete beta.4 overview from briarpatch --format json.";
+    if (id === request) byId("error").textContent = "Could not open this file. Choose a complete overview from briarpatch --format json.";
   }
 };
 byId("sample").click();
