@@ -45,8 +45,28 @@ regard to case. A leading PHP comment line starting with `@generated` or
 a Composer generation header marks generated code. Composer support files
 must have both the expected path ending (`composer/ClassLoader.php` or
 `composer/InstalledVersions.php`) and the corresponding fully qualified class.
-Other code, including migrations and directories named `Testing`, retains
-normal priority. These are hints about where to start reading.
+Directories named `Testing` retain normal priority. These are hints about
+where to start reading.
+
+**Development builds after beta.4** rank whole directories named `migrations`
+alongside tests and fixtures, regardless of case. Use `--path database/migrations`
+to concentrate on that directory. A file named `migrations.php` keeps normal
+priority.
+
+These builds also change how a group earns its place. With a cognitive limit
+enabled, cyclomatic complexity breaks ties. A long string of guards can create
+many paths while staying easy to read. A function over only its cyclomatic
+limit therefore follows groups with other violations at the same source level.
+Run `briarpatch --rule cyclomatic-complexity` to rank by path count. With no
+cognitive limit, cyclomatic complexity competes like any other rule.
+
+Compare the largest relative excess among the remaining rules. For equal
+values, prefer cognitive complexity or nesting, then more contributing rules,
+then the cyclomatic excess if reserved for ties, then source order. The
+leading rule appears first in the group. Use `--verbose` to see the reason.
+For example, with both limits set to 2, three nested conditions score 6
+for cognitive complexity and 4 for paths. They rank ahead of a flat guard
+scoring 3 and 12 respectively. Both scores remain visible and enforceable.
 
 In development builds after beta.4, a closure whose statements all register
 routes through the resolved Laravel Route facade ranks alongside tests when
@@ -109,8 +129,10 @@ the `overview` object includes these fields.
 - `priorities` gives the full reading order. Each group contains either
   `{"findings":[1,2]}` pointing into `findings`, or `{"review":0}` pointing into
   `review.findings`. Indexes are zero-based and local to this report. An
-  optional `source` label identifies `test`, `generated`, `composer` or
-  `route_registration` groups.
+  optional `source` label identifies `test`, `generated`, `composer`, `migration`
+  or `route_registration` groups. In development builds after beta.4 the
+  first index of a multi-rule group identifies its leading rule. The
+  top-level `findings` array stays in source order.
   For duplicate groups, `primary_copy` is the zero-based index into that
   finding's `evidence` when the selected copy differs from the first one.
   The original evidence always stays in source order. An

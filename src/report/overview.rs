@@ -79,8 +79,8 @@ impl Report {
         };
         let complete = report.errors.is_empty();
         let review = report.review_json(false)?;
-        let priorities = if complete {
-            rank(&report, &review, options)
+        let priorities = if let Some(config) = settings.as_ref().filter(|_| complete) {
+            rank(&report, &review, options, config)
         } else {
             Vec::new()
         };
@@ -360,6 +360,23 @@ impl Overview<'_> {
                             writeln!(out, "      ↳ {}:{at}", single_line(other))?;
                         }
                         if options.verbose {
+                            if ids.len() > 1 {
+                                writeln!(
+                                    out,
+                                    "      Ranked by {} relative to its limit",
+                                    label(f.rule)
+                                )?;
+                            }
+                            if rank::paths_break_ties(config, options)
+                                && ids
+                                    .iter()
+                                    .any(|&j| self.findings[j].rule == "cyclomatic-complexity")
+                            {
+                                writeln!(
+                                    out,
+                                    "      Cyclomatic complexity is a tiebreaker in this view."
+                                )?;
+                            }
                             for &j in ids {
                                 self.findings[j].write_text(out)?;
                             }

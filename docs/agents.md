@@ -48,6 +48,12 @@ Return to the original evidence for details. Compare scores with
 `briarpatch audit --base origin/main` when the revision exists locally.
 Keep advisory suggestions out of CI enforcement.
 
+Before recommending a split, identify which decisions it would remove or
+localise. Check the resulting call sites, argument lists and types. Moving
+the same decisions into helpers can lower a function score while making
+the workflow harder to follow. Explain the trade-off and name a behaviour
+test that would catch a regression.
+
 ## Run from VS Code
 
 Add this task to the `tasks` array of `.vscode/tasks.json`. Use the

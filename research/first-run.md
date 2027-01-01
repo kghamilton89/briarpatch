@@ -61,6 +61,24 @@ server registration and mail search. All 2,141 groups remained available,
 including 987 test or fixture groups and 72 Composer groups. The first
 five on Laravel and Firefly III stayed the same.
 
+### Reading order after beta.4
+
+The starter settings at `4264058` produced 2,682 health and duplication
+findings plus 17 advisory findings in 2,008 groups on the same scoped
+Nextcloud archive. The difference from the earlier run comes from the
+[new starter settings](../docs/reference.md#nested-callables). Comparing
+the ranking change against `4264058` preserved every finding, score,
+location and review record. The original missing method still led. The
+955-line schema migration moved behind application code. The new shortlist
+included the sharing backend, mail search, user search and users controller.
+
+On the same Laravel and Firefly III archives as above, all 142 and 324
+groups respectively remained available. Laravel kept its first five files.
+In Firefly III a duplicate in `TagController.php` replaced the path-count
+finding in `helpers.php` in fifth place. A focused cyclomatic view still
+shows that finding. This comparison checks ordering and evidence retention.
+It does not establish that the higher-ranked code needs a rewrite.
+
 ### Repeat the large-project check
 
 On macOS or Linux, extract the linked archive into a fresh directory without
