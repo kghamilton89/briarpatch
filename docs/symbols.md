@@ -278,6 +278,31 @@ final class Receipt {
 Here the review points to `format` on line 4. Check for an optional hook
 or a subclass outside the scan before changing the caller.
 
+### Locally constructed objects
+
+**Requires beta.4 or later.** In a named function or method, review can
+flag a missing method on an object assigned directly to a local variable.
+
+```php
+<?php
+class User {}
+function loadUser() {
+    $user = new User();
+    return $user->getDb()->prepare();
+}
+```
+
+The warning points to `getDb` on line 5. The return type is unknown,
+so review makes no claim about `prepare`. The check also covers `?->`
+and first-class callables. An unresolved parent or a magic handler
+can suppress the warning.
+
+The assignment must be a standalone statement in the outer function
+body and precede the call. Conditional assignments, reassignment, a
+possible reference escape or a computed class name leave the variable
+dynamic. The check skips parameters, file scope and assignments inside
+closures.
+
 ### Literal callback arrays
 
 After renaming a method, check for old names passed as strings to
@@ -406,6 +431,8 @@ The scanner has no evidence here about the type of `$invoice`.
 - The property must be declared directly in the class and accessed through
   `$this` in an instance context. Inherited properties, hooks, static properties,
   by-reference promotion and computed property names stay dynamic.
+- A [locally constructed object](#locally-constructed-objects) has kind
+  `local` and the expanded class name in builds after beta.3.
 - Other variables, nested properties and factory results stay dynamic. For
   `$item->service()->run()`, the parameter type only applies to `service`.
   A computed method name is reported as null.

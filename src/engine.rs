@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, fs, io, path::Path};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub max_cognitive_complexity: Option<u32>,
-    #[serde(rename = "max_if_complexity")]
+    #[serde(rename = "max_if_complexity", skip_serializing)]
     retired_limit: Option<u32>,
     pub max_function_lines: Option<u32>,
     pub max_duplicate_tokens: Option<u32>,
@@ -14,7 +14,7 @@ pub struct Config {
     pub ignore_promoted_constructor_parameters: bool,
     pub max_nesting: Option<u32>,
     pub max_cyclomatic_complexity: Option<u32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub exceptions: Vec<Exception>,
     #[serde(default)]
     entry_points: Vec<String>,
@@ -50,15 +50,31 @@ fn named_symbol(symbol: &str) -> bool {
     owner.split('\\').all(identifier) && method.is_none_or(identifier)
 }
 
+pub const STARTER: &str = include_str!("starter.toml");
+
 impl Config {
+    pub fn scan_settings(root: &Path) -> Result<(Self, bool), String> {
+        match Self::read(root)? {
+            Some(config) => Ok((config.require_limits()?, false)),
+            None => toml::from_str(STARTER)
+                .map(|config| (config, true))
+                .map_err(|e| e.message().to_owned()),
+        }
+    }
+
     pub fn load(root: &Path) -> Result<Self, String> {
-        let config = Self::read(root)?.ok_or("missing briarpatch.toml")?;
-        if config.max_duplicate_tokens.is_none()
-            && config.limits().iter().all(|(_, limit)| limit.is_none())
+        Self::read(root)?
+            .ok_or("missing briarpatch.toml")?
+            .require_limits()
+    }
+
+    fn require_limits(self) -> Result<Self, String> {
+        if self.max_duplicate_tokens.is_none()
+            && self.limits().iter().all(|(_, limit)| limit.is_none())
         {
             return Err("configure at least one limit".into());
         }
-        Ok(config)
+        Ok(self)
     }
 
     pub fn entry_points(root: &Path) -> Result<Vec<String>, String> {
@@ -87,7 +103,7 @@ impl Config {
         Ok(Some(config))
     }
 
-    fn limits(&self) -> [(&'static str, Option<u32>); 5] {
+    pub fn limits(&self) -> [(&'static str, Option<u32>); 5] {
         [
             ("cognitive-complexity", self.max_cognitive_complexity),
             ("cyclomatic-complexity", self.max_cyclomatic_complexity),

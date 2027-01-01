@@ -18,7 +18,7 @@ enum Output<'a, 'report> {
 }
 
 #[derive(Serialize)]
-struct ReviewJson<'a> {
+pub(super) struct ReviewJson<'a> {
     schema_version: u32,
     advisory: bool,
     status: &'static str,
@@ -128,6 +128,11 @@ impl Report {
         out: &mut impl Write,
         with_vendor: bool,
     ) -> io::Result<()> {
+        serde_json::to_writer(&mut *out, &self.review_json(with_vendor)?)?;
+        writeln!(out)
+    }
+
+    pub(super) fn review_json(&self, with_vendor: bool) -> io::Result<ReviewJson<'_>> {
         let complete = self.errors.is_empty();
         let mut review = ReviewJson {
             schema_version: 1,
@@ -145,8 +150,7 @@ impl Report {
         if complete {
             self.project_review(&mut Output::Json(&mut review))?;
         }
-        serde_json::to_writer(&mut *out, &review)?;
-        writeln!(out)
+        Ok(review)
     }
 
     pub(super) fn write_review(&self, out: &mut impl Write, format: Format) -> io::Result<()> {
@@ -229,6 +233,7 @@ impl Report {
                 .as_ref()?;
             let prefix = match (&call.receiver, &call.operator) {
                 (Receiver::Named { .. }, Operator::Scoped) => "named static",
+                (Receiver::Local { .. }, _) => "local instance",
                 (Receiver::Current { .. }, _) => "self::",
                 (Receiver::Parent { .. }, _) => "parent::",
                 (Receiver::This { .. }, Operator::Nullsafe) => "$this?->",

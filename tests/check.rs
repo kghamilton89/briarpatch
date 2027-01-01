@@ -827,3 +827,178 @@ fn explicit_entry_points_do_not_enable_or_disable_health_checks() {
     project.baseline(0);
     project.against_baseline(0);
 }
+
+impl Project {
+    fn local(&self, args: &[&str], code: i32) -> Output {
+        let result = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+            .current_dir(&self.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(code), "{result:?}");
+        result
+    }
+    fn local_json(&self, args: &[&str], code: i32) -> serde_json::Value {
+        let mut flags = args.to_vec();
+        flags.extend(["--format", "json"]);
+        serde_json::from_slice(&self.local(&flags, code).stdout).unwrap()
+    }
+    fn git(&self, args: &[&str]) {
+        let result = Command::new("git")
+            .current_dir(&self.0)
+            .args([
+                "-c",
+                "user.name=Briarpatch Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=disabled-hooks",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    }
+}
+
+#[test]
+fn first_run_is_read_only_and_matches_the_adopted_policy() {
+    let project = Project::new("first-run");
+    let source = format!(
+        "<?php function example($a,$b,$c,$d,$e,$f,$g,$h) {{ {} }}",
+        "if ($a) { $a++; } ".repeat(18)
+    );
+    project.write("a.php", &source);
+    let first = project.local_json(&[], 0);
+    assert_eq!(first["configuration"], "suggested");
+    assert_eq!(first["status"], "complete");
+    assert_eq!(first["settings"]["max_duplicate_tokens"], 99);
+    assert_eq!(
+        first["findings"][first["start_here"].as_u64().unwrap() as usize]["rule"],
+        "cognitive-complexity"
+    );
+    assert_eq!(first["review"], project.local_json(&["review"], 0));
+    assert_eq!(first["review"]["findings"][0]["name"], "example");
+    let text = String::from_utf8(project.local(&[], 0).stdout).unwrap();
+    assert!(text.contains("Start here") && text.contains("briarpatch init"));
+    assert_eq!(fs::read_dir(&project.0).unwrap().count(), 1);
+    project.local(&["check"], 2);
+    project.local(&["init"], 0);
+    assert_eq!(
+        project.local_json(&["check"], 1)["findings"],
+        first["findings"]
+    );
+    project.write("briarpatch.toml", "max_parameters = 7");
+    project.local(&["init"], 2);
+    assert_eq!(
+        project.local_json(&[], 0)["findings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let text = String::from_utf8(project.local(&[], 0).stdout).unwrap();
+    assert!(text.contains("Duplicate groups: off"));
+    project.local(&["baseline"], 0);
+    let text = String::from_utf8(project.local(&[], 0).stdout).unwrap();
+    assert!(text.contains("check --baseline"));
+    project.local(&["baseline"], 2);
+    project.local(&["check", "--baseline"], 0);
+    project.write("a.php", &source.replace("$h)", "$h,$i)"));
+    assert_eq!(
+        project.local_json(&["check", "--baseline"], 1)["findings"][0]["previous_score"],
+        8
+    );
+}
+
+#[test]
+fn combined_scan_keeps_command_callers_and_refuses_incomplete_inputs() {
+    let project = Project::new("combined");
+    project.local_json(&[], 2);
+    project.write("a.php", "<?php function go() {} $x=trim($s);");
+    project.write("b.php", "<?php $x=trim($s);");
+    project.write(
+        "artisan",
+        "#!/usr/bin/env php\n<?php go(); function extra($a,$b) {}",
+    );
+    project.write(
+        "briarpatch.toml",
+        "max_parameters=1\nmax_duplicate_tokens=6",
+    );
+    let combined = project.local_json(&[], 0);
+    assert_eq!(combined["findings"], project.json(1)["findings"]);
+    assert_eq!(combined["findings"][0]["rule"], "duplication");
+    assert_eq!(combined["review"], project.local_json(&["review"], 0));
+    project.write("b.php", "<?php if (");
+    let bad = project.local_json(&[], 2);
+    assert_eq!(bad["status"], "incomplete");
+    assert!(bad["start_here"].is_null());
+    assert_eq!(bad["review"]["findings"], serde_json::json!([]));
+    project.write("briarpatch.toml", "invalid=true");
+    assert_eq!(project.local_json(&[], 2)["configuration"], "invalid");
+}
+
+#[test]
+fn audit_compares_git_blobs_to_working_files_without_saving_a_baseline() {
+    let p = Project::new("audit-git");
+    p.git(&["init", "-q"]);
+    p.write("a.php", "<?php function task($a,$b) {}");
+    p.write("skip.blade.php", "<?php if (");
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "fixture"]);
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.local(&["audit"], 0);
+    fs::rename(p.0.join("a.php"), p.0.join("moved.php")).unwrap();
+    assert_eq!(p.local_json(&["audit"], 0)["baseline"]["matched"], 1);
+    p.write("copy.php", "<?php function task($a,$b) {}");
+    assert_eq!(
+        p.local_json(&["audit"], 1)["findings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    p.write("copy.php", "<?php function other($a,$b) {}");
+    p.write("moved.php", "<?php function task($a,$b,$c) {}");
+    let result = p.local_json(&["audit", "--base", "HEAD"], 1);
+    assert_eq!(result["findings"][0]["symbol"], "other");
+    assert_eq!(result["findings"][1]["previous_score"], 2);
+    assert_eq!(result["audit"]["scope"], "functions");
+    assert!(!p.0.join("briarpatch.baseline.json").exists());
+    p.local_json(&["audit", "--base", "missing"], 2);
+    p.write("moved.php", "<?php if (");
+    p.local_json(&["audit"], 2);
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "broken"]);
+    p.write("moved.php", "<?php");
+    p.local_json(&["audit"], 2);
+    p.local_json(&["audit", "--base", "HEAD~1"], 1);
+}
+
+#[test]
+fn audit_stays_in_project_scope_and_tracks_additions_and_removals() {
+    let repo = Project::new("audit-subdir");
+    repo.git(&["init", "-q"]);
+    repo.write("broken.php", "<?php if (");
+    fs::create_dir(repo.0.join("app")).unwrap();
+    let app = Project(repo.0.join("app"));
+    app.write("briarpatch.toml", "max_parameters=1");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "no PHP in app yet"]);
+    app.write("new.php", "<?php function task($a,$b) {}");
+    let new = app.local_json(&["audit"], 1);
+    assert_eq!(new["findings"][0]["path"], "new.php");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "add function"]);
+    app.local_json(&["audit"], 0);
+    app.write("new.php", "<?php function replacement($a,$b) {}");
+    let rename = app.local_json(&["audit"], 1);
+    assert_eq!(rename["findings"][0]["symbol"], "replacement");
+    assert_eq!(rename["baseline"]["stale"][0]["symbol"], "task");
+    app.write("new.php", "<?php");
+    app.local_json(&["audit"], 0);
+    app.write("briarpatch.toml", "max_duplicate_tokens=50");
+    app.local_json(&["audit"], 2);
+}

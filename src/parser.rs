@@ -50,6 +50,11 @@ fn check_depth(depth: usize, map: &SourceMap, span: Span) -> ControlFlow<Diagnos
 
 pub enum Analysis<'a> {
     Parse,
+    Combined(
+        &'a mut crate::symbols::callables::ProjectHints,
+        &'a Config,
+        &'a mut Declarations,
+    ),
     Symbols(&'a mut crate::symbols::callables::ProjectHints),
     Check(&'a Config, Option<&'a mut Declarations>),
 }
@@ -98,6 +103,10 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse(&mut self, bytes: &[u8]) -> Result<Parsed, Diagnostic> {
+        self.parse_file(bytes, false)
+    }
+
+    pub fn parse_file(&mut self, bytes: &[u8], command: bool) -> Result<Parsed, Diagnostic> {
         let (source, expansions) = source::prepare(bytes)?;
         let source = source.as_ref();
         // Recovery can produce a complete-looking tree even for broken input.
@@ -120,10 +129,22 @@ impl<'a> Parser<'a> {
                 message: "parser diagnostics truncated".into(),
             });
         }
+        let mut file = Parsed::default();
         let (config, declarations) = match &mut self.analysis {
             Analysis::Parse => return Ok(Parsed::default()),
             Analysis::Symbols(hints) => {
                 return types::collect(&result.program, &map, hints);
+            }
+            Analysis::Combined(hints, config, counts) => {
+                file = types::collect(&result.program, &map, hints)?;
+                // Extensionless commands provide caller evidence only, as in review.
+                if command {
+                    return Ok(file);
+                }
+                (
+                    *config,
+                    (!config.exceptions.is_empty()).then_some(&mut **counts),
+                )
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
@@ -137,7 +158,7 @@ impl<'a> Parser<'a> {
         Ok(Parsed {
             findings,
             tokens,
-            ..Parsed::default()
+            ..file
         })
     }
 }

@@ -1,3 +1,4 @@
+pub mod revision;
 use crate::parser::{Analysis, Diagnostic, Parsed, Parser};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
@@ -22,7 +23,7 @@ pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
 }
 
 pub fn scan_excluding(root: &Path, analysis: Analysis<'_>, excluded: Option<&Path>) -> Vec<Entry> {
-    let symbols = matches!(analysis, Analysis::Symbols(_));
+    let symbols = matches!(analysis, Analysis::Symbols(_) | Analysis::Combined(..));
     let mut parser = Parser::new(analysis);
     let mut results = Vec::new();
     let mut pending = vec![PathBuf::new()];
@@ -108,7 +109,7 @@ fn read_command(parser: &mut Parser, path: &Path) -> std::io::Result<Option<Outc
     if bytes.contains(&0) {
         return Ok(Some(Outcome::Ignored("binary PHP command")));
     }
-    Ok(Some(parse_source(parser, &bytes)))
+    Ok(Some(parsed_source(parser, &bytes, true)))
 }
 
 fn php_header(prefix: &[u8]) -> bool {
@@ -137,11 +138,13 @@ fn has_extension(path: &Path, extension: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
-fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
-    if path
-        .file_stem()
+fn is_blade(path: &Path) -> bool {
+    path.file_stem()
         .is_some_and(|stem| has_extension(Path::new(stem), "blade"))
-    {
+}
+
+fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
+    if is_blade(path) {
         return Outcome::Ignored("Blade template");
     }
     let source = match fs::read(path) {
@@ -152,7 +155,11 @@ fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
 }
 
 fn parse_source(parser: &mut Parser, source: &[u8]) -> Outcome {
-    match parser.parse(source) {
+    parsed_source(parser, source, false)
+}
+
+fn parsed_source(parser: &mut Parser, source: &[u8], command: bool) -> Outcome {
+    match parser.parse_file(source, command) {
         Ok(mut file) => {
             file.php_command = source.starts_with(b"#!")
                 && php_header(&source[..source.len().min(COMMAND_HEADER_BYTES)]);

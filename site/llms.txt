@@ -1,0 +1,31 @@
+# Briarpatch
+
+Local, offline PHP code health analysis. Run in the PHP project root.
+Prefer vendor/bin/briarpatch when installed through Composer. Check its version and help before choosing a command.
+
+- [First run and installation](https://briarpatch.dev/docs/)
+- [CLI and JSON contracts](https://briarpatch.dev/docs/reference/)
+- [Limits, baselines and exceptions](https://briarpatch.dev/docs/ci/)
+- [Known limitations](https://briarpatch.dev/docs/symbols/)
+
+## Read-only review
+
+On builds with the combined overview, run `briarpatch --format json`.
+Read both `findings` and `review.findings`. Report file counts, disabled rules,
+whether limits are suggested or project-defined, and uncertain candidates.
+Use `start_here` to locate the first suggested finding. Inspect its source.
+
+With beta.3, run `briarpatch review . --format json` and, if configured,
+`briarpatch check . --report-only --format json`. Without briarpatch.toml,
+say that function health and duplication were not checked.
+
+Exit 2 or incomplete status means analysis failed. Never call it a clean run.
+Keep potential removals advisory and verify callers. Do not write a policy,
+baseline, hooks or edits as part of a read-only request.
+
+## Reviewing changes
+
+Where supported, `briarpatch audit --base REVISION --format json` compares
+function scores against a local Git commit. Report the resolved commit.
+Use the team's configured baseline with `briarpatch check --baseline --format json`
+when requested. Exit 1 indicates violations. Never regenerate a baseline to pass.

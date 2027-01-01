@@ -37,6 +37,39 @@ def check(binary, root, code, status):
         raise RuntimeError(f"Expected {status} with exit {code}, got {result}")
 
 
+def first_run(binary, root, version):
+    def run(*args, expected=0):
+        result = subprocess.run([binary, *args], cwd=root, capture_output=True, text=True)
+        if result.returncode != expected:
+            raise RuntimeError(f"Unexpected exit for {args}: {result}")
+        return result.stdout
+
+    if run("--version").strip() != f"briarpatch {version}":
+        raise RuntimeError("The installed binary has the wrong version")
+    fixture = root / "example.php"
+    fixture.write_text("<?php function demo($a,$b,$c,$d,$e,$f,$g,$h) {}")
+    initial = set(root.iterdir())
+    if str(binary.relative_to(root)) + " init" not in run():
+        raise RuntimeError("First run did not suggest the local Composer executable")
+    overview = json.loads(run("--format", "json"))
+    if (overview["status"] != "complete" or overview["parsed"] != 1
+            or overview["findings"][0]["rule"] != "parameters"
+            or overview["review"]["findings"][0]["name"] != "demo"
+            or set(root.iterdir()) != initial):
+        raise RuntimeError(f"Unexpected first run: {overview}")
+    run("init")
+    run("init", expected=2)
+    run("check", expected=1)
+    run("baseline")
+    run("check", "--baseline")
+    fixture.write_text("<?php function demo($a,$b,$c,$d,$e,$f,$g,$h,$i) {}")
+    run("check", "--baseline", expected=1)
+    fixture.write_text("<?php if (")
+    partial = json.loads(run("--format", "json", expected=2))
+    if partial["status"] != "incomplete" or partial["review"]["findings"]:
+        raise RuntimeError("Incomplete review exposed candidates")
+
+
 def main():
     with open("Cargo.toml", "rb") as manifest:
         version = tomllib.load(manifest)["package"]["version"]
@@ -44,6 +77,7 @@ def main():
     with TemporaryDirectory(prefix="composer project ") as temp:
         root = Path(temp)
         binary = install(root, archive, version)
+        first_run(binary, root, version)
         project = shutil.copytree("examples/php", root / "sample project")
         check(binary, root, 0, "passed")
         (project / "briarpatch.toml").write_text("max_cognitive_complexity = 1")

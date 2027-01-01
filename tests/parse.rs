@@ -5855,3 +5855,75 @@ Forward::handled();",
     );
     assert_eq!(report["static_calls"][1]["status"], "unresolved_relation");
 }
+
+#[test]
+fn review_tracks_only_stable_locally_constructed_objects() {
+    let root = std::env::temp_dir().join(format!("briarpatch-local-new-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::write(
+        root.join("calls.php"),
+        r"<?php
+namespace App;
+use App\User as Model;
+class Base { function find() {} }
+class User extends Base {}
+function loadUser($id) {
+    $user = new Model();
+    $row = $user->find($id);
+    if (!$row) return $user->getDb()->prepare();
+}
+class Caller {
+    function run() {
+        $item = new User;
+        $item?->gone();
+        return $item->old(...);
+    }
+}
+class Proxy { function __call($method, $args) {} }
+class Child extends External {}
+function magic() { $x = new Proxy; $x->virtual(); }
+function inherited() { $x = new Child; $x->external(); }
+function branch($ok) { if ($ok) { $x = new User; } $x->gone(); }
+function changed($ok) { $x = new User; if ($ok) $x = other(); $x->gone(); }
+function escaped() { $x = new User; replace($x); $x->gone(); }
+function aliasing() { $alias =& $x; $x = new User; $x->gone(); }
+function early() { $x->gone(); $x = new User; }
+function shadow($x) { $x = new User; $x->gone(); }
+function capture() { $x = new User; $f = function() use (&$x) {}; $x->gone(); }
+function dynamic($name) { $x = new $name; $x->gone(); }
+function factory() { $x = make(); $x->gone(); }
+",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .arg("review")
+        .arg(&root)
+        .output()
+        .unwrap();
+    let report = symbols(&root, 0);
+    let calls = report["instance_calls"].as_array().unwrap();
+    let find = calls.iter().find(|call| call["name"] == "find").unwrap();
+    assert_eq!(find["receiver"]["kind"], "local");
+    assert_eq!(find["receiver"]["name"], r"App\User");
+    assert_eq!(find["target"], 0); // Base declares find.
+    for call in calls {
+        if call["name"] == "prepare" || (call["name"] == "gone" && call["line"] != 14) {
+            assert_eq!(call["status"], "dynamic", "{call}");
+        }
+    }
+    fs::remove_dir_all(&root).unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let sites: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("No declaration found"))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            r"calls.php:9:30: No declaration found for App\User::getDb (local instance call).",
+            r"calls.php:14:17: No declaration found for App\User::gone (local instance call).",
+            r"calls.php:15:23: No declaration found for App\User::old (local instance callable).",
+        ]
+    );
+}

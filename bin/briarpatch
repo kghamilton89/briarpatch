@@ -16,7 +16,7 @@ if ($target === null) {
 
 $binary = __DIR__ . '/../platform/' . $target;
 if (!is_file($binary)) {
-    fwrite(STDERR, "Missing Briarpatch binary. Reinstall the package.\n");
+    fwrite(STDERR, "Missing native binary. Run composer reinstall briarpatch/briarpatch --prefer-dist for a published release.\n");
     exit(2);
 }
 if (!is_executable($binary)) {

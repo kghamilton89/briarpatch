@@ -113,7 +113,9 @@ method unreported.
 A [fresh comparison with beta.2](research/fresh.md) surfaced 112 of 149
 controlled renames, up from 87. Named static calls accounted for 24 of
 the 25 gains. Only one of five independently selected upstream fixes
-triggered a warning. Calls on local variables are a priority for review.
+triggered a warning. A [replay with local instance review](research/fresh.md#follow-up-on-locally-constructed-objects)
+caught two of those five fixes. All five repaired selections remained
+clear of missing-method warnings.
 
 These are planning estimates in focused engineering days, including verification.
 Version numbers indicate scope, not release dates. Complexity measures the

@@ -99,7 +99,76 @@ impl Summary {
     }
 }
 
+#[derive(Serialize)]
+pub(super) struct Audit {
+    pub base: String,
+    pub configuration: &'static str,
+    scope: &'static str,
+}
+
 impl Report {
+    pub fn audit(base: &str) -> Self {
+        use crate::{engine::Config, parser::Analysis, project};
+        let root = Path::new(".");
+        let (mut config, suggested) = match Config::scan_settings(root) {
+            Ok(pair) => pair,
+            Err(error) => return Self::config_error(error),
+        };
+        if config.limits().iter().all(|(_, limit)| limit.is_none()) {
+            return Self::config_error("audit needs at least one function limit".into());
+        }
+        config.max_duplicate_tokens = None;
+        let mut old = Declarations::default();
+        let (commit, entries) =
+            match project::revision::scan(base, Analysis::Check(&config, Some(&mut old))) {
+                Ok(pair) => pair,
+                Err(error) => {
+                    return Self::from_entries(vec![project::Entry {
+                        path: "Git base".into(),
+                        outcome: project::Outcome::Failed(error.to_string()),
+                    }]);
+                }
+            };
+        let mut index = Index::new();
+        if !entries.is_empty() {
+            let mut before = Self::from_entries(entries);
+            if !before.errors.is_empty() {
+                for error in &mut before.errors {
+                    error.path = format!("{commit}:{}", error.path);
+                }
+                before.findings.clear();
+                return before;
+            }
+            // An exceeded exception must stay visible even when the score is unchanged.
+            let reviewed: HashSet<_> = config.exceptions.iter().map(Exception::key).collect();
+            for finding in &before.findings {
+                let key = (finding.symbol.to_ascii_lowercase(), finding.rule.to_owned());
+                if old.count(&finding.symbol) == 1 && !reviewed.contains(&key) {
+                    index.insert(key, Allowance::from(finding));
+                }
+            }
+        }
+        let mut counts = Declarations::default();
+        let mut report = Self::from_entries(project::scan(
+            root,
+            Analysis::Check(&config, Some(&mut counts)),
+        ));
+        report.audit = Some(Audit {
+            base: commit,
+            configuration: if suggested {
+                "suggested"
+            } else {
+                "briarpatch.toml"
+            },
+            scope: "functions",
+        });
+        if report.errors.is_empty() {
+            report.compare(index, &counts);
+            report.apply_exceptions(config.exceptions, &counts);
+        }
+        report
+    }
+
     pub fn save_baseline(
         &self,
         root: &Path,
@@ -147,7 +216,7 @@ impl Report {
         if !self.errors.is_empty() {
             return;
         }
-        let mut index = match load(root, exceptions) {
+        let index = match load(root, exceptions) {
             Ok(index) => index,
             Err(message) => {
                 self.errors.push(Problem::new(FILE.into(), None, message));
@@ -155,6 +224,10 @@ impl Report {
                 return;
             }
         };
+        self.compare(index, declarations);
+    }
+
+    fn compare(&mut self, mut index: Index, declarations: &Declarations) {
         let mut summary = Summary::default();
         self.findings.retain_mut(|finding| {
             if finding.rule == "duplication" {

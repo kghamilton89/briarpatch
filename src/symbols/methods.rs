@@ -85,11 +85,12 @@ pub struct Call {
     pub lookup: Lookup,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Receiver {
     Named { name: String },
     Parameter { name: String },
+    Local { name: String },
     Property { name: String },
     StaticInstance { name: String, property: String },
     Current { scope: Option<String> },
@@ -151,6 +152,14 @@ impl Call {
             None
         } else {
             match (&self.receiver, &self.operator) {
+                (Receiver::Local { name: scope }, Operator::Instance | Operator::Nullsafe) => {
+                    type_without_magic(scope, name, symbols, index, &ThisContext::Unknown).filter(
+                        |&target| {
+                            let class = &symbols[target].declaration;
+                            class.kind == Kind::Class && !class.is_abstract
+                        },
+                    )
+                }
                 (Receiver::Named { name: scope }, Operator::Scoped) => {
                     type_without_magic(scope, name, symbols, index, &self.this_context)
                 }
@@ -217,6 +226,7 @@ impl Receiver {
         };
         let scope = match self {
             Receiver::Named { name }
+            | Receiver::Local { name }
             | Receiver::Parameter { name }
             | Receiver::Property { name }
             | Receiver::StaticInstance { name, .. } => name,

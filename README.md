@@ -86,15 +86,40 @@ return $verified && !$blocked;
 
 ## Try the first check
 
-[Set up GitHub Actions](docs/ci.md) to see findings on your next pull
-request. The starter workflow reports violations as warnings.
+[Install Briarpatch](#build-locally) and open your PHP project directory.
+For [Composer](docs/composer.md), use `vendor/bin/briarpatch` wherever
+these examples say `briarpatch`.
 
-To try it locally, [install Briarpatch](#build-locally) and run this in
-your PHP project's root directory. This read-only review needs no configuration.
+**Using beta.3?** Run `briarpatch review .` for advisory findings and
+[configure limits](#function-health) for health checks. The combined
+overview below requires beta.4. To try it from this checkout, build with
+`cargo build --locked --release` and use the binary in `target/release`.
 
 ```sh
-briarpatch review .
+briarpatch
 ```
+
+This reads your PHP files once. It checks function health, duplication
+and possible missing or unused code without changing your project.
+It uses your configured rules or, if there is no configuration, the
+[suggested limits](#function-health) and a 99-token duplication limit.
+For example, the first few lines on Slim 4.14.0 include this result.
+
+```text
+Function findings: 4   Duplicate groups: 0
+
+Start here
+  Slim/MiddlewareDispatcher.php:173  handle  cognitive-complexity 27 (limit 15)
+```
+
+Start by reading the branches in `handle`. It resolves middleware through
+a callable resolver, a container or a class name. Consider testing each
+path before extracting the fallback logic. The two complexity findings
+point to the same method.
+
+Use [`briarpatch --format json`](docs/reference.md#first-run) for the full
+evidence in scripts and coding agents. A complete overview exits 0 even
+with findings. An incomplete scan exits 2.
 
 **Review each suggestion before deleting code.** Templates, framework hooks
 and calls built at runtime can hide real uses. These suggestions never block
@@ -107,7 +132,9 @@ enough. GitHub issues are public, so keep private code out of your report.
 
 ### Function health
 
-Create `briarpatch.toml` in your PHP project. Pick the limits that matter
+Run `briarpatch init` with beta.4 or later to save the six suggested
+limits. It refuses to overwrite an existing file. With beta.3, create
+`briarpatch.toml` manually. Pick the limits that matter
 to your team and omit the others. These are [suggested starting points](research/calibration/README.md).
 
 ```toml
@@ -116,6 +143,7 @@ max_cognitive_complexity = 15
 max_cyclomatic_complexity = 15
 max_nesting = 4
 max_parameters = 7
+max_duplicate_tokens = 99
 ```
 
 ```sh
@@ -127,7 +155,10 @@ finish the scan, it still reports an error. See [what each rule counts](docs/ref
 
 ## In pull requests
 
-Record existing function findings **once** on your main branch.
+In beta.4, [`briarpatch audit --base origin/main`](docs/reference.md#compare-changes)
+compares function scores in your working tree with a local Git revision.
+It writes no baseline. For a lasting team policy, record existing
+function findings **once** on your main branch.
 
 ```sh
 briarpatch baseline .
@@ -147,12 +178,47 @@ and a limit for that function.
 
 ### Duplication
 
-Add `max_duplicate_tokens = 99` to your settings to flag copies of 100 or
+Use `max_duplicate_tokens = 99` in your settings to flag copies of 100 or
 more PHP tokens. Names, operators and punctuation count. Spaces and comments
 don't. [Duplicate checks](docs/reference.md#duplication) cover the whole
 project, including existing copies, even with a baseline.
 
 ## Build locally
+
+**Using Composer?** Follow the [Composer guide](docs/composer.md) to
+install the package in your project. For a standalone binary, choose a
+platform below or [verify a release download](docs/verify.md) yourself.
+
+**Apple silicon macOS or Linux x64 with glibc.** Install the pinned
+release in `~/.local/bin` without Rust or administrator privileges.
+
+```sh
+curl -fsSL https://briarpatch.dev/install.sh | sh
+```
+
+**Windows x64.** In PowerShell, install in `$env:LOCALAPPDATA\Briarpatch`.
+
+```powershell
+irm https://briarpatch.dev/install.ps1 | iex
+```
+
+These commands run a script from briarpatch.dev. Inspect the
+[Unix installer](https://briarpatch.dev/install.sh) or
+[Windows installer](https://briarpatch.dev/install.ps1) first if you prefer.
+Each checks the archive against the published release digest before extraction.
+For independent provenance checks, [verify the download](docs/verify.md).
+The installers print the path and leave existing files and your shell settings
+alone. Add the directory to your PATH or use the printed path. To choose
+another location, set `BRIARPATCH_BIN_DIR` to an absolute directory.
+To uninstall, remove the installed executable.
+
+To try the published advisory review on macOS or Linux without keeping an installation, run
+this inside your project. Arguments after `--run` go directly to Briarpatch.
+
+```sh
+curl -fsSL https://briarpatch.dev/install.sh | sh -s -- --run review .
+```
+
 
 [Check PHP and platform compatibility](docs/compatibility.md) or
 [upgrade an existing installation](docs/compatibility.md#upgrading-from-beta2-to-beta3).

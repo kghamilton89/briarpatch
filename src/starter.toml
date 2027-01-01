@@ -1,0 +1,9 @@
+# Remove a line to disable that check. A score equal to the limit passes.
+max_function_lines = 80
+max_cognitive_complexity = 15
+max_cyclomatic_complexity = 15
+max_nesting = 4
+max_parameters = 7
+
+# Duplication covers the entire project even with a function baseline.
+max_duplicate_tokens = 99
