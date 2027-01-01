@@ -20,7 +20,23 @@ current review assessed. It makes no claim about precision or recall.
   when it cannot identify entry points. Missing roots can make an entire
   reachable graph look unused.
 
-## Proposed checks before widening coverage
+## First experiment in development builds
+
+[Internal class review](../docs/reference.md#review-internal-classes) is opt-in.
+The caller identifies a directory with static, application-only use. A
+reference anywhere in the project vetoes a candidate, even inside another
+unreferenced class. This deliberately misses dead cycles. Raw word matches
+also veto candidates where resolution alone loses evidence, including
+callback strings and imports.
+
+The first version withholds candidates across the project when it cannot
+bound dynamic lookup or skipped callers. This can suppress every candidate
+in a framework application. Before narrowing those vetoes, pair a live
+framework example with an unrelated class and verify both outcomes. Keep
+the default review unchanged until held-out applications yield enough
+independently verified candidates to assess precision.
+
+## Checks before widening coverage
 
 Start with class declarations in applications. Evaluate public and protected
 methods separately. Keep every new category advisory.

@@ -43,6 +43,8 @@ pub struct Report {
     #[serde(skip)]
     dependency_types: usize,
     #[serde(skip)]
+    classes: Option<symbols::classes::Review>,
+    #[serde(skip)]
     checked: usize,
     #[serde(skip)]
     generated: HashSet<String>,
@@ -122,10 +124,10 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    // All modes honour exclusions. Only parse --symbols traces configured entry points.
-    pub fn scan_symbols(root: &Path, format: Format) -> Self {
+    // Internal class review also checks for roots but does not trace file reachability.
+    pub fn scan_symbols(root: &Path, format: Format, internal: Option<&str>) -> Self {
         match Config::read(root) {
-            Ok(config) => Self::scan_project(root, format, config.as_ref(), None),
+            Ok(config) => Self::scan_project(root, format, config.as_ref(), None, internal),
             Err(message) => Self::config_error(message),
         }
     }
@@ -135,20 +137,23 @@ impl Report {
         format: Format,
         config: Option<&Config>,
         counts: Option<&mut crate::parser::Declarations>,
+        internal: Option<&str>,
     ) -> Self {
-        let entry_points = matches!(format, Format::Json)
+        let entry_points = (matches!(format, Format::Json) || internal.is_some())
             .then(|| config.map_or(&[][..], |c| c.entry_points.as_slice()));
         let exclude = config.map_or(&[][..], |c| c.exclude.as_slice());
         // Discovery and lookup must agree on which tree belongs to Composer.
         let mut vendor = None;
         let manifest = composer::manifest(root).and_then(|value| {
-            if matches!(
-                format,
-                Format::Review {
-                    with_vendor: true,
-                    ..
-                }
-            ) {
+            if internal.is_some()
+                || matches!(
+                    format,
+                    Format::Review {
+                        with_vendor: true,
+                        ..
+                    }
+                )
+            {
                 vendor = Some(composer::vendor::directory(value.as_ref())?);
             }
             Ok(value)
@@ -159,9 +164,14 @@ impl Report {
             .as_ref()
             .and_then(|(config, _)| config.max_duplicate_tokens);
         let combined = checks.is_some();
+        let mut evidence = internal.map(|_| symbols::classes::Evidence::default());
+        if let (Some(index), Ok(Some(value))) = (&mut evidence, &manifest) {
+            // Composer scripts and extra metadata can mention callbacks.
+            index.observe(&value.to_string());
+        }
         let analysis = match checks {
             Some((config, counts)) => Analysis::Combined(&mut callables.hints, config, counts),
-            None => Analysis::Symbols(&mut callables.hints),
+            None => Analysis::Symbols(&mut callables.hints, evidence.as_mut()),
         };
         let mut entries = project::scan(root, analysis, exclude, vendor.as_deref().map(Path::new));
         let composer = match manifest.and_then(|value| composer::inspect(value, &entries)) {
@@ -187,6 +197,34 @@ impl Report {
                 }
             }
         });
+        let classes = internal.zip(evidence).and_then(|(dir, evidence)| {
+            let Some(roots) = roots.as_ref() else {
+                if entries
+                    .iter()
+                    .all(|e| matches!(e.outcome, Outcome::Parsed(_) | Outcome::Ignored(_)))
+                {
+                    entries.push(Entry {
+                        path: dir.into(),
+                        outcome: Outcome::Failed(
+                            "Internal class review requires UTF-8 paths for all parsed files."
+                                .into(),
+                        ),
+                    });
+                }
+                return None;
+            };
+            match evidence.review(dir, &entries, &composer, roots) {
+                Ok(review) => Some(review),
+                Err(message) => {
+                    entries.push(Entry {
+                        path: dir.into(),
+                        outcome: Outcome::Failed(message),
+                    });
+                    None
+                }
+            }
+        });
+        let roots = roots.filter(|_| internal.is_none());
         let review_routes = composer.requires_laravel && matches!(format, Format::Review { .. });
         let inspect_laravel = composer.requires_laravel && roots.is_some();
         let mut laravel = if inspect_laravel {
@@ -261,6 +299,7 @@ impl Report {
                 matches!(entry.outcome, Outcome::Parsed(_)) && entry.path.extension().is_some()
             });
         let mut report = Self::from_scan(entries, limit);
+        report.classes = classes;
         if commands_only && report.errors.is_empty() {
             report.errors.push(Problem::new(
                 ".".into(),
@@ -285,7 +324,15 @@ impl Report {
             }
             wrapper_calls.retain(|site| site.item.plausible(&symbols, &types));
             callables.possible_wrapper_calls = wrapper_calls;
-            if let Some(vendor) = vendor {
+            if let Some(vendor) = vendor
+                && matches!(
+                    format,
+                    Format::Review {
+                        with_vendor: true,
+                        ..
+                    }
+                )
+            {
                 match composer::vendor::link(root, &vendor, &mut symbols, &types) {
                     Ok(count) => {
                         report.dependency_types = count;
@@ -417,6 +464,7 @@ impl Report {
             schema_version: 1,
             status,
             dependency_types: 0,
+            classes: None,
             checked,
             generated,
             lines,

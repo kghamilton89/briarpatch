@@ -1,0 +1,268 @@
+//! An opt-in search for isolated declarations in application-owned directories.
+//! Every parsed PHP file can veto a candidate, including unreachable files.
+use super::{
+    Kind,
+    callables::Reference,
+    files::{Reason, Roots},
+};
+use crate::{
+    composer,
+    project::{self, Entry, Outcome},
+};
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use xxhash_rust::xxh3::xxh3_64;
+
+#[derive(Default)]
+pub struct Evidence {
+    // Count the declaration itself. Any second spelling, even in a comment,
+    // import, string or unrelated namespace, is enough to withhold a finding.
+    words: HashMap<u64, u8>,
+}
+
+#[derive(Default, Serialize)]
+pub struct Review {
+    pub directory: String,
+    pub referenced: usize,
+    pub uncertain: usize,
+    pub candidates: usize,
+    pub withheld: Vec<&'static str>,
+    #[serde(skip)]
+    pub locations: Vec<Candidate>,
+}
+
+pub struct Candidate {
+    pub path: String,
+    pub name: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+impl Review {
+    pub fn total(&self) -> usize {
+        self.referenced + self.uncertain + self.candidates
+    }
+}
+
+impl Evidence {
+    pub fn observe(&mut self, source: &str) {
+        for word in source.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+            if !word.is_empty() {
+                // Retain no arbitrary source strings. A collision can only suppress a finding.
+                let key = xxh3_64(word.to_ascii_lowercase().as_bytes());
+                let count = self.words.entry(key).or_default();
+                *count = count.saturating_add(1);
+            }
+        }
+    }
+
+    fn indirect_lookup(&self) -> bool {
+        // Indirect lookup can assemble the entire class name at runtime.
+        [
+            "reflectionclass",
+            "reflectionmethod",
+            "reflectionproperty",
+            "reflectionattribute",
+            "is_callable",
+            "forward_static_call",
+            "forward_static_call_array",
+            "spl_autoload_call",
+            "method_exists",
+            "is_a",
+            "is_subclass_of",
+            "class_exists",
+            "class_alias",
+            "unserialize",
+            "eval",
+            "call_user_func",
+            "call_user_func_array",
+        ]
+        .iter()
+        .any(|key| self.words.contains_key(&xxh3_64(key.as_bytes())))
+    }
+
+    pub fn review(
+        self,
+        dir: &str,
+        entries: &[Entry],
+        composer: &composer::Evidence,
+        roots: &Roots,
+    ) -> Result<Review, String> {
+        let mut review = Review {
+            directory: dir.into(),
+            ..Review::default()
+        };
+        let mut referenced = HashSet::new();
+        let mut selected = false;
+        let mut dynamic = self.indirect_lookup();
+        let mut gaps = false;
+        for entry in entries {
+            match &entry.outcome {
+                Outcome::Parsed(file) => {
+                    selected |= entry.path.parent().is_some_and(|p| p.starts_with(dir));
+                    dynamic = dynamic || dynamic_lookup(file);
+                    referenced.extend(
+                        file.class_references
+                            .iter()
+                            .filter_map(|r| r.name.as_ref().map(|n| n.to_ascii_lowercase())),
+                    );
+                    referenced.extend(
+                        file.types
+                            .iter()
+                            .flat_map(|t| &t.relations)
+                            .filter_map(|r| r.name.as_ref().map(|n| n.to_ascii_lowercase())),
+                    );
+                }
+                Outcome::Ignored(reason) => gaps |= *reason != project::DEPENDENCY_DIR,
+                _ => {}
+            }
+        }
+        if !selected {
+            return Err(
+                "No parsed PHP files under --internal-classes. Check the directory and exclusions."
+                    .into(),
+            );
+        }
+        if !composer.project_psr4 {
+            return Err("Internal class review requires a Composer project with production PSR-4 autoloading.".into());
+        }
+        if gaps {
+            review
+                .withheld
+                .push("excluded files, symlinks or templates could contain callers");
+        }
+        if !roots.values().flatten().any(|r| {
+            matches!(
+                r,
+                Reason::WebConvention
+                    | Reason::Configured
+                    | Reason::PhpCommand
+                    | Reason::ComposerBin
+            )
+        }) {
+            review.withheld.push("no application entry point found");
+        }
+        if dynamic {
+            review
+                .withheld
+                .push("dynamic class lookup could hide callers");
+        }
+        for entry in entries {
+            let Outcome::Parsed(file) = &entry.outcome else {
+                continue;
+            };
+            let [ty] = file.types.as_slice() else {
+                continue;
+            };
+            let Some(name) = &ty.name else { continue };
+            let Some((_, short)) = name.rsplit_once('\\') else {
+                continue;
+            };
+            let path = project::relative_path(&entry.path);
+            if !entry.path.starts_with(dir)
+                || ty.kind != Kind::Class
+                || !ty.is_final
+                || ty.is_abstract
+                || file.generated
+                || file.attributed
+                || !file.functions.is_empty()
+                || !ty.relations.is_empty()
+                || !short.is_ascii()
+                || roots.contains_key(&path)
+                || !composer.production_matches(name, &path)
+                || convention(&path, short)
+                || ty.methods.iter().any(|m| {
+                    m.name.starts_with("__") && !m.name.eq_ignore_ascii_case("__construct")
+                })
+            {
+                continue;
+            }
+            if referenced.contains(&name.to_ascii_lowercase()) {
+                review.referenced += 1;
+            } else if !review.withheld.is_empty()
+                || self
+                    .words
+                    .get(&xxh3_64(short.to_ascii_lowercase().as_bytes()))
+                    != Some(&1)
+            {
+                review.uncertain += 1;
+            } else {
+                review.candidates += 1;
+                review.locations.push(Candidate {
+                    path,
+                    name: name.clone(),
+                    line: ty.line,
+                    column: ty.column,
+                });
+            }
+        }
+        Ok(review)
+    }
+}
+
+fn dynamic_lookup(file: &crate::parser::Parsed) -> bool {
+    file.dynamic_class
+        || file.function_calls.iter().any(|call| match call {
+            Reference::Dynamic { .. } => true,
+            Reference::Function { names, .. } => names
+                .iter()
+                .any(|n| matches!(n.name.to_ascii_lowercase().as_str(), "app" | "resolve")),
+            _ => false,
+        })
+        || file.calls.iter().any(|call| {
+            call.name.as_ref().is_none_or(|name| {
+                matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "get" | "make" | "resolve" | "makewith"
+                )
+            })
+        })
+}
+
+fn convention(path: &str, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "controller",
+        "command",
+        "listener",
+        "job",
+        "subscriber",
+        "observer",
+        "policy",
+        "provider",
+        "event",
+        "middleware",
+        "handler",
+        "factory",
+        "seeder",
+        "component",
+        "test",
+        "migration",
+    ]
+    .iter()
+    .any(|suffix| name.ends_with(suffix))
+        || path.split('/').any(|part| {
+            matches!(
+                part.to_ascii_lowercase().as_str(),
+                "http"
+                    | "console"
+                    | "controllers"
+                    | "commands"
+                    | "listeners"
+                    | "jobs"
+                    | "subscribers"
+                    | "observers"
+                    | "policies"
+                    | "providers"
+                    | "events"
+                    | "middleware"
+                    | "handlers"
+                    | "models"
+                    | "components"
+                    | "tests"
+                    | "database"
+                    | "livewire"
+                    | "filament"
+            )
+        })
+}

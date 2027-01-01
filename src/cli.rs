@@ -196,7 +196,7 @@ fn help(command: &str) -> ExitCode {
         ),
         "review" => (
             "Review missing references and potential removals. Check callers before deleting code.",
-            "review . --format json\n  briarpatch review . --with-vendor",
+            "review . --format json\n  briarpatch review . --with-vendor\n  briarpatch review . --internal-classes src/Internal",
             "review-functions-and-private-methods",
         ),
         "parse" => (

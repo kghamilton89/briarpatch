@@ -88,7 +88,10 @@ impl Collector<'_> {
         };
         match &operand.kind {
             ExprKind::Name(name) => self.named_class(kind, name),
-            _ => self.class_reference(kind, None, operand.span.start),
+            _ => {
+                self.parsed.dynamic_class = true;
+                self.class_reference(kind, None, operand.span.start);
+            }
         }
     }
 

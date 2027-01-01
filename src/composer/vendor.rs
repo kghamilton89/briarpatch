@@ -147,7 +147,7 @@ pub(crate) fn link(
         .ok_or_else(|| format!("expected a regular Composer 2 {metadata}"))?;
     let prefixes = prefixes(&installed, vendor).map_err(|err| format!("{metadata}: {err}"))?;
     let mut hints = ProjectHints::default();
-    let mut parser = Parser::new(Analysis::Symbols(&mut hints));
+    let mut parser = Parser::new(Analysis::Symbols(&mut hints, None));
     let mut seen = HashSet::new();
     let start = symbols.len();
 

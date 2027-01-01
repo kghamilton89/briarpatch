@@ -502,6 +502,48 @@ are grouped by visibility, including private methods outside the analysis.
 separately. Counts cover included project declarations only. Excluded files
 and dependency types loaded for inheritance lookup do not contribute.
 
+### Review internal classes
+
+**Experimental in development builds after beta.4.** Use this only for an
+application directory whose classes have no external consumers, automatic
+discovery or registration outside the scanned PHP. For example, from a
+Composer application root with a private `src/Internal` directory, run
+
+```sh
+briarpatch review . --internal-classes src/Internal
+```
+
+The directory limits candidates. Briarpatch searches the whole project for
+callers. Use one exact project-relative directory with forward slashes.
+The root package must declare `"type": "project"` and production PSR-4
+autoloading. A missing scope or invalid setup makes the review incomplete.
+
+Briarpatch considers namespaced final classes with a matching production
+path and no parent, interface or trait. It skips entry files, recognised
+generated files, attributes, multiple type declarations in one file,
+named functions in the same file, magic methods other than constructors
+and common framework conventions such as jobs and listeners.
+
+Read `coverage.classes` in review JSON. It includes the requested `directory`,
+`referenced`, `uncertain`, `candidates` and an array of `withheld` reasons.
+Other classes stay in `coverage.unreviewed.classes`. The usual `uncertain`
+object still covers functions and private methods only.
+
+- A recognised class reference anywhere in scanned PHP counts as referenced.
+  Even an import, string, comment or unrelated variable matching the short
+  name can keep a class off the candidate list.
+- A missing application entry point, matched exclusion, symlink, skipped
+  Blade template or evidence of dynamic lookup can withhold **all** class
+  candidates. Even an unrelated `get()` method can look like container access.
+  Check `withheld` before interpreting a zero. Keep the full caller scope.
+- A `class` finding gives the qualified name and declaration location.
+  Verify configuration, templates, reflection and external callers. The
+  scan cannot see runtime data, vendor callers, custom loaders or arbitrary
+  non-PHP configuration. Never delete a class solely on this evidence.
+
+The default overview, ordinary review and CI checks leave this search off.
+A complete review exits `0` even with candidates or withheld class results.
+
 ### Give a review to a coding agent
 
 **Requires beta.3 or later.** Run from the project root. Add `--with-vendor`

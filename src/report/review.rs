@@ -33,7 +33,7 @@ pub(super) struct ReviewJson<'a> {
     unindexed_parents: Vec<ParentHint<'a>>,
     possible_file_loads: Vec<FileLoad<'a>>,
     pub(super) uncertain: Option<Uncertain>,
-    pub(super) coverage: Option<Coverage>,
+    pub(super) coverage: Option<Coverage<'a>>,
 }
 
 #[derive(Default, Serialize)]
@@ -76,13 +76,15 @@ impl Unreviewed {
 }
 
 #[derive(Serialize)]
-pub(super) struct Coverage {
+pub(super) struct Coverage<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    classes: Option<&'a crate::symbols::classes::Review>,
     functions: Outcomes,
     private_methods: Outcomes,
     unreviewed: Unreviewed,
 }
 
-impl Coverage {
+impl Coverage<'_> {
     pub(super) fn write(&self, out: &mut dyn Write) -> io::Result<()> {
         writeln!(
             out,
@@ -90,9 +92,28 @@ impl Coverage {
             self.functions.total(),
             self.private_methods.total()
         )?;
+        if let Some(classes) = self.classes {
+            writeln!(
+                out,
+                "  Internal classes in {} (advisory) · referenced {} · uncertain {} · candidates {}",
+                single_line(&classes.directory),
+                classes.referenced,
+                classes.uncertain,
+                classes.candidates
+            )?;
+            for reason in &classes.withheld {
+                writeln!(out, "  Class candidates withheld · {reason}")?;
+            }
+            if classes.candidates > 0 {
+                writeln!(
+                    out,
+                    "  Verify configuration, discovery and external callers before removal."
+                )?;
+            }
+        }
         let u = &self.unreviewed;
         let types = u.classes + u.interfaces + u.traits + u.enums;
-        if types > 0 {
+        if types > 0 || self.classes.is_some() {
             writeln!(
                 out,
                 "  Outside review · classes {} · interfaces {} · traits {} · enums {}",
@@ -134,6 +155,13 @@ pub(super) enum Finding<'a> {
         reason: &'static str,
     },
     Function {
+        path: &'a str,
+        line: u32,
+        column: u32,
+        name: &'a str,
+        reason: &'static str,
+    },
+    Class {
         path: &'a str,
         line: u32,
         column: u32,
@@ -260,8 +288,31 @@ impl Report {
         self.write_missing_methods(out)?;
         self.write_laravel_actions(out)?;
         let functions = self.write_functions(out)?;
-        let (private_methods, unreviewed) = self.write_private_methods(out)?;
+        let (private_methods, mut unreviewed) = self.write_private_methods(out)?;
+        if let Some(classes) = &self.classes {
+            unreviewed.classes -= classes.total();
+            for candidate in &classes.locations {
+                match out {
+                    Output::Json(report) => report.findings.push(Finding::Class {
+                        path: &candidate.path,
+                        line: candidate.line,
+                        column: candidate.column,
+                        name: &candidate.name,
+                        reason: "no_reference_found",
+                    }),
+                    Output::Text(out) => writeln!(
+                        out,
+                        "  {}:{}:{}  {} · no class reference found",
+                        single_line(&candidate.path),
+                        candidate.line,
+                        candidate.column,
+                        single_line(&candidate.name)
+                    )?,
+                }
+            }
+        }
         let coverage = Coverage {
+            classes: self.classes.as_ref(),
             functions,
             private_methods,
             unreviewed,
@@ -782,7 +833,7 @@ impl Finding<'_> {
                 out,
                 "      Check the route registration and controller hierarchy."
             ),
-            Self::Function { .. } => writeln!(
+            Self::Class { .. } | Self::Function { .. } => writeln!(
                 out,
                 "      Look for framework hooks, public APIs and template calls."
             ),

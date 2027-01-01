@@ -824,6 +824,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
     }
 
     fn visit_attribute(&mut self, attribute: &php_ast::Attribute<'arena, 'src>) -> Walk {
+        self.parsed.attributed = true;
         self.named_class(ClassUse::Attribute, &attribute.name);
         visitor::walk_attribute(self, attribute)
     }
