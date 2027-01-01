@@ -1,0 +1,14 @@
+{
+    "name": "briarpatch/briarpatch",
+    "description": "PHP code health checks for CI and local development",
+    "license": "MIT",
+    "homepage": "https://briarpatch.dev",
+    "require": {
+        "php": ">=8.0"
+    },
+    "bin": ["bin/briarpatch"],
+    "dist": {
+        "type": "zip",
+        "url": "https://github.com/kghamilton89/briarpatch/releases/download/v0.9.0-beta.4/briarpatch-0.9.0-beta.4-composer.zip"
+    }
+}

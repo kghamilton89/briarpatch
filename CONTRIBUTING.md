@@ -67,7 +67,12 @@ replace the checksum, so verify the source of the build before running it.
 
 ## Prepare a release
 
-Set the version in `Cargo.toml` and update `Cargo.lock`. For each version
+Set the version in `Cargo.toml`, update `Cargo.lock` and change both version
+strings in the root `composer.json` distribution URL. Run `composer validate --strict`.
+Composer reads versions from Git tags. Only the standalone ZIP includes an
+explicit version. Release assembly checks the URL against the archive name.
+
+For each version
 that does not end in `-dev`, add `releases/vVERSION.md` in the same PR.
 The draft uses these notes from the tagged commit. Use absolute links so
 they work on the release page.
@@ -100,17 +105,36 @@ Review the draft assets against the exact tagged commit using the
 the release notes and publish manually. A failed upload can leave a partial
 draft. Inspect it before retrying and never publish an incomplete set.
 
+## Register the Composer package
+
+For the first release with a root `composer.json`, wait until its verified
+Composer ZIP is public. Submit `https://github.com/kghamilton89/briarpatch`
+at [Packagist](https://packagist.org/packages/submit) using the personal
+maintainer account. Older tags lack this manifest. Leave automatic tag
+updates off while tags precede the public assets. After each publication,
+refresh the package on Packagist and check the version and distribution URL.
+
+In a clean PHP project with no custom repositories, install the exact
+published version and confirm the binary version and a sample scan.
+
+```sh
+composer require --dev "briarpatch/briarpatch:VERSION" --prefer-dist
+vendor/bin/briarpatch --version
+vendor/bin/briarpatch review .
+```
+
 ## Update the installation guides
 
 Publishing a release or prerelease starts [Update release guides](.github/workflows/release-guides.yml).
 It checks the tag against the history of `main` and the tagged Cargo version,
 verifies the signature on `SHA256SUMS` and matches every published download
 against that list. It prepares a `docs/install-TAG` branch with the exact
-commit for Cargo and the Action, the expected version and the release links.
+commit for Cargo and the Action, the expected version, the release links and
+the verified `site/SHA256SUMS` used to generate both website installers.
 Write any upgrade notes separately in the release preparation PR.
 
 Follow the link in the run summary to create the pull request. Review the
-two files and merge after checks pass. The website deploys from `main`.
+guides and checksums and merge after checks pass. The website deploys from `main`.
 To retry, run **Update release guides** on `main` with the published tag.
 A matching install needs no changes. The workflow refuses downgrades and
 stops if an existing branch has different contents. Review that branch

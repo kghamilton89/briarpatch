@@ -136,7 +136,7 @@ The native jobs exercise the Action against the sample project.
 The [release assembly](scripts/assemble.py) combines the three verified
 archives into one [Composer package](docs/composer.md). A single lockfile
 works across the supported platforms at the cost of downloading all three
-binaries. The [launcher](packaging/composer/bin/briarpatch) selects a local
+binaries. The [launcher](bin/briarpatch) selects a local
 binary and passes arguments directly to it, preserving the working directory,
 standard streams and check outcomes. There is no install hook or runtime download.
 
@@ -316,6 +316,13 @@ across a whole callable before recording any receiver. Keep the expanded
 type at each direct receiver offset. Nested functions, closures and arrows
 run their own check. A write on a later loop iteration or a possible
 by-reference argument invalidates the parameter throughout the body.
+For a local assigned directly from a named `new`, reuse the whole-body
+check and record the assignment span. Only seed these bindings in the
+outer statement list of a named function or method. Reject receiver uses
+before the assignment ends. This object has a fixed class even when
+subclasses exist. Require an unambiguous concrete class and rule out
+inherited methods and magic handlers before warning.
+
 During the [class prepass](src/parser/types/classes.rs), index typed
 instance properties and promoted constructor parameters by file-local
 owner and case-sensitive property name. This covers calls before the

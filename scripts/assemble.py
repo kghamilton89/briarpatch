@@ -20,18 +20,17 @@ TARGETS = {
 
 def composer_package(destination, version):
     """Keep the native executable and its notices together for each platform."""
-    manifest = {
-        "name": "briarpatch/briarpatch",
-        "description": "PHP code health checks for CI and local development",
-        "license": "MIT",
-        "version": version,
-        "require": {"php": ">=8.0"},
-        "bin": ["bin/briarpatch"],
-    }
     package = destination / f"briarpatch-{version}-composer.zip"
+    manifest = json.loads(Path("composer.json").read_text(encoding="utf-8"))
+    url = f"https://github.com/kghamilton89/briarpatch/releases/download/v{version}/{package.name}"
+    if manifest.pop("dist", None) != {"type": "zip", "url": url}:
+        raise ValueError("Update the composer.json distribution URL to match Cargo.toml")
+    if "version" in manifest:
+        raise ValueError("Only the standalone Composer artifact needs an explicit version")
+    manifest["version"] = version
     with ZipFile(package, "x", ZIP_DEFLATED) as bundle:
         bundle.writestr("composer.json", json.dumps(manifest, indent=4) + "\n")
-        bundle.write("packaging/composer/bin/briarpatch", "bin/briarpatch")
+        bundle.write("bin/briarpatch")
         bundle.write("LICENSE")
         for suffix in TARGETS.values():
             target = suffix.removesuffix(".tar.gz").removesuffix(".zip")

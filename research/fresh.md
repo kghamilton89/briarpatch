@@ -100,9 +100,20 @@ direct callers of the two private methods in the selection. The functions
 are guarded helpers that external code can call. None was labelled safe
 to delete.
 
-The next useful test is a method call on a local variable assigned directly
-from `new`, paired with reassignment, conditional assignment and a magic
-handler. Keep unresolved framework and dependency calls uncertain.
+## Follow-up on locally constructed objects
+
+We reran both revisions of the five included projects against `f3aeaf0`
+and a build with [local instance review](../docs/symbols.md#locally-constructed-objects).
+All ten selections passed the digest check and both builds completed
+every scan. The new build also flagged `User::getDb` in
+`controllers/ApiController.php` at 111:34 and 419:29. Both warnings
+cleared when the parent gained the method. The Hamishop result held
+and neither build flagged a missing method on any repaired selection.
+
+That raises coverage from **1/5 to 2/5 fixes** on the same sample.
+The two calls count as one fix. We selected this change after inspecting
+the misses, so the result measures recovery on known cases. Factory
+results, loop variables and missing dependencies still limit coverage.
 
 ## Replay offline
 

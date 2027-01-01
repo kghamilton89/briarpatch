@@ -4,9 +4,31 @@ The Composer ZIP includes binaries for Linux x64 (glibc), macOS on Apple
 silicon and Windows x64. Developers on these systems can use the same
 lockfile and run `vendor/bin/briarpatch` without building Rust.
 
-This package uses a local [Composer artifact repository](https://getcomposer.org/doc/05-repositories.md#artifact).
+## Packagist availability
+
+The first version prepared for Packagist is beta.4. **Until the package is
+indexed, use the ZIP instructions below.** After indexing, a project can
+install the beta with `composer require --dev briarpatch/briarpatch:@beta`.
+Keep the default distribution install. The source checkout omits compiled
+executables.
+
+From your project root, try these commands with beta.4 or later.
+
+```sh
+vendor/bin/briarpatch
+vendor/bin/briarpatch --format json
+```
+
+The first command suggests where to start. The second keeps all evidence
+for automation. Neither writes settings. When you want a team policy, run
+`vendor/bin/briarpatch init`, review the limits and follow the
+[baseline guide](ci.md#baselines).
+
+## Install the release ZIP
+
+This method uses a local [Composer artifact repository](https://getcomposer.org/doc/05-repositories.md#artifact).
 Choose a signed ZIP on the [releases page](https://github.com/kghamilton89/briarpatch/releases).
-There is no Packagist release yet. For development, use a trusted
+For development, use a trusted
 [release rehearsal](../CONTRIBUTING.md#prepare-a-release). Rehearsals are unsigned.
 
 ## Set up the project
@@ -26,7 +48,7 @@ permissions.
 composer config repositories.briarpatch artifact ./tools/briarpatch
 composer require --dev "briarpatch/briarpatch:VERSION"
 vendor/bin/briarpatch --version
-vendor/bin/briarpatch check .
+vendor/bin/briarpatch review .
 ```
 
 On Windows, use `vendor\bin\briarpatch.bat`. The check reads your

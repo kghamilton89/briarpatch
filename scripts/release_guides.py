@@ -66,8 +66,9 @@ def verified_commit(tag):
             "--signer-workflow", f"{REPO}/.github/workflows/binaries.yml",
             "--source-ref", ref, "--source-digest", commit, "--deny-self-hosted-runners",
         ], check=True)
-        verify_assets(tag[1:], release["assets"], manifest.read_bytes())
-    return commit
+        checksums = manifest.read_bytes()
+        verify_assets(tag[1:], release["assets"], checksums)
+    return commit, checksums
 
 
 def updated_guides(readme, guide, version, commit):
@@ -95,12 +96,13 @@ def main(tag):
     if not tag.startswith("v"):
         raise ValueError("Expected a version tag starting with v")
     version_key(tag[1:])
-    commit = verified_commit(tag)
+    commit, checksums = verified_commit(tag)
     paths = [Path("README.md"), Path("docs/ci.md")]
     readme, guide = (path.read_text(encoding="utf-8") for path in paths)
     updated = updated_guides(readme, guide, tag[1:], commit)
     for path, content in zip(paths, updated, strict=True):
         path.write_text(content, encoding="utf-8")
+    Path("site/SHA256SUMS").write_bytes(checksums)
     print(f"Verified {tag} at {commit}")
 
 

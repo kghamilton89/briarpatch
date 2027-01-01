@@ -9,6 +9,7 @@ on:
       - '.github/workflows/site.yml'
       - 'scripts/release_guides.py'
       - 'tests/install_examples.py'
+      - 'tests/installer.py'
   push:
     branches: [main]
     paths: ['site/**', 'docs/**', 'assets/**', 'README.md', '.github/workflows/site.yml']
@@ -32,6 +33,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/website"
           "$RUNNER_TEMP/website/bin/pip" install --require-hashes --only-binary=:all: -r site/requirements.txt
           "$RUNNER_TEMP/website/bin/python" site/build.py
+      - name: Test the one-off runner, installation and checksum rejection
+        run: python3 -B tests/installer.py
+      - name: Parse the Windows installer
+        shell: pwsh
+        run: |
+          $null = [scriptblock]::Create((Get-Content target/site/install.ps1 -Raw))
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: target/site

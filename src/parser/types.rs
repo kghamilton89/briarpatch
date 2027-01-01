@@ -64,7 +64,7 @@ pub(super) fn collect(
         instances: instances::Instances::default(),
         tables: tables::Tables::default(),
         bound_closures: HashMap::new(),
-        parameter_receivers: HashMap::new(),
+        object_receivers: HashMap::new(),
         property_types: HashMap::new(),
     };
     if let ControlFlow::Break(error) = collector.statements(&program.stmts) {
@@ -122,7 +122,7 @@ struct Collector<'a> {
     instances: instances::Instances,
     tables: tables::Tables,
     bound_closures: HashMap<u32, bound::BoundScope>,
-    parameter_receivers: HashMap<u32, String>,
+    object_receivers: HashMap<u32, Receiver>,
     property_types: HashMap<usize, HashMap<String, String>>,
 }
 
@@ -362,11 +362,10 @@ impl Collector<'_> {
                 Receiver::This { scope }
             }
             ExprKind::Variable(_) => self
-                .parameter_receivers
+                .object_receivers
                 .get(&object.span.start)
-                .map_or(Receiver::Dynamic, |name| Receiver::Parameter {
-                    name: name.clone(),
-                }),
+                .cloned()
+                .unwrap_or(Receiver::Dynamic),
             ExprKind::PropertyAccess(access) | ExprKind::NullsafePropertyAccess(access) => {
                 self.property_receiver(access).unwrap_or(Receiver::Dynamic)
             }
@@ -538,7 +537,9 @@ impl Collector<'_> {
                 ThisContext::Unknown
             },
             direct_method: matches!(method.kind, ExprKind::Identifier(_))
-                && (named_static || (self.scope.method.is_some() && !self.scope.in_closure)),
+                && (named_static
+                    || matches!(receiver, Receiver::Local { .. })
+                    || (self.scope.method.is_some() && !self.scope.in_closure)),
             missing_on: None,
             callback_input: CallbackInput::Unknown,
             file_scope: self.scope.file_scope,

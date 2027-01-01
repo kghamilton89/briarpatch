@@ -1,0 +1,27 @@
+# The website build pins this hash from the attested release manifest.
+& {
+    $ErrorActionPreference = 'Stop'
+    if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+        throw 'This installer requires Windows x64.'
+    }
+    $version = '@VERSION@'
+    $name = "briarpatch-$version-x86_64-pc-windows-msvc"
+    $bin = if ($env:BRIARPATCH_BIN_DIR) { $env:BRIARPATCH_BIN_DIR } else { Join-Path $env:LOCALAPPDATA 'Briarpatch' }
+    $dest = Join-Path $bin 'briarpatch.exe'
+    if (Test-Path -LiteralPath $dest) { throw "Already exists: $dest. Choose another BRIARPATCH_BIN_DIR." }
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        $zip = Join-Path $tmp 'download.zip'
+        Invoke-WebRequest -UseBasicParsing "https://github.com/kghamilton89/briarpatch/releases/download/v$version/$name.zip" -OutFile $zip
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne '@WINDOWS@') {
+            throw 'Briarpatch download failed SHA-256 verification.'
+        }
+        Expand-Archive -LiteralPath $zip -DestinationPath $tmp
+        [IO.Directory]::CreateDirectory($bin) | Out-Null
+        [IO.File]::Copy((Join-Path $tmp "$name/briarpatch.exe"), $dest, $false)
+        Write-Output "Installed Briarpatch $version at $dest. Run that path or add $bin to PATH."
+    } finally {
+        Remove-Item -LiteralPath $tmp -Recurse -Force
+    }
+}

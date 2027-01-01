@@ -10,6 +10,62 @@
 - [Composer dependencies](#check-methods-inherited-from-composer-packages)
 - [PHP type relationships](#inspect-php-type-relationships)
 
+## First run
+
+The combined overview, `init`, `audit` and optional directory arguments
+require beta.4 or later. Run from your PHP project root.
+The overview ignores saved baselines so you can see existing work. A present
+configuration replaces the suggested limits. Omitted rules stay disabled
+and an invalid file stops the scan. Use `briarpatch init` to create the
+suggested configuration. Only `init` and `baseline` create project files.
+
+```sh
+briarpatch
+briarpatch --format json
+```
+
+The terminal highlights up to ten function and duplication findings, then
+prints the advisory review. The first suggestion favours cognitive complexity,
+then cyclomatic complexity, nesting, duplication and other scores. Within
+a priority group the largest excess comes first. The review includes
+[extensionless PHP commands](symbols.md#scope) as caller evidence only.
+
+**For automation**, read the exit code and `status` first. Exit 2 and
+`incomplete` mean the errors need attention. Partial function findings
+can appear, but the review withholds its candidates. Exit 0 and `complete`
+mean the analysis finished, even if it found problems. In schema version 1
+the `overview` object includes these fields.
+
+- `configuration` identifies suggested limits, a project file or invalid input.
+  `settings` lists the limits, with null for disabled rules.
+- `findings` holds all function and duplication evidence. `start_here` is a
+  zero-based index into that array, or null. `exceptions` reports reviewed limits.
+- `review` has the same [advisory JSON](#give-a-review-to-a-coding-agent)
+  as `briarpatch review --format json`. Read both finding arrays. Verify
+  callers before proposing a deletion. Run `review --with-vendor` separately
+  when you need installed Composer dependencies.
+
+## Compare changes
+
+```sh
+briarpatch audit
+briarpatch audit --base origin/main --format json
+```
+
+Compare the current directory, including untracked PHP, to the same directory
+at a local Git commit. The default is HEAD. Select the actual comparison
+commit for a pull request. The command reads Git blobs without checking
+out files. It applies the current function limits to both sides, using
+suggested limits if there is no configuration. It requires a function rule.
+
+The [check exit codes](#check-results) apply. The report names the resolved
+base commit in `audit.base`. A new violation or an increased score fails.
+Unique named functions retain their scores across moves. Renames, changed
+anonymous functions and ambiguous identities may surface as new findings.
+An exceeded exception stays visible. Missing revisions and parse failures
+return 2. No saved baseline is read or written. Run the overview separately
+for project-wide duplication and advisory review.
+
 ## Check results
 
 Run `briarpatch check /path/to/project` with at least
@@ -51,7 +107,7 @@ change during the beta. [Compare results before upgrading](compatibility.md#upgr
 
 Choose any combination of these settings in `briarpatch.toml`. These starting
 points come from [testing three PHP projects](../research/calibration/README.md).
-Briarpatch imposes no default thresholds.
+The enforcing `check` command requires explicit thresholds.
 
 ```toml
 max_cognitive_complexity = 15
@@ -126,7 +182,7 @@ the top level of `briarpatch.toml`, before any `[[exceptions]]` tables.
 max_duplicate_tokens = 99
 ```
 
-This is an [example threshold](../research/duplication.md). The check is off
+This is an [example threshold](../research/duplication.md). The enforcing check skips duplication
 unless configured. Try `check <directory> --report-only` first. **Baselines
 and exceptions cover function rules only.** An enabled duplication check
 enforces all matches even with `--baseline`.
@@ -194,6 +250,7 @@ After renaming a method, look for missing
 [`self::`](symbols.md#missing-self-references),
 [`parent::`](symbols.md#missing-parent-references),
 [`$this->`](symbols.md#missing-instance-references),
+[local instance](symbols.md#locally-constructed-objects) (beta.4+),
 [literal callback array](symbols.md#literal-callback-arrays) and
 [private static instance callback](symbols.md#callbacks-on-a-private-static-instance)
 references at the top of the report. Check the caller before removing

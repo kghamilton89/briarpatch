@@ -41,13 +41,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- README.md docs/ci.md; then
+          if git diff --quiet -- README.md docs/ci.md site/SHA256SUMS; then
             echo "The guides already point to $TAG." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
           branch="docs/install-$TAG"
-          git add README.md docs/ci.md
+          git add README.md docs/ci.md site/SHA256SUMS
           if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
             # A rerun may reuse an identical branch, but must never overwrite edits.
             git diff --cached --exit-code "refs/remotes/origin/$branch"

@@ -1,5 +1,6 @@
 mod baseline;
 mod exceptions;
+mod overview;
 mod review;
 
 use crate::{
@@ -40,6 +41,8 @@ pub struct Report {
     status: Status,
     #[serde(skip)]
     dependency_types: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    audit: Option<baseline::Audit>,
     parsed: usize,
     ignored: usize,
     findings: Vec<Violation>,
@@ -112,6 +115,14 @@ impl Report {
 
     // Only parse --symbols reads configured entry points and requests file tracing.
     pub fn scan_symbols(root: &Path, format: Format) -> Self {
+        Self::scan_project(root, format, None)
+    }
+
+    fn scan_project(
+        root: &Path,
+        format: Format,
+        checks: Option<(&Config, &mut crate::parser::Declarations)>,
+    ) -> Self {
         let entry_points = if matches!(format, Format::Json) {
             match Config::entry_points(root) {
                 Ok(paths) => Some(paths),
@@ -135,11 +146,15 @@ impl Report {
             Ok(value)
         });
         let mut callables = callables::Evidence::default();
-        let mut entries = project::scan_excluding(
-            root,
-            Analysis::Symbols(&mut callables.hints),
-            vendor.as_deref().map(Path::new),
-        );
+        let limit = checks
+            .as_ref()
+            .and_then(|(config, _)| config.max_duplicate_tokens);
+        let combined = checks.is_some();
+        let analysis = match checks {
+            Some((config, counts)) => Analysis::Combined(&mut callables.hints, config, counts),
+            None => Analysis::Symbols(&mut callables.hints),
+        };
+        let mut entries = project::scan_excluding(root, analysis, vendor.as_deref().map(Path::new));
         let composer = match manifest.and_then(|value| composer::inspect(value, &entries)) {
             Ok(evidence) => evidence,
             Err(error) => {
@@ -221,7 +236,19 @@ impl Report {
                 }));
             }
         }
-        let mut report = Self::from_entries(entries);
+        let commands_only = combined
+            && !entries.iter().any(|entry| {
+                matches!(entry.outcome, Outcome::Parsed(_)) && entry.path.extension().is_some()
+            });
+        let mut report = Self::from_scan(entries, limit);
+        if commands_only && report.errors.is_empty() {
+            report.errors.push(Problem::new(
+                ".".into(),
+                None,
+                "No PHP files selected for health checks.".into(),
+            ));
+            report.status = Status::Incomplete;
+        }
         if report.errors.is_empty() {
             symbols::drupal::annotate(&composer, &symbols, &mut callables.functions);
             let types = symbols::resolve(
@@ -331,6 +358,7 @@ impl Report {
             schema_version: 1,
             status,
             dependency_types: 0,
+            audit: None,
             parsed,
             ignored,
             findings,
@@ -374,6 +402,13 @@ impl Report {
         }
         if matches!(format, Format::Review { .. } | Format::PrivateMethods) {
             self.write_review(out, format)?;
+        }
+        if let Some(audit) = &self.audit {
+            writeln!(
+                out,
+                "Function audit against {} ({} limits). Duplication and advisory review excluded.",
+                audit.base, audit.configuration
+            )?;
         }
         for finding in &self.findings {
             finding.write_text(out)?;

@@ -39,6 +39,19 @@ the [Laravel examples](laravel.md#verified-applications).
 For other platforms, try a [source build](../README.md#build-locally).
 The release workflow tests the three native targets above.
 
+## Upgrading from beta.3 to beta.4
+
+Running `briarpatch` without arguments now scans the current directory.
+Use `briarpatch --help` for usage. Keep your configuration and version 1
+baseline. The [first run](reference.md#first-run) uses the configured rules
+and exceptions but shows existing work regardless of baseline.
+The enforcing `check` command still needs explicit limits.
+`check`, `review` and `baseline` now default to the current directory.
+
+Review can report a new `local instance call` or `local instance callable`
+when a method is missing on a [locally constructed object](symbols.md#locally-constructed-objects).
+The diagnostic receiver kind is `local`. These findings remain advisory.
+
 ## Upgrading from beta.2 to beta.3
 
 Keep your `briarpatch.toml` and existing baseline. Run `briarpatch --version`

@@ -144,13 +144,37 @@ def write_guides(output):
         (folder / "index.html").write_text(html, encoding="utf-8")
 
 
+def installers(output):
+    version, = re.findall(r"Run `briarpatch --version` to confirm `([0-9a-z.-]+)`", read("README.md"))
+    checksums = {}
+    for line in read("site/SHA256SUMS").splitlines():
+        digest, name = line.split("  ")
+        if name in checksums or not re.fullmatch("[a-f0-9]{64}", digest):
+            raise ValueError("Invalid installer checksum")
+        checksums[name] = digest
+    for script, platforms in [
+        ("install.sh", {"MAC": "aarch64-apple-darwin.tar.gz", "LINUX": "x86_64-unknown-linux-gnu.tar.gz"}),
+        ("install.ps1", {"WINDOWS": "x86_64-pc-windows-msvc.zip"}),
+    ]:
+        text = read(f"site/{script}.in").replace("@VERSION@", version)
+        for key, suffix in platforms.items():
+            text = text.replace(f"@{key}@", checksums[f"briarpatch-{version}-{suffix}"])
+        (output / script).write_text(text, encoding="utf-8", newline="\n")
+
+
+    return version
+
+
 def build(output):
     shutil.copytree("site/static", output / "static")
+    version = installers(output)
+    shutil.copyfile("site/llms.txt", output / "llms.txt")
     for name in ("briarpatch-dark.svg", "mark.svg"):
         shutil.copyfile(Path("assets") / name, output / "static" / name)
     write_guides(output)
     home = Template(read("site/index.html")).substitute(
         repo=REPO,
+        first_run="briarpatch review ." if version == "0.9.0-beta.3" else "briarpatch",
         style=asset("style.css"),
         script=asset("site.js"),
         scene=asset("scene.js"),

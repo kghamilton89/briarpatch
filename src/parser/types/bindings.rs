@@ -1,8 +1,8 @@
 //! Collect call sites only for bindings that survive a whole-body check.
 //! A later write could reach an earlier invocation through a loop.
 use super::{
-    Collector, Expr, ExprKind, NameContext, NamePattern, NameResolver, ResolvedName, callbacks,
-    method_pattern, unwrapped,
+    Collector, Expr, ExprKind, NameContext, NamePattern, NameResolver, Receiver, ResolvedName,
+    callbacks, method_pattern, unwrapped,
 };
 use php_ast::{
     Arg, ArgKind, AssignOp, BinaryOp, Block, BuiltinType, CallableCreateKind, CatchClause,
@@ -147,9 +147,13 @@ impl Collector<'_> {
                         }
                     }
                 }
-                Binding::Parameter { class, receivers } => {
-                    self.parameter_receivers
-                        .extend(receivers.into_iter().map(|pos| (pos, class.clone())));
+                Binding::Object {
+                    receiver,
+                    receivers,
+                    ..
+                } => {
+                    self.object_receivers
+                        .extend(receivers.into_iter().map(|pos| (pos, receiver.clone())));
                 }
             }
         }
@@ -178,8 +182,9 @@ impl Collector<'_> {
         if class.eq_ignore_ascii_case("Closure") {
             return review_private.then(|| Binding::closure(param.name.span));
         }
-        Some(Binding::Parameter {
-            class,
+        Some(Binding::Object {
+            receiver: Receiver::Parameter { name: class },
+            assignment: None,
             receivers: Vec::new(),
         })
     }
@@ -239,8 +244,9 @@ enum Binding<'a> {
         span: Span,
         calls: Vec<u32>,
     },
-    Parameter {
-        class: String,
+    Object {
+        receiver: Receiver,
+        assignment: Option<Span>,
         receivers: Vec<u32>,
     },
 }
@@ -254,7 +260,8 @@ impl Binding<'_> {
             Self::Callback { assignments, .. } => {
                 assignments.binary_search_by_key(&pos, |a| a.start).is_ok()
             }
-            Self::Parameter { .. } | Self::Callable(_) => false,
+            Self::Object { assignment, .. } => assignment.is_some_and(|span| span.start == pos),
+            Self::Callable(_) => false,
         }
     }
 
@@ -345,10 +352,10 @@ impl<'a> Uses<'a> {
     // directly in a statement list, never a bare single-statement branch.
     fn seed_locals(&mut self, body: &'a Block<'_, '_>, scope: Option<&Collector<'_>>) {
         let mut pending = Vec::new();
-        self.seed_block(body, scope, &mut pending);
+        self.seed_block(body, scope, true, &mut pending);
         while let Some(stmt) = pending.pop() {
             match &stmt.kind {
-                StmtKind::Block(block) => self.seed_block(block, None, &mut pending),
+                StmtKind::Block(block) => self.seed_block(block, None, false, &mut pending),
                 StmtKind::If(branch) => {
                     pending.push(branch.then_branch);
                     pending.extend(branch.elseif_branches.iter().map(|b| &b.body));
@@ -367,18 +374,25 @@ impl<'a> Uses<'a> {
         &mut self,
         block: &'a Block<'a, 'a>,
         scope: Option<&Collector<'_>>,
+        top_level: bool,
         pending: &mut Vec<&'a Stmt<'a, 'a>>,
     ) {
         for stmt in block.stmts.iter() {
             if let StmtKind::Expression(expr) = &stmt.kind {
-                self.seed_assignment(expr, block.span.end, scope);
+                self.seed_assignment(expr, block.span.end, scope, top_level);
             } else {
                 pending.push(stmt);
             }
         }
     }
 
-    fn seed_assignment(&mut self, expr: &'a Expr<'a, 'a>, end: u32, scope: Option<&Collector<'_>>) {
+    fn seed_assignment(
+        &mut self,
+        expr: &'a Expr<'a, 'a>,
+        end: u32,
+        scope: Option<&Collector<'_>>,
+        top_level: bool,
+    ) {
         let ExprKind::Assign(assign) = &expr.kind else {
             return;
         };
@@ -391,7 +405,22 @@ impl<'a> Uses<'a> {
         }
         let start = assign.target.span.start;
         let value = assign.value;
-        if scope.is_some_and(|collector| collector.closure_source(value)) {
+        // Only a standalone assignment in the outer statement list
+        // necessarily runs before later uses in this function.
+        if top_level
+            && let ExprKind::New(new) = &unwrapped(value).kind
+            && let ExprKind::Name(class) = &new.class.kind
+            && let ResolvedName::Fqn(target) = self.names.resolve_name(class, NameContext::Class)
+        {
+            self.bindings.insert(
+                name,
+                Binding::Object {
+                    receiver: Receiver::Local { name: target },
+                    assignment: Some(expr.span),
+                    receivers: Vec::new(),
+                },
+            );
+        } else if scope.is_some_and(|collector| collector.closure_source(value)) {
             self.bindings.insert(name, Binding::closure(expr.span));
         } else if let Some(column) = scope.and_then(|c| c.callback_column(value)) {
             self.bindings.insert(
@@ -527,7 +556,12 @@ impl<'a> Uses<'a> {
     fn record_receiver(&mut self, object: &Expr<'_, '_>) -> bool {
         let object = unwrapped(object);
         if let ExprKind::Variable(var) = &object.kind
-            && let Some(Binding::Parameter { receivers, .. }) = self.bindings.get_mut(var.as_str())
+            && let Some(Binding::Object {
+                receivers,
+                assignment,
+                ..
+            }) = self.bindings.get_mut(var.as_str())
+            && assignment.is_none_or(|span| object.span.start >= span.end)
         {
             receivers.push(object.span.start);
             return true;

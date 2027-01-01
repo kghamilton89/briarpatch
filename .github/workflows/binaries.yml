@@ -86,7 +86,9 @@ jobs:
       - name: Check the Homebrew formula syntax
         run: ruby -c dist/briarpatch.rb
       - name: Install and test the Composer package offline
-        run: python3 tests/composer.py
+        run: |
+          composer validate --strict --no-plugins
+          python3 tests/composer.py
       - name: Require a release commit from main
         if: inputs.draft
         env:

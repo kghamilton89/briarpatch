@@ -19,18 +19,24 @@ use std::{
 
 const HELP: &str = "Briarpatch — code health for PHP
 
-Usage: briarpatch check <directory> [--format text|json] [--report-only] [--baseline]
-       briarpatch baseline <directory>
-       briarpatch review <directory> [--with-vendor] [--format text|json] [--json-report <file>]
+Usage: briarpatch [--format text|json]
+       briarpatch init [directory]
+       briarpatch audit [--base <revision>] [--format text|json]
+       briarpatch check [directory] [--format text|json] [--report-only] [--baseline]
+       briarpatch baseline [directory]
+       briarpatch review [directory] [--with-vendor] [--format text|json] [--json-report <file>]
        briarpatch parse <directory> [--list|--symbols|--private-methods]
        briarpatch [OPTIONS]
 
+  (no command)       Explore health, duplication and advisory findings without writing files
+  init               Create starter limits in a new briarpatch.toml
+  audit              Check function regressions against a Git revision (default HEAD)
   check              Apply the limits configured in briarpatch.toml
   review             Review missing method references and possibly unused code
   parse              Inspect discovery, parsing and optional type relationships
   baseline           Record current violations in a new briarpatch.baseline.json
   --baseline         Check for new or worsened violations against that file
-  --format           Choose text (default) or JSON for check and review
+  --format           Choose text (default) or JSON for scans, checks, audits and reviews
   --json-report      Save a new JSON file alongside a text review
   --report-only      Show violations without failing a complete check
   --list             Show parsed and ignored paths as well as errors
@@ -40,23 +46,43 @@ Usage: briarpatch check <directory> [--format text|json] [--report-only] [--base
   -h, --help         Show this help
   -V, --version      Print the version
 
-Set limits in briarpatch.toml to enable checks.";
+The directory defaults to the current project. Use init before check or baseline.";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
-        [] => println!("{HELP}"),
+        [] => return overview(Format::Text),
+        [flag, value] if flag == "--format" => {
+            return match output_format(Some(value)) {
+                Ok(format) => overview(format),
+                Err(code) => code,
+            };
+        }
+        [command, options @ ..] if command == "audit" => return audit(options),
+        [command, args @ ..] if command == "init" || command == "baseline" => {
+            let (root, options) = directory(args);
+            if !options.is_empty() {
+                eprintln!("Expected a single project directory.");
+                return ExitCode::from(2);
+            }
+            return if command == "init" {
+                init(root)
+            } else {
+                baseline(root)
+            };
+        }
         [flag] if flag == "-h" || flag == "--help" => println!("{HELP}"),
         [flag] if flag == "-V" || flag == "--version" => {
             println!("briarpatch {}", env!("CARGO_PKG_VERSION"));
         }
-        [command, root, options @ ..] if command == "check" => {
-            return check(Path::new(root), options);
+        [command, args @ ..] if command == "check" || command == "review" => {
+            let (root, options) = directory(args);
+            return if command == "check" {
+                check(root, options)
+            } else {
+                review(root, options)
+            };
         }
-        [command, root, options @ ..] if command == "review" => {
-            return review(Path::new(root), options);
-        }
-        [command, root] if command == "baseline" => return baseline(Path::new(root)),
         [command, root] if command == "parse" => return parse(Path::new(root), false),
         [command, root, flag] if command == "parse" && flag == "--symbols" => {
             return inspect_symbols(Path::new(root), Format::Json);
@@ -73,6 +99,58 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+fn directory(args: &[OsString]) -> (&Path, &[OsString]) {
+    match args {
+        [root, rest @ ..] if !root.as_encoded_bytes().starts_with(b"-") => (Path::new(root), rest),
+        _ => (Path::new("."), args),
+    }
+}
+
+fn command_hint(root: &Path) -> &'static str {
+    let local = if cfg!(windows) {
+        r"vendor\bin\briarpatch.bat"
+    } else {
+        "vendor/bin/briarpatch"
+    };
+    if root.join(local).is_file() {
+        local
+    } else {
+        "briarpatch"
+    }
+}
+
+fn init(root: &Path) -> ExitCode {
+    let path = root.join("briarpatch.toml");
+    match std::fs::File::create_new(&path).and_then(|mut f| f.write_all(engine::STARTER.as_bytes()))
+    {
+        Ok(()) => {
+            println!(
+                "Created {}. Review the limits, then run {} check --report-only in that directory.",
+                path.display(),
+                command_hint(root)
+            );
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Could not create {}: {error}", path.display());
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn overview(format: Format) -> ExitCode {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    match Report::overview(Path::new("."), format, &mut out)
+        .and_then(|code| out.flush().map(|_| code))
+    {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("Could not write overview: {error}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 fn output_format(value: Option<&OsString>) -> Result<Format, ExitCode> {
@@ -233,4 +311,40 @@ fn write_report(report: Report, format: Format, mode: Mode) -> ExitCode {
         return ExitCode::from(2);
     }
     report.exit_code(mode)
+}
+
+fn audit(options: &[OsString]) -> ExitCode {
+    let mut base = None;
+    let mut format = None;
+    let mut args = options.iter();
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--base") if base.is_none() => {
+                let Some(value) = args
+                    .next()
+                    .and_then(|v| v.to_str())
+                    .filter(|v| !v.is_empty() && !v.starts_with('-'))
+                else {
+                    eprintln!("Expected a Git revision after --base.");
+                    return ExitCode::from(2);
+                };
+                base = Some(value);
+            }
+            Some("--format") if format.is_none() => {
+                format = match output_format(args.next()) {
+                    Ok(value) => Some(value),
+                    Err(code) => return code,
+                };
+            }
+            _ => {
+                eprintln!("Unknown or repeated audit option. Run 'briarpatch --help'.");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    write_report(
+        Report::audit(base.unwrap_or("HEAD")),
+        format.unwrap_or(Format::Text),
+        Mode::Enforce,
+    )
 }
