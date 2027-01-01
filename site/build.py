@@ -34,8 +34,8 @@ GUIDES = {
         "docs/laravel.md": "Check Laravel apps",
     },
     "Install": {
-        "docs/homebrew.md": "Homebrew",
         "docs/composer.md": "Composer",
+        "docs/homebrew.md": "Homebrew",
         "docs/verify.md": "Verify a download",
     },
 }
@@ -58,7 +58,9 @@ def guide(source):
         # Keep the same quickstart and installation options as the README.
         start = text.index("## Try the first check")
         end = text.index("## Learn more")
-        text = "# Run your first check\n\n" + text[start:end]
+        quickstart = text[start:text.index("## How baselines work")]
+        overview = text[text.index("## Read the overview"):end]
+        text = "# Run your first check\n\n" + quickstart + overview
     return MD.parse(text)
 
 

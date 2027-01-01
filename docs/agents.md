@@ -5,6 +5,14 @@ From a PHP project root, run `briarpatch --version`. Prefer
 and ranked groups require beta.4. On beta.3 run `briarpatch review . --format json`
 and, if configured, `briarpatch check . --report-only --format json`.
 
+If installation is part of the task, use [Composer](composer.md) from the
+project root. For a read-only request, leave dependencies and lockfiles alone.
+
+```sh
+composer require --dev briarpatch/briarpatch:@beta
+vendor/bin/briarpatch --format json
+```
+
 ## Give a coding agent a scoped task
 
 > Run a read-only Briarpatch overview. Check whether it completed and tell

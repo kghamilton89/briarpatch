@@ -45,6 +45,7 @@
   </div>
   <nav class="links" aria-label="Resources">
     <a href="docs/reference/">Docs</a>
+    <a href="https://packagist.org/packages/briarpatch/briarpatch">Packagist <span aria-hidden="true">↗</span></a>
     <a href="$repo">GitHub <span aria-hidden="true">↗</span></a>
     <button class="music" data-track="$track" hidden type="button" aria-pressed="false" aria-label="Music">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -59,8 +60,10 @@
     </div>
     <h1>Catch tangled PHP before you merge.</h1>
     <p>Find complex functions, duplicate blocks and possible dead code in one local scan.</p>
+    <pre aria-label="Install and run from your PHP project root"><code>composer require --dev briarpatch/briarpatch:@beta
+<span>vendor/bin/briarpatch</span></code></pre>
     <div class="controls">
-      <a class="key primary" href="docs/">Get started <span aria-hidden="true">→</span></a>
+      <a class="key primary" href="docs/">First run guide <span aria-hidden="true">→</span></a>
       <a class="key" href="demo/">Explore a report</a>
     </div>
     <span class="sr" role="status"></span>
