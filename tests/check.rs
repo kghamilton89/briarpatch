@@ -1957,3 +1957,92 @@ fn internal_class_review_respects_custom_vendor_and_incomplete_lookup() {
     assert_eq!(linked["coverage"], plain["coverage"]);
     assert_eq!(linked["findings"], plain["findings"]);
 }
+
+#[test]
+fn bounded_class_lookups_keep_only_plausible_targets_off_the_list() {
+    let p = internal_project("bounded-lookups");
+    p.write(
+        "src/Internal/Spare.php",
+        r"<?php namespace App\Internal; final class Spare {}",
+    );
+    for (caller, referenced) in [
+        (r"use App\Internal\OldRate as Alias; app(Alias::class);", 1),
+        (r"app()->make(\App\Internal\OldRate::class);", 1),
+        (r"new ('App\\Internal\\Old' . $x . 'Rate')();", 0),
+        (
+            r"new ('App\\Internal\\Old' . $x)(); new ('App\\Internal\\Foo' . $y)();",
+            0,
+        ),
+        (r"resolve(\App\Internal\OldRate::class);", 1),
+        (r"$container?->get(\App\Internal\OldRate::class);", 1),
+        (r"Container::make(\App\Internal\OldRate::class);", 1),
+        (r"$container->makeWith('App\Internal\OldRate');", 0),
+        (r#"app("App\\Internal\\Old\x52ate");"#, 0),
+        (r"new ('App\\Internal\\Old' . $suffix)();", 0),
+        (r"new ('\\APP\\INTERNAL\\OLD' . $suffix)();", 0),
+        (r#"new ("App\\Internal\\Old{$suffix}")();"#, 0),
+        (r"($prefix . 'Rate')::cost();", 0),
+        (r"new ('App\\Internal\\O' . $middle . 'ate')();", 0),
+    ] {
+        p.write("caller.php", &format!("<?php {caller}"));
+        let r = p.local_json(CLASS_REVIEW, 0);
+        let counts = &r["coverage"]["classes"];
+        assert_eq!(counts["withheld"], serde_json::json!([]), "{caller}");
+        assert_eq!(counts["referenced"], referenced, "{caller}");
+        assert_eq!(counts["uncertain"], 1 - referenced, "{caller}");
+        assert_eq!(counts["candidates"], 1, "{caller}");
+        assert_eq!(r["findings"][0]["name"], r"App\Internal\Spare", "{caller}");
+    }
+    p.write(
+        "caller.php",
+        r"<?php $query->get(); Factory::make(); app(); new ('Other\\' . $kind)();",
+    );
+    let r = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(r["coverage"]["classes"]["candidates"], 2);
+    assert_eq!(
+        r["coverage"]["classes"]["container_calls"],
+        serde_json::json!({"bounded":3,"unresolved":0})
+    );
+    p.write("unresolved.php", r"<?php $container->get($id);");
+    let r = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(
+        r["coverage"]["classes"]["container_calls"],
+        serde_json::json!({"bounded":3,"unresolved":1})
+    );
+    assert_eq!(r["coverage"]["classes"]["uncertain"], 2);
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("bounded 3 · unresolved 1"));
+}
+
+#[test]
+fn an_unknown_lookup_still_vetoes_every_candidate() {
+    let p = internal_project("unknown-lookups");
+    p.write(
+        "bounded.php",
+        r"<?php $query->get(); app(\App\Elsewhere::class);",
+    );
+    for caller in [
+        r"new $class();",
+        r"new ($a . $b)();",
+        r"new (trim($class))();",
+        r"$container->get($id);",
+        r"$container?->get(...$args);",
+        r"Container::make(service: $service);",
+        r"app(...$arguments);",
+        r"app('some.alias');",
+        r"resolve($class);",
+        r"app('Old' . 'Rate');",
+        r"app(\Other::class, $args);",
+        r"app($obj::class);",
+        r"$container->$method();",
+        r"$fn();",
+        r"new ReflectionClass($type);",
+    ] {
+        p.write("unknown.php", &format!("<?php {caller}"));
+        let r = p.local_json(CLASS_REVIEW, 0);
+        let c = &r["coverage"]["classes"];
+        assert_eq!(c["candidates"], 0, "{caller}");
+        assert_eq!(c["uncertain"], 1, "{caller}");
+        assert_eq!(c["withheld"].as_array().unwrap().len(), 1, "{caller}");
+    }
+}
