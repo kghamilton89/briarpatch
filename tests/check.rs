@@ -3248,3 +3248,61 @@ fn literal_foreach_lists_withhold_the_entire_call_beyond_limits() {
         assert_eq!(review(list)["candidates"], 0);
     }
 }
+
+#[test]
+fn anonymous_class_members_do_not_share_the_outer_callable_scope() {
+    let p = internal_project("anonymous-callable-scope");
+    let review = |body: &str| {
+        p.write("caller.php", &format!("<?php function task() {{ {body} }}"));
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone()
+    };
+    for body in [
+        "new class {}; $run = fn() => 1; $run();",
+        "$run = fn() => 1; new class { function work() { $run = other(); } }; $run();",
+        "$run = fn() => 1; register(function () use ($run) { new class {}; $run(); });",
+        "$run = fn() => 1; new class($run()) {};",
+    ] {
+        let c = review(body);
+        assert_eq!(c["known_callable_calls"], 1, "{body}: {c}");
+        assert_eq!(c["dynamic_blockers"], serde_json::json!({}), "{body}");
+        assert_eq!(c["candidates"], 1, "{body}");
+    }
+    let nested = review(
+        r"$run = fn() => 1; new class { function work() { new \App\Internal\OldRate(); } }; $run();",
+    );
+    assert_eq!(nested["known_callable_calls"], 1);
+    assert_eq!(nested["referenced"], 1);
+    assert_eq!(nested["candidates"], 0);
+    for body in [
+        "$run = fn() => 1; new class { function work($run) { $run(); } }; $run();",
+        "$run = fn() => 1; new class($unknown()) {}; $run();",
+    ] {
+        let c = review(body);
+        assert_eq!(c["known_callable_calls"], 1, "{body}: {c}");
+        assert_eq!(c["dynamic_blockers"]["function"], 1, "{body}");
+        assert_eq!(c["candidates"], 0, "{body}");
+    }
+}
+
+#[test]
+fn anonymous_constructor_arguments_can_invalidate_an_outer_callable() {
+    let p = internal_project("anonymous-callable-escapes");
+    for body in [
+        "new class($run) { function __construct(&$cb) { $cb = 'app'; } }; $run();",
+        "new class(($alias =& $run)) {}; $run();",
+        "new class($run = other()) {}; $run();",
+        "new class(function () use (&$run) {}) {}; $run();",
+        "new class {}; $run(); $run = other();",
+        "$run(); new class($run) {};",
+        "register(function () use ($run) { new class($run) {}; $run(); });",
+    ] {
+        p.write(
+            "caller.php",
+            &format!("<?php function task() {{ $run = fn() => 1; {body} }}"),
+        );
+        let c = &p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"];
+        assert_eq!(c["known_callable_calls"], 0, "{body}: {c}");
+        assert_eq!(c["dynamic_blockers"]["function"], 1, "{body}");
+        assert_eq!(c["candidates"], 0, "{body}");
+    }
+}

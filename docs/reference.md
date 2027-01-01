@@ -743,7 +743,12 @@ It also follows a single direct local assignment in a function, method or
 closure, including one level of capture by value. Supported targets include
 literal closures, arrow functions, `[Handler::class, 'run']` and
 `Handler::run(...)`. The class reference, body and arguments still count
-as evidence. Reassignment, reference captures, unknown parameters (even
+as evidence. An anonymous class has its own local scope. Its presence
+alone does not interrupt tracking of a surrounding callback. Passing the
+callback to its constructor can still invalidate the binding, and calls
+inside the class are checked independently.
+
+Reassignment, reference captures, unknown parameters (even
 `Closure` or `callable`) and possible container callbacks such as
 `[Container::class, 'make']` can still block candidates.
 

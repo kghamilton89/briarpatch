@@ -174,6 +174,7 @@ impl Collector<'_> {
             return;
         }
         let mut uses = Uses::new(&self.names);
+        uses.class_callables = true;
         for stmt in block.stmts.iter() {
             let StmtKind::Expression(expr) = &stmt.kind else {
                 continue;
@@ -391,6 +392,7 @@ struct Uses<'a> {
     depth: usize,
     stored_target: Option<u32>,
     track_method_names: bool,
+    class_callables: bool,
 }
 
 impl<'a> Uses<'a> {
@@ -403,6 +405,7 @@ impl<'a> Uses<'a> {
             bindings: HashMap::new(),
             depth: 0,
             track_method_names: false,
+            class_callables: false,
         }
     }
 
@@ -440,6 +443,7 @@ impl<'a> Uses<'a> {
     ) {
         let mut inner = Uses::new(self.names);
         inner.depth = self.depth;
+        inner.class_callables = self.class_callables;
         for &(name, span) in &self.captures {
             if span.end <= pos && captures(name) {
                 inner.bindings.insert(name, Binding::closure(span));
@@ -1047,6 +1051,10 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Uses<'_> {
                     );
                 }
             }
+            // The outer callable cannot be changed by a same-named local
+            // in a class member. The parent New expression still visits all
+            // constructor arguments. The main collector walks the class itself.
+            ExprKind::AnonymousClass(_) if self.class_callables => {}
             ExprKind::VariableVariable(_)
             | ExprKind::Include(..)
             | ExprKind::Eval(_)
