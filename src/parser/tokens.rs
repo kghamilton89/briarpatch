@@ -29,6 +29,7 @@ impl Dictionary {
         source: &str,
         map: &SourceMap,
         ranges: TokenRanges,
+        mut comparison: Option<&mut super::similar::Index>,
     ) -> Result<Vec<Token>, Diagnostic> {
         let mut lexer = Lexer::new(&source[..ranges.code_end]);
         let mut tokens = Vec::new();
@@ -55,6 +56,9 @@ impl Dictionary {
                         id
                     } else {
                         self.next += 1;
+                        if let Some(index) = comparison.as_deref_mut() {
+                            index.register(self.next, kind, text);
+                        }
                         spellings.insert(text.into(), self.next);
                         self.next
                     }

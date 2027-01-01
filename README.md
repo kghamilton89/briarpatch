@@ -226,6 +226,11 @@ more PHP tokens. Names, operators and punctuation count. Spaces and comments
 don't. [Duplicate checks](docs/reference.md#duplication) cover the whole
 project, including existing copies, even with a baseline.
 
+In development builds after beta.4, use `briarpatch --similar` to
+[compare similar functions and methods](docs/reference.md#similar-bodies).
+It shows both locations and what changed. This experimental view runs
+only when requested and leaves CI checks unchanged.
+
 ## Build locally
 
 **Using Composer?** Follow the [Composer guide](docs/composer.md) to

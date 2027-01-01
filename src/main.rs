@@ -22,6 +22,8 @@ const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE] [--verbose | --quiet]
        briarpatch [--exclude PATH] --format json
+       briarpatch --similar [--path PATH] [--exclude PATH] [--top N | --all] [--verbose]
+       briarpatch --similar [--exclude PATH] --format json
        briarpatch explain <rule>
        briarpatch config show|validate
        briarpatch config upgrade [--apply]
@@ -35,6 +37,7 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
        briarpatch [OPTIONS]
 
   (no command)       Explore health, duplication and advisory findings without writing files
+  --similar          Compare similar named bodies and show differences (experimental)
   --top N            Show N ranked groups (default 5), or use --all
   --exclude PATH     Skip a project-relative file or directory in overview or init (repeatable)
   --path PATH        Focus on a project-relative file or directory

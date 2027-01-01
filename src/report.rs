@@ -3,6 +3,7 @@ pub mod defer;
 mod exceptions;
 mod overview;
 mod review;
+mod similar;
 
 use crate::{
     composer,

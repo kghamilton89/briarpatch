@@ -4210,3 +4210,130 @@ fn parameter_usage_keeps_test_and_fixture_calls_out_of_project_ranges() {
     p.write("App.php", "<?php");
     assert!(usage().is_null());
 }
+
+fn similar_body(name: &str, model: &str, value: &str, extra: &str) -> String {
+    let mut source = format!("<?php\nfunction {name}($row) {{\n");
+    for i in 0..10 {
+        if i == 5 {
+            source.push_str(extra);
+        }
+        source.push_str(&format!(
+            "    $row = {model}::read($row, '{value}', {i});\n"
+        ));
+    }
+    source + "    return $row;\n}"
+}
+
+#[test]
+fn similar_is_opt_in_and_locates_substitutions_without_exposing_literals() {
+    let p = Project::new("similar");
+    p.write(
+        "a.php",
+        &similar_body("first", "FirstModel", "hidden_a", ""),
+    );
+    p.write(
+        "b.php",
+        &similar_body("second", "SecondModel", "hidden_b", "").replace("$row", "$item"),
+    );
+    let j = p.local_json(&["--similar"], 0);
+    assert_eq!(j["kind"], "similar");
+    assert_eq!(j["comparisons"].as_array().unwrap().len(), 1);
+    let pair = &j["comparisons"][0];
+    assert_eq!(pair["left"]["path"], "a.php");
+    assert_eq!(pair["right"]["line"], 2);
+    assert_eq!(pair["changes"].as_array().unwrap().len(), 3);
+    assert!(!j.to_string().contains("hidden_"));
+    let text = String::from_utf8(p.local(&["--similar", "--path", "b.php"], 0).stdout).unwrap();
+    for word in [
+        "a.php:2",
+        "b.php:2",
+        "FirstModel",
+        "SecondModel",
+        "$row",
+        "$item",
+        "literal",
+    ] {
+        assert!(text.contains(word), "{text}");
+    }
+    assert!(!text.contains("hidden_"));
+    assert!(p.local_json(&[], 0).get("comparisons").is_none());
+    assert_eq!(
+        p.local_json(&["--similar", "--exclude", "a.php"], 0)["comparisons"],
+        serde_json::json!([])
+    );
+    p.write(
+        "briarpatch.toml",
+        "max_parameters=5\nexclude_from_duplication=['b.php']",
+    );
+    assert_eq!(
+        p.local_json(&["--similar"], 0)["comparisons"],
+        serde_json::json!([])
+    );
+    p.write("bad.php", "<?php function (");
+    let broken = p.local_json(&["--similar"], 2);
+    assert_eq!(broken["status"], "incomplete");
+    assert_eq!(broken["comparisons"], serde_json::json!([]));
+}
+
+#[test]
+fn similar_suppresses_exact_pairs_and_preserves_operators_and_repeated_names() {
+    let p = Project::new("similar-controls");
+    let one = similar_body("first", "FirstModel", "one", "");
+    p.write("one.php", &one);
+    let empty = || {
+        assert_eq!(
+            p.local_json(&["--similar"], 0)["comparisons"],
+            serde_json::json!([])
+        )
+    };
+    p.write("two.php", &one.replace("first", "second"));
+    empty();
+    p.write("two.php", &one.replacen("$row =", "$row +=", 1));
+    empty();
+    p.write("two.php", &one.replacen("FirstModel", "Different", 1));
+    empty();
+    p.write("two.php", &one.replace("FirstModel", "SecondModel"));
+    p.write("briarpatch.toml", "max_duplicate_tokens=6");
+    empty();
+    p.local(&["--similar", "--rule", "parameters"], 2);
+}
+
+#[test]
+fn similar_reports_one_interior_insertion_and_skips_ambiguous_edges() {
+    let p = Project::new("similar-guard");
+    let body = |name, extra| similar_body(name, "Records", "label", extra);
+    p.write("a.php", &body("a", ""));
+    p.write("b.php", &body("b", "    if (!$row) { return null; }\n"));
+    let pairs = || p.local_json(&["--similar"], 0)["comparisons"].clone();
+    let j = pairs();
+    assert_eq!(j[0]["changes"][0]["kind"], "insertion");
+    assert_eq!(j[0]["changes"][0]["line"], 8);
+    assert_eq!(j[0]["changes"][0]["end_line"], 8);
+    p.write(
+        "c.php",
+        &body("c", "    if (!$row) { throw new Exception(); }\n"),
+    );
+    assert_eq!(pairs(), serde_json::json!([]));
+}
+
+#[test]
+fn similar_uses_one_representative_and_keeps_focused_output_bounded() {
+    let p = Project::new("similar-groups");
+    for i in 0..8 {
+        p.write(
+            &format!("v{i}.php"),
+            &similar_body("load", &format!("Model{i}"), "label", ""),
+        );
+    }
+    let scan = || p.local_json(&["--similar"], 0);
+    let j = scan();
+    assert_eq!(j, scan());
+    assert_eq!(j["comparisons"].as_array().unwrap().len(), 7);
+    let render = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
+    assert!(render(&["--similar"]).contains("5 of 7 comparisons"));
+    let focus = render(&["--similar", "--path", "v7.php", "--top", "1"]);
+    assert!(focus.contains("1 of 7 comparisons") && focus.contains("v7.php:2"));
+    assert!(render(&["--similar", "--all"]).contains("7 of 7 comparisons"));
+    assert!(render(&["--similar", "--help"]).contains("#similar-bodies"));
+    assert!(render(&["--similar", "--quiet"]).is_empty());
+}

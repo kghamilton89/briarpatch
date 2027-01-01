@@ -1,5 +1,6 @@
 mod branches;
 mod cognitive;
+pub mod similar;
 mod source;
 mod tokens;
 mod types;
@@ -69,6 +70,7 @@ pub enum Analysis<'a> {
         &'a mut crate::symbols::callables::ProjectHints,
         Option<&'a mut crate::symbols::classes::Evidence>,
     ),
+    Similar(&'a Config, &'a mut similar::Index),
     Check(&'a Config, Option<&'a mut Declarations>),
 }
 
@@ -153,6 +155,7 @@ impl<'a> Parser<'a> {
             });
         }
         let mut file = Parsed::default();
+        let mut comparison = None;
         let (config, declarations) = match &mut self.analysis {
             Analysis::Parse => return Ok(Parsed::default()),
             Analysis::Symbols(hints, classes) => {
@@ -175,6 +178,11 @@ impl<'a> Parser<'a> {
                     (counts.hints_only || !config.exceptions.is_empty()).then_some(&mut **counts),
                 )
             }
+            Analysis::Similar(config, index) => {
+                index.pending.clear();
+                comparison = Some(&mut **index);
+                (*config, None)
+            }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
         let (mut findings, mut ranges, checked) = branches::check(
@@ -184,6 +192,7 @@ impl<'a> Parser<'a> {
             source,
             declarations,
             &mut file.route_blocks,
+            comparison.as_deref_mut(),
         )?;
         if config.ignore_route_registration_lines {
             findings
@@ -208,7 +217,13 @@ impl<'a> Parser<'a> {
         let tokens = if config.max_duplicate_tokens.is_some()
             && !excluded(&config.exclude_from_duplication)
         {
-            self.dictionary.tokenize(source, &map, ranges)?
+            let tokens =
+                self.dictionary
+                    .tokenize(source, &map, ranges, comparison.as_deref_mut())?;
+            if let Some(index) = comparison {
+                index.collect(path, &tokens);
+            }
+            tokens
         } else {
             Vec::new()
         };

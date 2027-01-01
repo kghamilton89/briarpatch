@@ -22,6 +22,7 @@ pub(super) fn check(
     source: &str,
     declarations: Option<&mut Declarations>,
     route_blocks: &mut std::collections::HashSet<Location>,
+    comparison: Option<&mut super::similar::Index>,
 ) -> Result<(Vec<Finding>, TokenRanges, usize), Diagnostic> {
     let mut visitor = Branches {
         map,
@@ -29,6 +30,7 @@ pub(super) fn check(
         source,
         declarations,
         route_blocks,
+        comparison,
         ranges: TokenRanges {
             code_end: source.len(),
             separators: Vec::new(),
@@ -66,6 +68,7 @@ struct Branches<'a> {
     source: &'a str,
     declarations: Option<&'a mut Declarations>,
     route_blocks: &'a mut std::collections::HashSet<Location>,
+    comparison: Option<&'a mut super::similar::Index>,
     ranges: TokenRanges,
     findings: Vec<Finding>,
     checked: usize,
@@ -132,6 +135,17 @@ impl Branches<'_> {
                 message: "missing function source range".into(),
             });
         };
+        if self.current.is_none()
+            && target.is_some()
+            && let Some(index) = &mut self.comparison
+        {
+            let at = |offset| self.map.offset_to_line_col(offset).to_one_based();
+            index.pending.push((
+                name.to_owned(),
+                at(start.start),
+                at(body.start)..at(body.end),
+            ));
+        }
         let identity = self.register(name, target.as_ref(), source);
         // A callback inherits its nearest named scope, even through other callbacks.
         // Keep this short display name separate from the stable declaration identity.

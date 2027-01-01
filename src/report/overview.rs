@@ -52,6 +52,9 @@ fn display_name(f: &Violation) -> String {
 
 impl Report {
     pub fn overview(root: &Path, options: &Options, out: &mut impl Write) -> io::Result<ExitCode> {
+        if options.similar {
+            return super::similar::run(root, options, out);
+        }
         let start = Instant::now();
         let settings = Config::scan_settings(root).and_then(|(mut config, suggested)| {
             for path in &options.exclude {

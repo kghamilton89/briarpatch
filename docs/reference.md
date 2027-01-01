@@ -533,6 +533,62 @@ The overview ranks the row by its strongest original finding. The duplicate
 group total, `findings` array and `check` retain the original matches.
 An additional location in a shared block creates no new CI violation.
 
+### Similar bodies
+
+**Experimental in development builds after beta.4.** Use this advisory
+view to find related code when changing a function or method.
+
+```sh
+briarpatch --similar
+briarpatch --similar --path src/Orders.php --verbose
+briarpatch --similar --all
+briarpatch --similar --format json
+```
+
+Read the changed names before deciding whether both implementations
+should change together. For example, two methods may have the same control
+flow and select opposite predicates. A comparison is a navigation aid.
+It has no effect on the default overview, scores, baselines or CI.
+
+The first five comparisons are ordered by the shorter body length, longest
+first. Use `--top N` or `--all` for more. Each pair shows both declarations,
+token counts and up to four distinct changes. `--verbose` shows every
+distinct change. `--path` focuses on a relative file or directory and keeps
+the other side visible across the scanned project. Use `--exclude` to
+remove a path from both sides. Project exclusions and
+`exclude_from_duplication` also apply.
+
+The search considers named functions and methods outside other callables,
+with at least 100 body tokens each. It ignores signatures, comments,
+whitespace and the outer braces. Nested callbacks stay in the enclosing
+body. It looks for either of these patterns.
+
+- Consistent substitutions of identifiers, variables other than `$this`,
+  or simple strings and numbers of the same token kind. The report shows
+  the first location for each substitution. Literal changes are labelled
+  without printing their values.
+- One contiguous insertion of at most one fifth of the shorter body.
+  Both ends must share eight exact tokens each. If more than two distinct
+  bodies share those ends, the insertion comparison is skipped.
+
+These are experimental search limits. Multiple edits, reordered branches,
+short helpers and partial copies may be missed. The scan uses one
+representative per identical body and compares each spelling variant
+to the first representative of its pattern. It skips pairs already
+connected by an exact duplicate group or a shared block. For this
+overlap check it uses `max_duplicate_tokens` or 99 if omitted. The
+comparison does not enable duplication in project settings.
+
+JSON returns all comparisons in scope with `kind` set to `similar`,
+`advisory` set to true and `schema_version` 1. Each entry in `comparisons`
+contains `left` and `right` declarations and a `changes` list.
+`substitution` entries include `from` and `to`. Both `substitution` and
+`literal` include `left_line` and `right_line`. An `insertion` gives
+`line`, `end_line` and `tokens` in the longer, right-hand body.
+JSON accepts `--exclude` and omits display filters. A complete scan
+exits 0 even with matches. An incomplete scan withholds comparisons
+and exits 2.
+
 ## Check project discovery and parsing
 
 Run the development command against a directory. Add `--list` to see each
