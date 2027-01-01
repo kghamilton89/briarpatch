@@ -184,6 +184,11 @@ fn help(command: &str) -> ExitCode {
             "check . --report-only --format json\n  briarpatch check --baseline",
             "check-results",
         ),
+        "defer" => (
+            "Save one named function finding at its current score in briarpatch.toml. Creates starter settings if missing. The optional date restores the check at 00:00 UTC.",
+            "defer src/Reader.php:12 \"Required by the interface\"\n  briarpatch defer src/Reader.php:12 \"Pending rewrite\" --rule parameters --until 2030-06-01 --dry-run",
+            "defer-a-finding",
+        ),
         "baseline" => (
             "Record current function limits once. Duplication is still checked project-wide.",
             "baseline .\n  briarpatch check --baseline",
@@ -291,10 +296,11 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                 );
                 for e in &c.exceptions {
                     println!(
-                        "    {} · {} up to {} · {}",
+                        "    {} · {} up to {}{} · {}",
                         crate::report::single_line(&e.symbol),
                         e.rule,
                         e.max_score,
+                        e.until_label(),
                         crate::report::single_line(&e.reason)
                     );
                 }

@@ -43,6 +43,8 @@ pub struct Exception {
     pub rule: String,
     pub max_score: u32,
     pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -69,7 +71,7 @@ impl Exception {
     }
 }
 
-fn named_symbol(symbol: &str) -> bool {
+pub(crate) fn named_symbol(symbol: &str) -> bool {
     fn identifier(name: &str) -> bool {
         !name.is_empty()
             && !name.as_bytes()[0].is_ascii_digit()
@@ -118,6 +120,13 @@ impl Config {
     }
 
     pub fn read(root: &Path) -> Result<Option<Self>, String> {
+        Self::read_text(root)?
+            .as_deref()
+            .map(Self::parse)
+            .transpose()
+    }
+
+    pub fn read_text(root: &Path) -> Result<Option<String>, String> {
         let path = root.join("briarpatch.toml");
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -127,8 +136,13 @@ impl Config {
         if !metadata.is_file() {
             return Err("expected a regular configuration file".into());
         }
-        let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let config: Self = toml::from_str(&text).map_err(|e| e.message().to_owned())?;
+        fs::read_to_string(path)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let config: Self = toml::from_str(text).map_err(|e| e.message().to_owned())?;
         if config.retired_limit.is_some() {
             return Err("max_if_complexity was retired. Use max_cognitive_complexity and review the limit because more constructs now count.".into());
         }
@@ -138,7 +152,7 @@ impl Config {
         }
         config.validate_paths()?;
         config.validate_exceptions()?;
-        Ok(Some(config))
+        Ok(config)
     }
 
     pub fn limits(&self) -> [(&'static str, Option<u32>); 5] {
@@ -218,6 +232,9 @@ impl Config {
             }
             if exception.reason.trim().is_empty() || exception.max_score == 0 {
                 return Err(error("provide a reason and a positive max_score"));
+            }
+            if let Some(date) = &exception.until {
+                deadline(date).map_err(error)?;
             }
             if !keys.insert(exception.key()) {
                 return Err(error("duplicate symbol and rule"));
@@ -343,4 +360,58 @@ pub fn check_function(
         1 + metrics.paths.len() as u64,
         Evidence::Paths(metrics.paths),
     );
+}
+
+// Parse with TOML's Gregorian calendar validation, then count complete UTC
+// days from the Unix epoch. Past dates remain valid in checked-in config.
+pub fn deadline(value: &str) -> Result<std::time::SystemTime, &'static str> {
+    let invalid = "until must be a calendar date in YYYY-MM-DD format";
+    let parsed = value
+        .parse::<toml::value::Datetime>()
+        .map_err(|_| invalid)?;
+    let date = parsed.date.ok_or(invalid)?;
+    if date.to_string() != value || date.year == 0 {
+        return Err(invalid);
+    }
+    let y = u64::from(date.year);
+    let years = |year: u64| {
+        let n = year - 1;
+        365 * n + n / 4 - n / 100 + n / 400
+    };
+    let months = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let leap = date.month > 2 && years(y + 1) - years(y) == 366;
+    let day =
+        years(y) + months[usize::from(date.month) - 1] + u64::from(leap) + u64::from(date.day) - 1;
+    Ok(std::time::UNIX_EPOCH
+        + std::time::Duration::from_secs(day.saturating_sub(years(1970)) * 86400))
+}
+
+impl Exception {
+    pub fn until_label(&self) -> String {
+        self.until
+            .as_ref()
+            .map(|d| format!(", until {d} UTC"))
+            .unwrap_or_default()
+    }
+
+    pub fn expired(&self, now: std::time::SystemTime) -> bool {
+        self.until
+            .as_ref()
+            .is_some_and(|d| deadline(d).is_ok_and(|at| now >= at))
+    }
+}
+
+#[test]
+fn deadlines_begin_at_midnight_utc_after_leap_day() {
+    use std::time::{Duration, UNIX_EPOCH};
+    assert_eq!(
+        deadline("1970-01-02"),
+        Ok(UNIX_EPOCH + Duration::from_secs(86400))
+    );
+    assert_eq!(
+        deadline("2000-03-01"),
+        Ok(UNIX_EPOCH + Duration::from_secs(951868800))
+    );
+    assert!(deadline("2100-02-29").is_err());
+    assert!(deadline("2030-01-01T00:00:00Z").is_err());
 }

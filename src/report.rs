@@ -1,4 +1,5 @@
 mod baseline;
+pub mod defer;
 mod exceptions;
 mod overview;
 mod review;

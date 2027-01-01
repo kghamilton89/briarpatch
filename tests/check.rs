@@ -1059,7 +1059,7 @@ fn preview_config_and_explain_without_project_writes() {
         .stdout;
     assert!(!String::from_utf8_lossy(&preview).contains("max_duplicate_tokens"));
     for command in [
-        "init", "config", "explain", "check", "baseline", "review", "audit", "parse",
+        "init", "config", "explain", "check", "defer", "baseline", "review", "audit", "parse",
     ] {
         let help = p.local(&[command, "--help"], 0);
         assert!(String::from_utf8_lossy(&help.stdout).contains("https://briarpatch.dev/docs/"));
@@ -3815,4 +3815,117 @@ fn shared_blocks_respect_copy_scope_and_do_not_join_unrelated_pairs() {
     );
     let other = String::from_utf8(p.local(&["--path", "c.php", "--all"], 0).stdout).unwrap();
     assert!(!other.contains("shared tokens"));
+}
+
+#[test]
+fn defer_uses_the_report_location_and_preserves_a_reviewed_ceiling() {
+    let p = Project::new("defer");
+    let source = r"<?php namespace App; class Reader { function read($s,$encoding) {} }";
+    p.write("Reader.php", source);
+    let config = "# team settings\nmax_parameters=1";
+    p.write("briarpatch.toml", config);
+    let reason = r#"Required by the "stream" interface in App\IO"#;
+    let args = ["defer", "Reader.php:1", reason, "--until", "2096-02-29"];
+    let mut preview = args.to_vec();
+    preview.push("--dry-run");
+    let dry = p.local(&preview, 0);
+    let output = String::from_utf8(p.local(&["check"], 1).stdout).unwrap();
+    let location = output.split_whitespace().next().unwrap();
+    assert!(location.starts_with("Reader.php:1:"));
+    preview[1] = location;
+    assert_eq!(p.local(&preview, 0).stdout, dry.stdout);
+    preview[1] = "Reader.php:1:999";
+    p.local(&preview, 2);
+    assert_eq!(
+        fs::read_to_string(p.0.join("briarpatch.toml")).unwrap(),
+        config
+    );
+    p.local(&args, 0);
+    let saved = fs::read_to_string(p.0.join("briarpatch.toml")).unwrap();
+    assert_eq!(
+        saved,
+        format!("{config}{}", String::from_utf8(dry.stdout).unwrap())
+    );
+    let j = p.json(0);
+    let e = &j["exceptions"][0];
+    assert_eq!(e["symbol"], r"App\Reader::read");
+    assert_eq!(e["reason"], reason);
+    assert_eq!(e["max_score"], 2);
+    assert_eq!(e["until"], "2096-02-29");
+    assert_eq!(e["status"], "applied");
+    assert_eq!(p.local_json(&[], 0)["findings"], serde_json::json!([]));
+    p.local(&args, 2);
+    p.write(
+        "Reader.php",
+        &source.replace("$encoding", "$encoding,$flags"),
+    );
+    assert_eq!(p.json(1)["exceptions"][0]["status"], "exceeded");
+    p.local(&args, 2);
+    assert_eq!(
+        fs::read_to_string(p.0.join("briarpatch.toml")).unwrap(),
+        saved
+    );
+}
+
+#[test]
+fn defer_is_one_step_without_config_and_rejects_ambiguous_decisions() {
+    let p = Project::new("defer-init");
+    let source = "<?php function demo($a,$b,$c,$d,$e,$f,$g,$h) {}";
+    p.write("demo.php", source);
+    for value in ["2000-01-01", "2099-02-29", "not-a-date"] {
+        p.local(&["defer", "demo", "API", "--until", value], 2);
+    }
+    assert!(!p.0.join("briarpatch.toml").exists());
+    p.local(&["defer", "demo", "API"], 0);
+    assert!(p.json(0)["exceptions"][0].get("until").is_none());
+    let config = "max_parameters=1\nmax_function_lines=0\n";
+    p.write("briarpatch.toml", config);
+    let args = ["defer", "demo.php:1", "API", "--rule", "parameters"];
+    p.local(&args[..3], 2);
+    p.write("bad.php", "<?php function (");
+    p.local(&args, 2);
+    p.write("bad.php", "<?php function DEMO() {}");
+    p.local(&args, 2);
+    p.write("bad.php", "<?php");
+    p.local(&args, 0);
+    assert_eq!(p.json(1)["findings"][0]["rule"], "function-lines");
+    p.write("briarpatch.toml", config);
+    p.baseline(0);
+    p.local(&args, 2);
+    assert_eq!(
+        fs::read_to_string(p.0.join("briarpatch.toml")).unwrap(),
+        config
+    );
+}
+
+#[test]
+fn expired_deferrals_restore_active_findings_including_audit() {
+    let p = Project::new("expired");
+    p.write(
+        "Reader.php",
+        r"<?php namespace App; class Reader { function read($s,$encoding) {} }",
+    );
+    p.write(
+        "briarpatch.toml",
+        &format!("{REVIEWED}until = '2000-02-29'\n"),
+    );
+    p.git(&["init", "-q"]);
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "fixture"]);
+    p.baseline(0);
+    assert!(String::from_utf8_lossy(&p.local(&[], 0).stdout).contains("expired exception"));
+    for j in [
+        p.json(1),
+        p.local_json(&[], 0),
+        p.against_baseline(1),
+        p.local_json(&["audit"], 1),
+    ] {
+        assert_eq!(j["exceptions"][0]["status"], "expired");
+        assert_eq!(j["findings"][0]["score"], 2);
+    }
+    p.write(
+        "briarpatch.toml",
+        &format!("{REVIEWED}until = '2100-02-29'\n"),
+    );
+    p.local(&["config", "validate"], 2);
 }

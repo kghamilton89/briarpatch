@@ -227,7 +227,7 @@ The [check exit codes](#check-results) apply. The report names the resolved
 base commit in `audit.base`. A new violation or an increased score fails.
 Unique named functions retain their scores across moves. Renames, changed
 anonymous functions and ambiguous identities may surface as new findings.
-An exceeded exception stays visible. Missing revisions and parse failures
+An exceeded or expired exception fails the audit even if the score is unchanged. Missing revisions and parse failures
 return 2. No saved baseline is read or written. Run the overview separately
 for project-wide duplication and advisory review.
 
@@ -267,6 +267,34 @@ duplicate settings fail the check. File selection follows the rules below.
 Very deep expression trees can exceed the visitor's 512-level recursion
 budget and produce an incomplete result. Configuration and rule names may
 change during the beta. [Compare results before upgrading](compatibility.md#upgrading-from-beta2-to-beta3).
+
+### Defer a finding
+
+In development builds after beta.4, copy the declaration location from
+a function finding and give a short reason from the project root.
+The location can include the column printed by `check`.
+
+```sh
+briarpatch defer src/Reader.php:12 "Required by the interface"
+```
+
+Briarpatch measures the current score and saves it as the ceiling for that
+symbol and rule in [a reviewed exception](ci.md#reviewed-exceptions).
+The decision follows the symbol if it moves. A higher score fails the check.
+If there is no `briarpatch.toml`, the command creates one with starter limits.
+Add `--dry-run` to preview exactly what would be written.
+
+- You can use a fully qualified name such as `'App\Reader::read'` in place of
+  the location. If several rules match, add `--rule parameters` or another
+  rule listed by the command.
+- Add `--until 2030-06-01` to bring the finding back at midnight UTC at the
+  start of that date. Omit the date to keep the ceiling indefinitely.
+- To undo a decision, remove its `[[exceptions]]` block. Repeating the
+  command never raises a ceiling or extends a date.
+
+Only uniquely named functions and methods qualify. Incomplete function
+scans and overlapping baseline entries prevent the write. Duplication
+and advisory review findings are outside this command's scope.
 
 ## Function health
 

@@ -289,6 +289,9 @@ impl Overview<'_> {
                 "  {} exception records · see check --report-only for status",
                 self.exceptions.len()
             )?;
+            for review in self.exceptions.iter().filter(|r| r.expired()) {
+                review.write(out)?;
+            }
         }
         if !config.exclude.is_empty() {
             writeln!(
