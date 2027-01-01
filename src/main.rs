@@ -24,6 +24,7 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
        briarpatch [--exclude PATH] --format json
        briarpatch explain <rule>
        briarpatch config show|validate
+       briarpatch config upgrade [--apply]
        briarpatch init [directory] [--dry-run] [--functions-only] [--exclude PATH]
        briarpatch audit [--base <revision>] [--format text|json]
        briarpatch check [directory] [--format text|json] [--report-only] [--baseline]

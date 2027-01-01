@@ -3992,3 +3992,108 @@ fn focused_hints_avoid_unsafe_paths_callbacks_and_same_line_matches() {
     assert!(review.contains("briarpatch explain function"));
     assert!(!review.contains("briarpatch defer"));
 }
+
+#[test]
+fn config_upgrade_previews_and_applies_only_missing_starter_options() {
+    let p = Project::new("upgrade");
+    let path = p.0.join("briarpatch.toml");
+    let original = "# Keep our limits\r\nmax_parameters=1\r\nmax_function_lines=70\r\nexclude=['build']\r\n[cognitive_priority]\r\nreview=31\r\n[[exceptions]]\r\nsymbol='read'\r\nrule='parameters'\r\nmax_score=2\r\nreason='Contract'";
+    p.write("briarpatch.toml", original);
+    p.write(
+        "a.php",
+        r"<?php
+        class A { function __construct(public int $x, public int $y) {} }
+        function read($a,$b) {}",
+    );
+    let show = || String::from_utf8(p.local(&["config", "show"], 0).stdout).unwrap();
+    let preview = || String::from_utf8(p.local(&["config", "upgrade"], 0).stdout).unwrap();
+    let apply = ["config", "upgrade", "--apply"];
+    assert!(show().contains("briarpatch config upgrade"));
+    let plan = preview();
+    assert!(plan.contains("5") && plan.contains("config upgrade --apply"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(p.json(1)["findings"].as_array().unwrap().len(), 1);
+    p.local(&apply, 0);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.ends_with(original));
+    assert!(!saved.replace("\r\n", "").contains('\n'));
+    for line in include_str!("../src/starter.toml")
+        .lines()
+        .filter(|l| l.starts_with("ignore_"))
+    {
+        assert!(saved.contains(line) && plan.contains(line));
+    }
+    assert_eq!(p.json(0)["exceptions"][0]["status"], "applied");
+    assert!(!show().contains("config upgrade"));
+    assert!(preview().contains("up to date"));
+    p.local(&apply, 0);
+    assert_eq!(fs::read_to_string(path).unwrap(), saved);
+}
+
+#[test]
+fn config_upgrade_respects_explicit_false_quoted_keys_and_disabled_rules() {
+    let p = Project::new("upgrade-choices");
+    let original = "max_parameters=0\nmax_duplicate_tokens=150\n'ignore_promoted_constructor_parameters' = false\n# ignore_laravel_migration_boilerplate = false\n";
+    p.write("briarpatch.toml", original);
+    p.local(&["config", "upgrade", "--apply"], 0);
+    let saved = fs::read_to_string(p.0.join("briarpatch.toml")).unwrap();
+    assert_eq!(
+        saved,
+        format!("ignore_laravel_migration_boilerplate = true\n\n{original}")
+    );
+    p.write(
+        "a.php",
+        "<?php class A { function __construct(public int $x) {} }",
+    );
+    assert_eq!(p.json(1)["findings"][0]["rule"], "parameters");
+}
+
+#[test]
+fn config_upgrade_refuses_missing_invalid_or_ambiguous_input() {
+    let p = Project::new("upgrade-invalid");
+    let apply = ["config", "upgrade", "--apply"];
+    p.local(&apply, 2);
+    let path = p.0.join("briarpatch.toml");
+    assert!(!path.exists());
+    for text in [
+        "# no limits",
+        "max_parameters=-1",
+        "max_parameters=2\nunknown=true",
+    ] {
+        p.write("briarpatch.toml", text);
+        p.local(&apply, 2);
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.local(&["config", "upgrade", "--apply", "extra"], 2);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "max_parameters=1");
+    #[cfg(unix)]
+    {
+        fs::rename(&path, p.0.join("other.toml")).unwrap();
+        std::os::unix::fs::symlink("other.toml", &path).unwrap();
+        p.local(&apply, 2);
+        assert_eq!(fs::read_to_string(path).unwrap(), "max_parameters=1");
+    }
+}
+
+#[test]
+fn config_upgrade_preserves_byte_order_mark_and_file_mode() {
+    let p = Project::new("upgrade-mode");
+    let path = p.0.join("briarpatch.toml");
+    p.write("briarpatch.toml", "\u{feff}max_parameters = 2\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    p.local(&["config", "upgrade", "--apply"], 0);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "\u{feff}ignore_promoted_constructor_parameters = true\n\nmax_parameters = 2\n"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+}

@@ -110,7 +110,7 @@ impl Config {
             .require_limits()
     }
 
-    fn require_limits(self) -> Result<Self, String> {
+    pub(crate) fn require_limits(self) -> Result<Self, String> {
         if self.max_duplicate_tokens.is_none()
             && self.limits().iter().all(|(_, limit)| limit.is_none())
         {

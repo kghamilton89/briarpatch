@@ -158,6 +158,9 @@ limits. Preview with `briarpatch init --dry-run`. If you want to adopt a
 function baseline before tackling duplication, use `briarpatch init --functions-only`.
 Neither variant overwrites your settings. Inspect the active limits with
 `briarpatch config show` and check your file with `briarpatch config validate`.
+Development builds after beta.4 can [preview new starter settings](docs/reference.md#upgrade-settings)
+with `briarpatch config upgrade`. Add `--apply` to save them.
+
 With beta.3, create
 `briarpatch.toml` manually. Pick the limits that matter
 to your team and omit the others. These are [suggested starting points](research/calibration/README.md).
