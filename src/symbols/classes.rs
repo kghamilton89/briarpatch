@@ -1,6 +1,7 @@
 //! An opt-in search for isolated declarations in application-owned directories.
 //! Every parsed PHP file can veto a candidate, including unreachable files.
 mod blade;
+mod public_methods;
 use super::{
     Kind,
     files::{Reason, Roots},
@@ -10,6 +11,7 @@ use crate::{
     composer,
     project::{self, Entry, Outcome},
 };
+pub use public_methods::Names as PublicNames;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use xxhash_rust::xxh3::xxh3_64;
@@ -103,6 +105,7 @@ pub struct Evidence {
     // Probe each pair of edge lengths once per class, even for thousands
     // of generated lookups with different prefixes of the same length.
     patterns: HashMap<(usize, usize), HashSet<NamePattern>>,
+    pub computed_callback: bool,
     pub dynamic_blockers: Blockers,
     pub container_calls: ContainerCalls,
     pub literal_query_reads: usize,
@@ -132,6 +135,7 @@ pub struct Review {
     pub uncertain: usize,
     pub candidates: usize,
     pub non_final: usize,
+    pub public_methods: PublicNames,
     pub test_only_references: Vec<TestReferences>,
     pub container_calls: ContainerCalls,
     pub framework_calls: usize,
@@ -173,6 +177,7 @@ pub struct ClassLocation {
 #[derive(Default)]
 struct References {
     other: HashSet<String>,
+    sole_construction: HashMap<String, bool>,
     test_declarations: HashSet<String>,
     tests: HashMap<String, Vec<TestSite>>,
 }
@@ -192,7 +197,11 @@ impl References {
                     .filter_map(|ty| ty.name.as_deref().map(str::to_ascii_lowercase)),
             );
         }
-        let mut record = |name: &str, line, column| {
+        let mut record = |name: &str, line, column, construction: bool| {
+            self.sole_construction
+                .entry(name.to_ascii_lowercase())
+                .and_modify(|sole| *sole = false)
+                .or_insert(construction && !entry.path.starts_with("tests"));
             let key = name.to_ascii_lowercase();
             if let Some(path) = &path {
                 if !self.other.contains(&key) {
@@ -210,12 +219,17 @@ impl References {
         };
         for reference in &file.class_references {
             if let Some(name) = &reference.name {
-                record(name, reference.line, reference.column);
+                record(
+                    name,
+                    reference.line,
+                    reference.column,
+                    matches!(reference.kind, super::ClassUse::New),
+                );
             }
         }
         for relation in file.types.iter().flat_map(|ty| &ty.relations) {
             if let Some(name) = &relation.name {
-                record(name, relation.line, relation.column);
+                record(name, relation.line, relation.column, false);
             }
         }
     }
@@ -351,6 +365,7 @@ impl Evidence {
                         }
                     }
                     selected |= entry.path.parent().is_some_and(|p| p.starts_with(dir));
+                    self.computed_callback |= public_methods::indirect(file);
                     referenced.record(entry, file, roots);
                 }
                 Outcome::Ignored(project::BLADE) if composer.requires_laravel => {}
@@ -422,6 +437,7 @@ impl Evidence {
                 .withheld
                 .push("dynamic class lookup could hide callers");
         }
+        review.public_methods = PublicNames::new(&self, !review.withheld.is_empty());
         for entry in entries {
             let Outcome::Parsed(file) = &entry.outcome else {
                 continue;
@@ -466,6 +482,17 @@ impl Evidence {
             if referenced.other.contains(&key) || referenced.tests.contains_key(&key) {
                 // Includes named and anonymous subclasses anywhere in the scan.
                 review.referenced += 1;
+                if referenced.other.contains(&key) {
+                    // One declaration and one explicit construction. Even an
+                    // additional import or a comment can close this gate.
+                    let direct = ty.is_final
+                        && referenced.sole_construction.get(&key) == Some(&true)
+                        && words.is_some_and(|w| w.total == 2)
+                        && !self.possible_target(name);
+                    review
+                        .public_methods
+                        .record(&self, &ty.methods, name, &path, direct);
+                }
                 if !gaps
                     && !referenced.test_declarations.contains(&key)
                     && words.is_some_and(|w| w.outside_tests == 1)

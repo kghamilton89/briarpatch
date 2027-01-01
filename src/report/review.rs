@@ -101,6 +101,51 @@ fn write_blockers(
     writeln!(out)
 }
 
+fn write_public_names(
+    out: &mut dyn Write,
+    names: &crate::symbols::classes::PublicNames,
+) -> io::Result<()> {
+    if names.examined > 0 {
+        writeln!(
+            out,
+            "  Public method names · other mentions {} · withheld {} · declaration alone {}",
+            names.other_mentions,
+            names.uncertain,
+            names.locations.len()
+        )?;
+        if names.uncertain > 0 {
+            for reason in &names.withheld {
+                writeln!(out, "    Public method locations withheld · {reason}")?;
+            }
+        }
+        if !names.locations.is_empty() {
+            writeln!(
+                out,
+                "    Name evidence only · verify external callers and registration."
+            )?;
+            for m in names.locations.iter().take(5) {
+                writeln!(
+                    out,
+                    "    {}::{} · {}:{}:{}",
+                    single_line(&m.class),
+                    single_line(&m.name),
+                    single_line(&m.path),
+                    m.line,
+                    m.column
+                )?;
+            }
+            if names.locations.len() > 5 {
+                writeln!(
+                    out,
+                    "    Showing 5 of {} names. Use --format json for all locations.",
+                    names.locations.len()
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn write_test_references(
     out: &mut dyn Write,
     rows: &[crate::symbols::classes::TestReferences],
@@ -242,6 +287,7 @@ impl Coverage<'_> {
                 )?;
             }
             write_test_references(out, &classes.test_only_references)?;
+            write_public_names(out, &classes.public_methods)?;
         }
         let u = &self.unreviewed;
         let types = u.classes + u.interfaces + u.traits + u.enums;

@@ -2956,3 +2956,83 @@ fn non_final_internal_classes_keep_subclass_and_indirect_use_evidence() {
     p.write("briarpatch.toml", "exclude=['external.php']");
     assert_eq!(review()["coverage"]["classes"]["uncertain"], 1);
 }
+
+#[test]
+fn public_method_evidence_is_opt_in_and_never_a_finding() {
+    let p = internal_project("public-method");
+    p.write(
+        "index.php",
+        r"<?php $rate = new \App\Internal\OldRate(); $rate->current();",
+    );
+    p.write(
+        "src/Internal/OldRate.php",
+        r"<?php namespace App\Internal;
+final class OldRate {
+    public function __construct() {}
+    public function current() {}
+    public function cost() {}
+    protected function helper() {}
+}",
+    );
+    let ordinary = p.local_json(&["review"], 0);
+    let report = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(ordinary["findings"], report["findings"]);
+    assert_eq!(report["coverage"]["unreviewed"]["public_methods"], 3);
+    let methods = &report["coverage"]["classes"]["public_methods"];
+    assert_eq!(methods["examined"], 2);
+    assert_eq!(methods["other_mentions"], 1);
+    assert_eq!(
+        methods["locations"],
+        serde_json::json!([{"class":r"App\Internal\OldRate","name":"cost","path":"src/Internal/OldRate.php","line":5,"column":21}])
+    );
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("OldRate::cost"));
+    assert!(text.contains("verify external callers"));
+}
+
+#[test]
+fn public_method_evidence_withholds_ambiguous_names() {
+    let p = internal_project("public-guards");
+    let review = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"]["public_methods"].clone();
+    assert_eq!(review()["examined"], 0);
+    p.write("index.php", r"<?php $x = new \App\Internal\OldRate();");
+    fs::create_dir(p.0.join("tests")).unwrap();
+    for caller in [
+        r"$x->CoSt();",
+        r"$unknown?->cost();",
+        r"$x->cost(...);",
+        r"return [$x,'cost'];",
+        r#"return [$x,"c\x6fst"];"#,
+        r"return [$x,'co'.'st'];",
+        r"$x->$method();",
+        r"get_class_methods($x);",
+        r"new ReflectionObject($x);",
+        r"array_map($cb, $xs);",
+        r#"register($x, "c\x6fst");"#,
+        r"// cost",
+        r"class Other { function cost() {} }",
+        r"register(\App\Internal\OldRate::class);",
+    ] {
+        p.write("tests/Caller.php", &format!("<?php {caller}"));
+        let m = review();
+        assert_eq!(m["locations"], serde_json::json!([]), "{caller} {m}");
+    }
+    p.write("tests/Caller.php", "<?php echo 1;");
+    p.write(
+        "index.php",
+        r"<?php use App\Internal\OldRate as R; $x = new R(); register(R::class);",
+    );
+    assert_eq!(review()["locations"], serde_json::json!([]));
+    p.write("index.php", r"<?php $x = new \App\Internal\OldRate();");
+    p.write("briarpatch.toml", "exclude=['tests/Caller.php']");
+    assert_eq!(review()["locations"], serde_json::json!([]));
+    p.write("briarpatch.toml", "");
+    assert_eq!(review()["locations"].as_array().unwrap().len(), 1);
+    p.write(
+        "src/Internal/OldRate.php",
+        r"<?php namespace App\Internal; class OldRate { public function cost() {} }",
+    );
+    assert_eq!(review()["locations"], serde_json::json!([]));
+    p.write("broken.php", "<?php if (");
+    assert!(p.local_json(CLASS_REVIEW, 2)["coverage"].is_null());
+}
