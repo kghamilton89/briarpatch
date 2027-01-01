@@ -598,7 +598,19 @@ impl Collector<'_> {
         // class name still uses the imports at the declaration site.
         let named_static =
             matches!(receiver, Receiver::Named { .. }) && matches!(operator, Operator::Scoped);
+        // Unpacking and partial applications do not describe a complete
+        // argument list. Keep the call for lookup without guessing its arity.
+        let arguments = args.iter().try_fold((0, 0), |(positional, named), arg| {
+            if !matches!(arg.kind, ArgKind::Value(_)) {
+                None
+            } else if arg.name.is_some() {
+                Some((positional, named + 1))
+            } else {
+                Some((positional + 1, named))
+            }
+        });
         Call {
+            arguments,
             container_candidate: None,
             this_context: if named_static {
                 self.named_call_context()

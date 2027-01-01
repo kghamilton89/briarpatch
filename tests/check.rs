@@ -4097,3 +4097,116 @@ fn config_upgrade_preserves_byte_order_mark_and_file_mode() {
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     }
 }
+
+#[test]
+fn parameter_usage_follows_the_method_location_across_files_and_filters() {
+    let p = Project::new("parameter-usage");
+    p.write("briarpatch.toml", "max_parameters=1\nmax_function_lines=0");
+    p.write(
+        "Service.php",
+        r"<?php
+class Service { public function send($a,$b=null,$c=null,$d=null) {} }
+class Other { public function send($a,$b) {} }",
+    );
+    p.write(
+        "Calls.php",
+        r"<?php
+function post(Service $s, Other $o, $unknown, $args) {
+    $s->send(1, b:2, c:3);
+    $s?->send(1, 2, d:4);
+    $s->send(...$args);
+    $ref = $s->send(...);
+    $unknown->send(1,2,3,4);
+    $o->send(a:1,b:2);
+}",
+    );
+    let j = p.local_json(&[], 0);
+    let groups = j["priorities"].as_array().unwrap();
+    let at = |line: u64| {
+        groups
+            .iter()
+            .find(|g| {
+                g["findings"].as_array().is_some_and(|ids| {
+                    ids.iter().any(|id| {
+                        let f = &j["findings"][id.as_u64().unwrap() as usize];
+                        f["path"] == "Service.php" && f["line"] == line
+                    })
+                })
+            })
+            .unwrap()
+    };
+    let usage = &at(2)["parameter_usage"];
+    assert_eq!(usage["calls"], 2);
+    assert_eq!(usage["positional"], serde_json::json!({"min":1,"max":2}));
+    assert_eq!(usage["named"], serde_json::json!({"min":1,"max":2}));
+    assert_eq!(usage["example"]["path"], "Calls.php");
+    assert_eq!(usage["example"]["line"], 4);
+    let other = &at(3)["parameter_usage"];
+    assert_eq!(other["calls"], 1);
+    assert_eq!(other["positional"]["max"], 0);
+    let text =
+        String::from_utf8(p.local(&["--path", "Service.php", "--verbose"], 0).stdout).unwrap();
+    assert!(
+        text.contains("2 linked calls · 1–2 positional · 1–2 named"),
+        "{text}"
+    );
+    assert!(text.contains("Calls.php:4"));
+    let length = p.local(&["--rule", "function-lines"], 0);
+    assert!(!String::from_utf8_lossy(&length.stdout).contains("linked call"));
+    let excluded = p.local_json(&["--exclude", "Calls.php"], 0);
+    assert!(
+        excluded["priorities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g.get("parameter_usage").is_none())
+    );
+    assert_eq!(p.json(1)["findings"], j["findings"]);
+}
+
+#[test]
+fn parameter_usage_excludes_ambiguous_calls_and_first_class_callables() {
+    let p = Project::new("argument-controls");
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.write(
+        "a.php",
+        r"<?php
+class A { public static function send($a=null,$b=null) {} }
+class B extends A {}
+B::send();
+B::send(1,2);
+A::send(...);
+A::send(...$args);",
+    );
+    let usage = || p.local_json(&[], 0)["priorities"][0]["parameter_usage"].clone();
+    let linked = usage();
+    assert_eq!(linked["calls"], 2);
+    assert_eq!(linked["positional"], serde_json::json!({"min":0,"max":2}));
+    assert_eq!(linked["named"]["max"], 0);
+    p.write("b.php", "<?php class B {}");
+    assert!(usage().is_null());
+}
+
+#[test]
+fn parameter_usage_keeps_test_and_fixture_calls_out_of_project_ranges() {
+    let p = Project::new("usage-scope");
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.write(
+        "Api.php",
+        "<?php class Api { public static function fetch($a=null,$b=null) {} }",
+    );
+    p.write("App.php", "<?php Api::fetch(1, b:2);");
+    fs::create_dir_all(p.0.join("package/tests")).unwrap();
+    fs::create_dir_all(p.0.join("Fixtures")).unwrap();
+    p.write("package/tests/a.php", "<?php Api::fetch();");
+    p.write("Fixtures/b.php", "<?php Api::fetch(1,2);");
+    p.write("ApiTest.php",r"<?php class ApiTest extends \PHPUnit\Framework\TestCase { function testApi() { Api::fetch(a:1,b:2); } }");
+    let usage = || p.local_json(&[], 0)["priorities"][0]["parameter_usage"].clone();
+    let summary = usage();
+    assert_eq!(summary["calls"], 1);
+    assert_eq!(summary["positional"], serde_json::json!({"min":1,"max":1}));
+    assert_eq!(summary["named"], serde_json::json!({"min":1,"max":1}));
+    assert_eq!(summary["example"]["path"], "App.php");
+    p.write("App.php", "<?php");
+    assert!(usage().is_null());
+}
