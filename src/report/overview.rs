@@ -24,7 +24,7 @@ struct Overview<'a> {
     configuration: &'static str,
     settings: Option<&'a Config>,
     start_here: Option<usize>,
-    priorities: Vec<Group>,
+    priorities: Vec<Group<'a>>,
     findings: &'a [Violation],
     exceptions: &'a [super::exceptions::Review],
     review: ReviewJson<'a>,
@@ -334,16 +334,39 @@ impl Overview<'_> {
                 match g {
                     Group::Findings {
                         findings: ids,
+                        shared_block,
                         cognitive_priority,
                         primary_copy,
                         related_duplication,
                         source,
                         ..
                     } => {
-                        let f = &self.findings[ids[0]];
-                        let (path, line) = location(f, *primary_copy);
+                        let (f, selected) = match shared_block {
+                            Some(shared) => (shared.block, shared.primary_copy),
+                            None => (&self.findings[ids[0]], *primary_copy),
+                        };
+                        let (path, line) = location(f, selected);
                         let name = display_name(f);
                         writeln!(out, "{bold}{name}{reset}  {}:{line}", single_line(path))?;
+                        if shared_block.is_some() {
+                            writeln!(
+                                out,
+                                "      {} shared tokens · {} longer match{}{}",
+                                f.score,
+                                ids.len(),
+                                if ids.len() == 1 { "" } else { "es" },
+                                source.label()
+                            )?;
+                            if options.verbose {
+                                f.write_text(out)?;
+                                for &j in ids {
+                                    self.findings[j].write_text(out)?;
+                                }
+                            } else {
+                                writeln!(out, "      ↳ Use --verbose for all locations")?;
+                            }
+                            continue;
+                        }
                         let scores = ids
                             .iter()
                             .map(|&j| {

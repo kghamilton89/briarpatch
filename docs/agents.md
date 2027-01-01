@@ -69,6 +69,12 @@ for group in report["priorities"][:5]:
     if "review" in group:
         print(report["review"]["findings"][group["review"]])
     else:
+        if "shared_block" in group:
+            block = group["shared_block"]
+            print("Shared tokens", block["score"], "copies", len(block["evidence"]))
+            for copy in block["evidence"]:
+                print(copy["path"], copy["line"], copy["end_line"])
+            continue
         if "cognitive_priority" in group:
             print("Cognitive priority", group["cognitive_priority"])
         if "enclosing_symbol" in group:
@@ -83,6 +89,10 @@ for group in report["priorities"][:5]:
             at = item["evidence"][group["primary_copy"]] if "primary_copy" in group else item
             print(at["path"], at["line"], item["rule"], item["score"], item["limit"])
 ```
+
+For [shared duplicates](reference.md#shared-duplicate-blocks), compare the
+common range across copies. Inspect the longer individual matches in
+`findings` before deciding how much code could be shared.
 
 In development builds after beta.4, [cognitive priority](reference.md#cognitive-priority)
 guides reading order. Even a critical score needs judgement before editing.
