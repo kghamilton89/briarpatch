@@ -27,6 +27,7 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
        briarpatch init [directory] [--dry-run] [--functions-only] [--exclude PATH]
        briarpatch audit [--base <revision>] [--format text|json]
        briarpatch check [directory] [--format text|json] [--report-only] [--baseline]
+       briarpatch defer <file:line|symbol> <reason> [--rule RULE] [--until YYYY-MM-DD] [--dry-run]
        briarpatch baseline [directory]
        briarpatch review [directory] [--with-vendor] [--internal-classes DIR] [--format text|json] [--json-report <file>]
        briarpatch parse <directory> [--list|--symbols|--private-methods]
@@ -44,6 +45,7 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
   check              Apply the limits configured in briarpatch.toml
   review             Review missing method references and possibly unused code
   parse              Inspect discovery, parsing and optional type relationships
+  defer              Record one reviewed score in briarpatch.toml
   baseline           Record current violations in a new briarpatch.baseline.json
   --baseline         Check for new or worsened violations against that file
   --format           Choose text (default) or JSON for scans, checks, audits and reviews
@@ -68,6 +70,12 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [] => overview(&args),
         [flag, ..] if flag.as_encoded_bytes().starts_with(b"-") => overview(&args),
+        [command, options @ ..] if command == "defer" => {
+            match report::defer::run(Path::new("."), options) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => cli::fail(&e),
+            }
+        }
         [command, options @ ..] if command == "audit" => audit(options),
         [command, args @ ..] if command == "init" || command == "baseline" => {
             let (root, options) = directory(args);

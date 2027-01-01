@@ -42,6 +42,15 @@ impl From<&Violation> for Allowance {
 
 type Index = BTreeMap<(String, String), Allowance>;
 
+pub(super) fn validate_existing(root: &Path, exceptions: &[Exception]) -> Result<(), String> {
+    match fs::symlink_metadata(root.join(FILE)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        _ => load(root, exceptions)
+            .map(|_| ())
+            .map_err(|e| format!("{FILE}: {e}")),
+    }
+}
+
 fn load(root: &Path, exceptions: &[Exception]) -> Result<Index, String> {
     let path = root.join(FILE);
     if !fs::symlink_metadata(&path)

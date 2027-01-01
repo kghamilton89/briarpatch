@@ -244,6 +244,11 @@ The check never rewrites ceilings automatically.
 
 ## Reviewed exceptions
 
+In development builds after beta.4, [defer a finding](reference.md#defer-a-finding)
+to fill in the table below automatically. An optional `until = "2030-06-01"`
+restores enforcement at the start of that day in UTC. Upgrade CI before
+adding this field because beta.4 rejects unknown settings.
+
 Use an exception when a specific design is worth keeping. For example, a
 reader may need to implement an existing interface. Put all project limits
 first and append one `[[exceptions]]` table per decision in `briarpatch.toml`.
@@ -285,6 +290,7 @@ contains the configured fields and its status.
 | Status | Effect |
 | --- | --- |
 | `applied` | One declaration exceeded the project limit within the approved ceiling. JSON preserves its location, score and evidence in `finding`. |
+| `expired` | The date has arrived and the violation remains active, even in an audit with no score increase. |
 | `exceeded` | The score exceeds the ceiling. The violation remains in `findings`. |
 | `ambiguous` | Multiple declarations share the name. All violations remain active, even if only one declaration exceeded the limit. |
 | `stale` | No matching violation exists. Check for a removed or renamed symbol, an improved score or a disabled rule. |

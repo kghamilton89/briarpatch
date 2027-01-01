@@ -13,6 +13,10 @@ composer require --dev briarpatch/briarpatch:@beta
 vendor/bin/briarpatch --format json
 ```
 
+For read-only reviews, leave project settings unchanged. Development builds
+after beta.4 support [`defer --dry-run`](reference.md#defer-a-finding)
+to preview an exception when a developer asks for one.
+
 ## Class review
 
 In development builds after beta.4, use [internal class review](reference.md#review-internal-classes)

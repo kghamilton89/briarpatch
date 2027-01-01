@@ -209,7 +209,12 @@ briarpatch check . --baseline
 When you shorten a function, lower its [recorded limit](docs/ci.md#baselines)
 to keep the improvement. When splitting a function would make it harder to
 read, [record an exception](docs/ci.md#reviewed-exceptions) with a reason
-and a limit for that function.
+and a limit for that function. Development builds after beta.4 can
+[save the current score](docs/reference.md#defer-a-finding) in one step.
+
+```sh
+briarpatch defer src/Reader.php:12 "Required by the interface"
+```
 
 ### Duplication
 
