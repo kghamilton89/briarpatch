@@ -21,15 +21,17 @@ pub(super) fn check(
     config: &Config,
     source: &str,
     declarations: Option<&mut Declarations>,
+    route_blocks: &mut std::collections::HashSet<Location>,
 ) -> Result<(Vec<Finding>, TokenRanges, usize), Diagnostic> {
     let mut visitor = Branches {
         map,
         config,
         source,
         declarations,
+        route_blocks,
         ranges: TokenRanges {
             code_end: source.len(),
-            imports: Vec::new(),
+            separators: Vec::new(),
         },
         findings: Vec::new(),
         checked: 0,
@@ -63,6 +65,7 @@ struct Branches<'a> {
     config: &'a Config,
     source: &'a str,
     declarations: Option<&'a mut Declarations>,
+    route_blocks: &'a mut std::collections::HashSet<Location>,
     ranges: TokenRanges,
     findings: Vec<Finding>,
     checked: usize,
@@ -364,6 +367,15 @@ impl Branches<'_> {
                 return self.class_scope(None, |v| visitor::walk_expr(v, expr));
             }
             ExprKind::Closure(f) => {
+                if self.config.max_function_lines.is_some()
+                    && !f.body.stmts.is_empty()
+                    && f.body.stmts.iter().all(|stmt| {
+                        matches!(&stmt.kind,
+                        StmtKind::Expression(e) if super::types::route_registration(&self.names, e))
+                    })
+                {
+                    self.route_blocks.insert(self.location(expr.span));
+                }
                 return self.function(
                     "{closure}",
                     expr.span,
@@ -407,7 +419,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
         self.names.observe_stmt(stmt);
         let kind = match &stmt.kind {
             StmtKind::Use(_) if self.config.max_duplicate_tokens.is_some() => {
-                self.ranges.imports.push(stmt.span);
+                self.ranges.separators.push(stmt.span);
                 return ControlFlow::Continue(());
             }
             StmtKind::HaltCompiler(data) => {

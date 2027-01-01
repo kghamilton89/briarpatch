@@ -180,7 +180,9 @@ finish the scan, it still reports an error. See [what each rule counts](docs/ref
 
 Development builds after beta.4 adjust the suggested settings for
 [nested callables](docs/reference.md#nested-callables) and property-only
-constructors. Existing configuration files keep their scoring. You can also
+constructors. They also skip length for [Laravel registration blocks and migration methods](docs/reference.md#laravel-registrations-and-migrations)
+and skip duplication inside recognised migration methods.
+Existing configuration files keep their scoring. You can also
 [exclude paths from one rule](docs/reference.md#exclude-paths-from-one-rule)
 without removing those files from the scan.
 

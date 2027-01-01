@@ -16,6 +16,12 @@ pub struct Config {
     pub ignore_promoted_constructor_parameters: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_nested_callable_lines: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_promoted_constructor_lines: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_route_registration_lines: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_laravel_migration_boilerplate: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_from_function_lines: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -301,15 +307,20 @@ pub fn check_function(
         metrics.cognitive.iter().map(Decision::points).sum(),
         Evidence::Cognitive(metrics.cognitive),
     );
-    check(
-        "function-lines",
-        config.max_function_lines,
-        u64::from(metrics.last_line - location.0 + 1 - metrics.nested_lines),
-        Evidence::Lines {
-            last: metrics.last_line,
-            nested_lines: metrics.nested_lines,
-        },
-    );
+    if !(config.ignore_promoted_constructor_lines
+        && metrics.simple_promoted_constructor
+        && metrics.parameters > 0)
+    {
+        check(
+            "function-lines",
+            config.max_function_lines,
+            u64::from(metrics.last_line - location.0 + 1 - metrics.nested_lines),
+            Evidence::Lines {
+                last: metrics.last_line,
+                nested_lines: metrics.nested_lines,
+            },
+        );
+    }
     if !(config.ignore_promoted_constructor_parameters && metrics.simple_promoted_constructor) {
         check(
             "parameters",

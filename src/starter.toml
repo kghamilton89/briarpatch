@@ -6,6 +6,10 @@ max_nesting = 4
 max_parameters = 7
 ignore_promoted_constructor_parameters = true
 ignore_nested_callable_lines = true
+ignore_promoted_constructor_lines = true
+ignore_route_registration_lines = true
+# Skip length and duplication for Laravel migration up/down methods.
+ignore_laravel_migration_boilerplate = true
 
-# Duplication covers the entire project even with a function baseline.
+# Duplication covers the configured scope even with a function baseline.
 max_duplicate_tokens = 99

@@ -106,9 +106,10 @@ For example, with both limits set to 2, three nested conditions score 6
 for cognitive complexity and 4 for paths. They rank ahead of a flat guard
 scoring 3 and 12 respectively. Both scores remain visible and enforceable.
 
-In development builds after beta.4, a closure whose statements all register
-routes through the resolved Laravel Route facade ranks alongside tests when
-length is its only finding. This recognises common HTTP verbs, groups and
+In development builds after beta.4, [starter settings](#laravel-registrations-and-migrations)
+skip length for closures that only register Laravel routes. When length
+checking is enabled for them, they rank alongside tests if length is
+their only finding. This recognises common HTTP verbs, groups and
 chained modifiers such as `name`. A handler in the same file keeps its own
 score and priority. The filename alone never lowers priority.
 
@@ -323,17 +324,44 @@ ordinary functions and skip constructors that only declare properties.
 ```toml
 max_parameters = 7
 ignore_promoted_constructor_parameters = true
+ignore_promoted_constructor_lines = true
 ```
 
-Development builds after beta.4 enable this option in suggested settings and
-new `init` files. Existing configurations that omit the key still count all
-parameters. With this option, Briarpatch skips the
-parameter check only when the constructor body is empty apart from comments
+Development builds after beta.4 enable both options in suggested settings
+and new `init` files. Existing configurations can opt into each separately.
+These skip the parameter and length checks respectively when the constructor
+has at least one parameter, the body is empty apart from comments
 and every parameter declares a property without hooks or references.
 This applies to any class, including services that store their dependencies.
 One ordinary parameter or a call to `parent::__construct()` restores the
 full count. All other rules still apply. Review any baseline entries or
 exceptions that become stale after enabling the option.
+
+### Laravel registrations and migrations
+
+Development builds after beta.4 use these top-level options in suggested
+settings and new `init` files. Existing projects keep their current checks
+unless they enable the options. Use `briarpatch config show` to see them.
+
+```toml
+ignore_route_registration_lines = true
+ignore_laravel_migration_boilerplate = true
+```
+
+- The first option skips length for nonempty closures consisting entirely
+  of recognised registrations on `Illuminate\Support\Facades\Route`, including
+  aliases. An extra statement or an unknown chain keeps the length check.
+  Handler closures are checked separately. No routes directory is excluded.
+- The second skips length and duplicate matching for parameterless `up` and
+  `down` methods of a directly returned anonymous class extending
+  `Illuminate\Database\Migrations\Migration`. Its file must be directly inside
+  `database/migrations`, including in a nested application. Duplicate matches
+  cannot span a skipped method. The method body, including nested callbacks,
+  is outside duplication scope. Helper methods remain in scope. To exclude
+  the whole directory from a rule, use [path exclusions](#exclude-paths-from-one-rule).
+
+Both options retain complexity, nesting, parsing and caller evidence.
+Check for stale baselines and exceptions when adopting these settings.
 
 ### Counting cyclomatic decisions
 

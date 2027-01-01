@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 pub(super) struct TokenRanges {
     pub code_end: usize,
-    pub imports: Vec<Span>,
+    pub separators: Vec<Span>,
 }
 
 /// IDs are local to one scan. Hash table lookups compare both the token
@@ -32,20 +32,18 @@ impl Dictionary {
     ) -> Result<Vec<Token>, Diagnostic> {
         let mut lexer = Lexer::new(&source[..ranges.code_end]);
         let mut tokens = Vec::new();
-        let mut imports = ranges.imports.into_iter().peekable();
-        let mut import_end = 0;
+        let mut separators = ranges.separators.into_iter().peekable();
+        let mut skip_end = 0;
         loop {
             let token = lexer.next_token();
             let id = match token.kind {
                 TokenKind::Eof => break,
                 TokenKind::InlineHtml | TokenKind::CloseTag => continue,
-                _ if token.span.start < import_end => continue,
-                // Only namespace imports have statement spans here. A unique
-                // separator stops a match from joining code across the import.
-                TokenKind::Use
-                    if let Some(span) = imports.next_if(|s| s.start == token.span.start) =>
-                {
-                    import_end = span.end;
+                _ if token.span.start < skip_end => continue,
+                // A unique separator prevents matches across an import or
+                // ignored migration method. Other tokens remain in scope.
+                _ if let Some(span) = separators.next_if(|s| s.start == token.span.start) => {
+                    skip_end = span.end;
                     self.separator()
                 }
                 TokenKind::OpenTag => self.separator(),
