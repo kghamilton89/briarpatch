@@ -592,7 +592,16 @@ A custom scope, `when()`, or an arbitrary model’s `query()` leaves the
 receiver uncertain. A local subclass, replacement or mock such as
 `DB::swap($custom)` or `DB::shouldReceive('table')` can invalidate facade
 matches across the scan, including when it appears in a test.
-`lookup_blockers.database_override` counts the affected query reads.
+`lookup_blockers.database_override` counts the reads still unresolved.
+
+If all database overrides are recognised test mocks, a query with an
+explicit column list such as `get(['items.id', 'name'])` counts as a
+bounded lookup. Review checks the decoded names for possible references.
+A variable column list still blocks findings. The mock must be a direct
+facade call in a public `test*` instance method of a recognised `*Test`
+case with a development-only Composer PSR-4 match. A `tests/` directory
+alone is insufficient. Test callers still count as usage evidence.
+
 Runtime configuration can still change the database service outside the
 scanned code.
 

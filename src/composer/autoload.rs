@@ -16,6 +16,24 @@ pub(super) struct Report {
 }
 
 impl super::Evidence {
+    pub fn development_only_class(&self, name: &str, file: &str) -> bool {
+        // Eager files and binaries are checked separately as project roots.
+        !self.production_psr0
+            && matches!(self.psr4.as_ref().and_then(|map| map.get(name)),
+            Some(super::Lookup {
+                production: super::Selection::Unmapped,
+                development: Some(super::Selection::Matched { path, .. }),
+            }) if path == file)
+            && !self.autoload.as_ref().is_some_and(|report| {
+                report.production.classmap.contains_key(name)
+                    || report
+                        .production
+                        .sources
+                        .iter()
+                        .any(|source| !matches!(source.status, Status::Matched | Status::NotFound))
+            })
+    }
+
     pub fn binaries(&self) -> impl Iterator<Item = &str> {
         self.composer_bin.iter().filter_map(Source::matched)
     }

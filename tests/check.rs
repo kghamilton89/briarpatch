@@ -2610,3 +2610,114 @@ fn query_reads_require_an_unbroken_builder_chain() {
     assert_eq!(c["lookup_blockers"]["unconfirmed_framework"], 1);
     assert_eq!(c["candidates"], 0);
 }
+
+#[test]
+fn development_mocks_only_bound_literal_query_columns() {
+    let p = laravel_internal("dev-query-mock");
+    fs::create_dir(p.0.join("tests")).unwrap();
+    let manifest = r#"{"type":"project","require":{"laravel/framework":"^13"},"autoload":{"psr-4":{"App\\":"src/"}},"autoload-dev":{"psr-4":{"Tests\\":"tests/"}}}"#;
+    p.write("composer.json", manifest);
+    let test = r"<?php namespace Tests; use Illuminate\Support\Facades\DB as Store;
+        class ReadTest extends \PHPUnit\Framework\TestCase {
+            public function testRead(){ Store::swap($mock); }
+        }";
+    let review = |columns: &str| {
+        p.write("read.php", &format!(r"<?php \Illuminate\Support\Facades\DB::table('items')->whereNull('deleted')->get({columns});"));
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone()
+    };
+    p.write("tests/ReadTest.php", test);
+    for columns in ["['id']", "['items.id','name']"] {
+        let c = review(columns);
+        assert_eq!(c["candidates"], 1, "{c}");
+        assert_eq!(c["container_calls"]["bounded"], 1);
+        assert_eq!(c["framework_calls"], 0);
+    }
+    for columns in [
+        "$cols",
+        "[$name]",
+        "['id', ...$rest]",
+        "['key'=>'id']",
+        "['*']",
+        "['App\\\\Internal\\\\OldRate']",
+        "[]",
+    ] {
+        let c = review(columns);
+        assert_eq!(
+            c["lookup_blockers"]["database_override"], 1,
+            "{columns}: {c}"
+        );
+        assert_eq!(c["candidates"], 0);
+    }
+    assert_eq!(review(r#"["Old\x52ate"]"#)["candidates"], 0);
+    p.write(
+        "tests/ReadTest.php",
+        &test.replace(
+            "Store::swap($mock);",
+            r"Store::shouldReceive('connection'); new \App\Internal\OldRate();",
+        ),
+    );
+    let c = review("['id']");
+    assert_eq!(c["referenced"], 1);
+    assert_eq!(c["container_calls"]["unresolved"], 0);
+    for other in [
+        test.replace("testRead", "helper"),
+        test.replace("Store::swap($mock)", "Store::extend('custom',$callback)"),
+        test.replace(
+            "Store::swap($mock)",
+            "register(function(){Store::swap($mock);})",
+        ),
+        test.replace("extends \\PHPUnit\\Framework\\TestCase", ""),
+        format!("{test} Store::swap($mock);"),
+    ] {
+        p.write("tests/ReadTest.php", &other);
+        assert_eq!(
+            review("['id']")["lookup_blockers"]["database_override"],
+            1,
+            "{other}"
+        );
+    }
+    p.write("tests/ReadTest.php", test);
+    p.write(
+        "override.php",
+        r"<?php \Illuminate\Support\Facades\DB::swap($other);",
+    );
+    assert_eq!(review("['id']")["candidates"], 0);
+    p.write(
+        "override.php",
+        r"<?php class Custom extends \Illuminate\Database\Query\Builder {}",
+    );
+    assert_eq!(review("['id']")["candidates"], 0);
+    p.write("override.php", "<?php");
+    p.write(
+        "second.php",
+        r"<?php \Illuminate\Support\Facades\DB::query()->from('items')->get($columns);",
+    );
+    let c = review("['id']");
+    assert_eq!(c["lookup_blockers"]["database_override"], 1);
+    assert_eq!(c["container_calls"]["bounded"], 1);
+    assert_eq!(c["candidates"], 0);
+    p.write("second.php", "<?php");
+    p.write(
+        "z.php",
+        r"<?php \Illuminate\Support\Facades\DB::swap($custom);",
+    );
+    assert_eq!(review("['id']")["candidates"], 0);
+    p.write("z.php", "<?php");
+    for extra in [
+        r#""classmap":["tests/"]"#,
+        r#""classmap":["tests/?eadTest.php"]"#,
+        r#""files":["tests/ReadTest.php"]"#,
+        r#""psr-0":{"Tests\\":"tests/"}"#,
+    ] {
+        p.write(
+            "composer.json",
+            &manifest.replacen(r#""psr-4":"#, &format!(r#"{extra},"psr-4":"#), 1),
+        );
+        assert_eq!(review("['id']")["candidates"], 0, "{extra}");
+    }
+    p.write(
+        "composer.json",
+        &manifest.replace(r#""App\\":"src/""#, r#""App\\":"src/","Tests\\":"tests/""#),
+    );
+    assert_eq!(review("['id']")["candidates"], 0);
+}

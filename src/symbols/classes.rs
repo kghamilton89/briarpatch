@@ -42,6 +42,51 @@ fn replaces_database(call: &super::methods::Call) -> bool {
     }
 }
 
+// A test can exercise production queries while a mock is active. Only
+// narrow the argument evidence, never assume that the mock is isolated.
+fn test_mock(
+    call: &super::methods::Call,
+    file: &crate::parser::Parsed,
+    path: &str,
+    composer: &composer::Evidence,
+) -> bool {
+    use super::methods::{Receiver, ThisContext, Visibility};
+    let [ty] = file.types.as_slice() else {
+        return false;
+    };
+    let Some(name) = ty.name.as_deref() else {
+        return false;
+    };
+    call.direct_method
+        && matches!(&call.receiver, Receiver::Named { name } if name.eq_ignore_ascii_case(DB_FACADE))
+        && call.name.as_deref().is_some_and(|method| {
+            ["swap", "shouldReceive", "partialMock", "spy"]
+                .iter()
+                .any(|m| method.eq_ignore_ascii_case(m))
+        })
+        && matches!(&call.this_context, ThisContext::Instance(owner) if owner.eq_ignore_ascii_case(name))
+        && ty.kind == Kind::Class
+        && name.ends_with("Test")
+        && ty.relations.iter().any(|r| {
+            matches!(r.kind, super::Link::Extends)
+                && matches!(
+                    r.name.as_deref(),
+                    Some(
+                        r"PHPUnit\Framework\TestCase"
+                            | r"Tests\TestCase"
+                            | r"Illuminate\Foundation\Testing\TestCase"
+                    )
+                )
+        })
+        && ty.methods.iter().any(|m| {
+            Some((m.line, m.column)) == call.caller
+                && m.visibility == Visibility::Public
+                && !m.is_static
+                && m.name.starts_with("test")
+        })
+        && composer.development_only_class(name, path)
+}
+
 pub type Blockers = BTreeMap<&'static str, usize>;
 
 #[derive(Default)]
@@ -54,6 +99,7 @@ pub struct Evidence {
     patterns: HashMap<(usize, usize), HashSet<NamePattern>>,
     pub dynamic_blockers: Blockers,
     pub container_calls: ContainerCalls,
+    pub literal_query_reads: usize,
     pub framework: HashMap<String, usize>,
     pub known_callable_calls: usize,
     blade: BladeTemplates,
@@ -187,15 +233,21 @@ impl Evidence {
         let mut referenced = HashSet::new();
         let mut selected = false;
         let mut shadowed = HashSet::new();
+        let mut test_override = false;
         let mut gaps = false;
         for entry in entries {
             match &entry.outcome {
                 Outcome::Parsed(file) => {
-                    if self.framework.contains_key(DB_FACADE)
-                        && !shadowed.contains(DB_FACADE)
-                        && file.calls.iter().any(replaces_database)
-                    {
-                        shadowed.insert(DB_FACADE.to_owned());
+                    if self.framework.contains_key(DB_FACADE) && !shadowed.contains(DB_FACADE) {
+                        for call in file.calls.iter().filter(|call| replaces_database(call)) {
+                            let path = project::relative_path(&entry.path);
+                            if roots.contains_key(&path) || !test_mock(call, file, &path, composer)
+                            {
+                                shadowed.insert(DB_FACADE.to_owned());
+                                break;
+                            }
+                            test_override = true;
+                        }
                     }
                     for ty in &file.types {
                         // A local definition or subclass may change the framework contract.
@@ -268,7 +320,15 @@ impl Evidence {
                 && (!name.starts_with("filament\\") || composer.requires_filament)
                 && !shadowed.contains(name)
             {
-                review.framework_calls += count;
+                if name == DB_FACADE && test_override {
+                    self.container_calls.bounded += self.literal_query_reads;
+                    let unresolved = count - self.literal_query_reads;
+                    if unresolved > 0 {
+                        self.lookup_blockers.insert("database_override", unresolved);
+                    }
+                } else {
+                    review.framework_calls += count;
+                }
             } else {
                 let reason = if name == DB_FACADE && shadowed.contains(name) {
                     "database_override"
