@@ -62,6 +62,8 @@ pub enum Analysis<'a> {
 #[derive(Default)]
 pub struct Parsed {
     pub php_command: bool,
+    pub checked: usize,
+    pub lines: usize,
     pub findings: Vec<Finding>,
     pub tokens: Vec<Token>,
     pub types: Vec<crate::symbols::Declaration>,
@@ -148,7 +150,7 @@ impl<'a> Parser<'a> {
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
-        let (findings, ranges) =
+        let (findings, ranges, checked) =
             branches::check(&result.program, &map, config, source, declarations)?;
         let tokens = if config.max_duplicate_tokens.is_some() {
             self.dictionary.tokenize(source, &map, ranges)?
@@ -156,6 +158,13 @@ impl<'a> Parser<'a> {
             Vec::new()
         };
         Ok(Parsed {
+            checked,
+            lines: if matches!(self.analysis, Analysis::Combined(..)) {
+                bytes.iter().filter(|&&b| b == b'\n').count()
+                    + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n"))
+            } else {
+                0
+            },
             findings,
             tokens,
             ..file

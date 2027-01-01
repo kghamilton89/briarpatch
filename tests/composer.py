@@ -57,7 +57,17 @@ def first_run(binary, root, version):
             or overview["review"]["findings"][0]["name"] != "demo"
             or set(root.iterdir()) != initial):
         raise RuntimeError(f"Unexpected first run: {overview}")
+    if overview["priorities"] != [{"findings": [0]}, {"review": 0}]:
+        raise RuntimeError("The Composer command lost the ranked overview")
+    if "Parameters 8/7" not in run("--rule", "parameters", "--top", "1"):
+        raise RuntimeError("The Composer command lost filtered scores")
+    run("explain", "parameters")
+    run("config", "show")
+    preview = run("init", "--dry-run")
     run("init")
+    if (root / "briarpatch.toml").read_text() != preview:
+        raise RuntimeError("The installed settings differ from the preview")
+    run("config", "validate")
     run("init", expected=2)
     run("check", expected=1)
     run("baseline")

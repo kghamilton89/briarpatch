@@ -41,6 +41,10 @@ pub struct Report {
     status: Status,
     #[serde(skip)]
     dependency_types: usize,
+    #[serde(skip)]
+    checked: usize,
+    #[serde(skip)]
+    lines: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     audit: Option<baseline::Audit>,
     parsed: usize,
@@ -308,6 +312,8 @@ impl Report {
     pub fn from_scan(entries: Vec<Entry>, duplicate_limit: Option<u32>) -> Self {
         let mut tokens = Vec::new();
         let mut files = Vec::new();
+        let mut checked = 0;
+        let mut lines = 0;
         let mut parsed = 0;
         let mut ignored = 0;
         let mut findings = Vec::new();
@@ -320,6 +326,8 @@ impl Report {
                         files.push((tokens.len(), relative_path(&entry.path)));
                         tokens.extend(file_tokens);
                     }
+                    checked += file.checked;
+                    lines += file.lines;
                     parsed += 1;
                     if !items.is_empty() {
                         let path = relative_path(&entry.path);
@@ -358,6 +366,8 @@ impl Report {
             schema_version: 1,
             status,
             dependency_types: 0,
+            checked,
+            lines,
             audit: None,
             parsed,
             ignored,
@@ -376,6 +386,13 @@ impl Report {
             baseline: None,
             exceptions: Vec::new(),
         }
+    }
+
+    pub fn duplicate_count(&self) -> usize {
+        self.findings
+            .iter()
+            .filter(|f| f.rule == "duplication")
+            .count()
     }
 
     pub fn exit_code(&self, mode: Mode) -> ExitCode {
@@ -435,7 +452,29 @@ impl Report {
             review.write(out)?;
         }
         if let Format::Text = format {
-            writeln!(out, "Violations: {}", self.findings.len())?;
+            if self.errors.is_empty() || !self.findings.is_empty() {
+                writeln!(out, "Violations: {}", self.findings.len())?;
+            }
+            if !self.errors.is_empty() {
+                let hint = match self.errors[0].path.as_str() {
+                    "Git base" => {
+                        "Run audit inside a Git checkout. Use --base with a local commit or run briarpatch for an overview."
+                    }
+                    "briarpatch.toml" if self.errors[0].message == "missing briarpatch.toml" => {
+                        "Run briarpatch for a read-only overview or briarpatch init to create limits."
+                    }
+                    "briarpatch.toml" => {
+                        "Run briarpatch config validate in the project directory and fix the settings."
+                    }
+                    "briarpatch.baseline.json" => {
+                        "Check the saved baseline. Run briarpatch baseline only when adopting a new baseline."
+                    }
+                    _ => {
+                        "Check the directory and inspect the selected files with briarpatch parse . --list."
+                    }
+                };
+                eprintln!("Incomplete scan. {hint}\n{}", crate::cli::GUIDE);
+            }
         }
         Ok(())
     }
@@ -664,7 +703,7 @@ fn sites<'a, T>(path: &'a str, items: &'a mut Vec<T>) -> impl Iterator<Item = Si
 }
 
 // A filename or parser message may contain newlines or terminal controls.
-fn single_line(text: &str) -> String {
+pub(crate) fn single_line(text: &str) -> String {
     let mut line = String::new();
     for ch in text.chars() {
         if ch.is_control() {

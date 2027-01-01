@@ -17,7 +17,7 @@ pub struct Config {
     #[serde(default, skip_serializing)]
     pub exceptions: Vec<Exception>,
     #[serde(default)]
-    entry_points: Vec<String>,
+    pub entry_points: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]

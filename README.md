@@ -108,9 +108,17 @@ For example, the first few lines on Slim 4.14.0 include this result.
 ```text
 Function findings: 4   Duplicate groups: 0
 
-Start here
-  Slim/MiddlewareDispatcher.php:173  handle  cognitive-complexity 27 (limit 15)
+Start here   3 of 3 groups · score/limit
+
+  01  handle  Slim/MiddlewareDispatcher.php:173
+      Cognitive complexity 27/15 · Cyclomatic complexity 19/15
 ```
+
+The first five groups favour different files within each priority level.
+Scores show the measured value followed by the limit. Use `briarpatch --all`
+to see every group or `briarpatch --path Slim --rule cognitive-complexity --verbose`
+to see which branches contribute. Run `briarpatch explain cognitive-complexity`
+for a worked example.
 
 Start by reading the branches in `handle`. It resolves middleware through
 a callable resolver, a container or a class name. Consider testing each
@@ -133,7 +141,11 @@ enough. GitHub issues are public, so keep private code out of your report.
 ### Function health
 
 Run `briarpatch init` with beta.4 or later to save the six suggested
-limits. It refuses to overwrite an existing file. With beta.3, create
+limits. Preview with `briarpatch init --dry-run`. If you want to adopt a
+function baseline before tackling duplication, use `briarpatch init --functions-only`.
+Neither variant overwrites your settings. Inspect the active limits with
+`briarpatch config show` and check your file with `briarpatch config validate`.
+With beta.3, create
 `briarpatch.toml` manually. Pick the limits that matter
 to your team and omit the others. These are [suggested starting points](research/calibration/README.md).
 
@@ -164,6 +176,8 @@ function findings **once** on your main branch.
 briarpatch baseline .
 ```
 
+Duplicate groups still fail a baseline check. Preview the remaining work with
+`briarpatch check --baseline --report-only` before enabling enforcement.
 Review and commit `briarpatch.baseline.json` alongside `briarpatch.toml`.
 Then run this command locally and in your [pull request workflow](docs/ci.md#baselines).
 
