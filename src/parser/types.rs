@@ -57,6 +57,7 @@ pub(super) fn collect(
             ..Scope::default()
         },
         depth: 0,
+        class_callable_sites: HashSet::new(),
         closure_calls: HashSet::new(),
         callable_uses: HashSet::new(),
         callback_slots: HashMap::new(),
@@ -116,6 +117,7 @@ struct Collector<'a> {
     scope: Scope,
     depth: usize,
     // File-local offsets keep evidence local to the original variable use.
+    class_callable_sites: HashSet<u32>,
     closure_calls: HashSet<u32>,
     callable_uses: HashSet<u32>,
     callback_slots: HashMap<usize, bindings::CallbackSlots>,
@@ -743,7 +745,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
             }
             ExprKind::FunctionCall(call) => {
                 let callee = self.function_reference(call.name);
-                self.class_function_lookup(&callee, &call.args);
+                self.class_function_lookup(&callee, call.name, &call.args);
                 self.callback_argument(call, &callee);
                 if matches!(callee, Reference::Dynamic { .. })
                     && !self.closure_calls.remove(&call.name.span.start)
@@ -778,6 +780,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Collector<'_> {
                 }
                 self.scope.in_closure = true;
                 self.scope.has_this &= !closure.is_static;
+                self.collect_class_callables(&closure.params, closure.body, &closure.use_vars);
                 self.collect_bindings(&closure.params, Body::Closure(closure.body));
             }
             ExprKind::ArrowFunction(arrow) => {

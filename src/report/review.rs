@@ -118,6 +118,13 @@ impl Coverage<'_> {
                 classes.uncertain,
                 classes.candidates
             )?;
+            if classes.known_callable_calls > 0 {
+                writeln!(
+                    out,
+                    "  Known callable invocations · {}",
+                    classes.known_callable_calls
+                )?;
+            }
             let calls = &classes.container_calls;
             if calls.bounded + calls.unresolved > 0 {
                 writeln!(

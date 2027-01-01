@@ -62,7 +62,12 @@ impl Collector<'_> {
         Some(Receiver::Property { name })
     }
 
-    pub(super) fn class_function_lookup(&mut self, callee: &Reference, args: &[Arg<'_, '_>]) {
+    pub(super) fn class_function_lookup(
+        &mut self,
+        callee: &Reference,
+        target: &Expr<'_, '_>,
+        args: &[Arg<'_, '_>],
+    ) {
         let Some(review) = &mut self.class_review else {
             return;
         };
@@ -73,6 +78,12 @@ impl Collector<'_> {
                 }) =>
             {
                 container_lookup(review, &self.names, args, None)
+            }
+            Reference::Dynamic { .. }
+                if super::factories::literal(target)
+                    || self.class_callable_sites.remove(&target.span.start) =>
+            {
+                review.known_callable_calls += 1;
             }
             Reference::Dynamic { .. } => {
                 *review.dynamic_blockers.entry("function").or_default() += 1
@@ -89,10 +100,7 @@ impl Collector<'_> {
             *review.dynamic_blockers.entry("method").or_default() += 1;
             return;
         };
-        if ["get", "make", "resolve", "makeWith"]
-            .iter()
-            .any(|n| name.eq_ignore_ascii_case(n))
-        {
+        if container_method(name) {
             container_lookup(review, &self.names, args, Some(call));
         }
     }
@@ -158,6 +166,12 @@ impl Collector<'_> {
             resolution: Resolution::Incomplete,
         });
     }
+}
+
+pub(super) fn container_method(name: &str) -> bool {
+    ["get", "make", "resolve", "makeWith"]
+        .iter()
+        .any(|n| name.eq_ignore_ascii_case(n))
 }
 
 pub(super) fn named_class_constant(names: &NameResolver, expr: &Expr<'_, '_>) -> bool {

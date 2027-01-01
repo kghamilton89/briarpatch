@@ -27,6 +27,7 @@ pub struct Evidence {
     pub dynamic_blockers: Blockers,
     pub container_calls: ContainerCalls,
     pub framework: HashMap<String, usize>,
+    pub known_callable_calls: usize,
     blade: BladeTemplates,
     pub lookup_blockers: Blockers,
     blade_blockers: Blockers,
@@ -52,6 +53,7 @@ pub struct Review {
     pub candidates: usize,
     pub container_calls: ContainerCalls,
     pub framework_calls: usize,
+    pub known_callable_calls: usize,
     pub blade_templates: BladeTemplates,
     pub lookup_blockers: Blockers,
     pub blade_blockers: Blockers,
@@ -151,6 +153,7 @@ impl Evidence {
     ) -> Result<Review, String> {
         let mut review = Review {
             directory: dir.into(),
+            known_callable_calls: self.known_callable_calls,
             ..Review::default()
         };
         let mut referenced = HashSet::new();
