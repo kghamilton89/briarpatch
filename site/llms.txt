@@ -17,7 +17,10 @@ dependencies unchanged. See https://briarpatch.dev/docs/composer/ for requiremen
 
 With beta.4 or later, run `briarpatch --format json`.
 Read both `findings` and `review.findings`. Report file counts, disabled rules,
-whether limits are suggested or project-defined, and uncertain candidates.
+whether limits are suggested or project-defined, and uncertain declarations.
+When present, use `review.coverage` to distinguish reviewed functions and
+private methods from `unreviewed` types and methods. Missing or null coverage
+is unknown. Zero candidates cannot establish that all code is used.
 Report requested `settings.exclude` paths and actual `review.excluded` matches
 when present. Excluded files cannot supply callers or declarations. Keep
 the requested scope on errors unless the user approves narrowing it.

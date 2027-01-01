@@ -474,6 +474,34 @@ The [review is advisory in CI](ci.md#dead-code-review). It exits `0` on a
 complete scan or `2` with diagnostics and no candidates on an incomplete
 one. No configuration is required.
 
+### Read unused-code coverage
+
+Zero candidates only describes the declarations Briarpatch reviewed.
+A class can have a reviewed private method while the class itself, its public
+API and other methods remain outside the unused-code check.
+
+**Development builds after beta.4** show counts in the overview and
+`briarpatch review`. Read `review.coverage` in overview JSON or `coverage`
+in review JSON. Older reports omit the field. An incomplete scan sets it to
+`null`. In either case, coverage is unknown.
+
+For each of `functions` (named functions) and `private_methods`, add these
+three counts to get the number reviewed.
+
+- `referenced` counts recognised references to functions or possible entry
+  paths to private methods. Runtime use is still unproven.
+- `uncertain` counts possible uses, such as dynamic calls, that keep a
+  declaration off the candidate list.
+- `candidates` counts declarations with no recognised reference and private
+  methods with no recognised entry path, including cycles. Verify each one.
+
+`unreviewed` counts whole types (classes including anonymous classes,
+interfaces, traits and enums) separately from methods. Methods with bodies
+are grouped by visibility, including private methods outside the analysis.
+`methods_without_body` counts declarations such as interface signatures
+separately. Counts cover included project declarations only. Excluded files
+and dependency types loaded for inheritance lookup do not contribute.
+
 ### Give a review to a coding agent
 
 **Requires beta.3 or later.** Run from the project root. Add `--with-vendor`

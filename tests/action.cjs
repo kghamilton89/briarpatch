@@ -63,6 +63,9 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   const json = JSON.parse(fs.readFileSync(advisory.reviewJson, 'utf8'));
   assert.equal(json.status, 'complete');
   assert.equal(advisory.reviewFindings, '2');
+  assert.equal(json.coverage.functions.candidates, 1);
+  assert.equal(json.coverage.unreviewed.public_methods, 1);
+  assert.match(advisory.preview, /Unused-code review/);
   assert.deepEqual(json.findings.map(item => item.name), ['oldName', 'f']);
   assert.equal(json.findings[1].path, 'a%,:\n::warning::b.php');
   assert.match(advisory.preview, /^    Worker\.php:1:\d+: No declaration found for Worker::oldName/m);
@@ -95,6 +98,7 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   assert.equal(partial.reviewFindings, undefined);
   const incomplete = JSON.parse(fs.readFileSync(partial.reviewJson, 'utf8'));
   assert.equal(incomplete.status, 'incomplete');
+  assert.equal(incomplete.coverage, null);
   assert.deepEqual(incomplete.findings, []);
   assert.equal(incomplete.errors[0].path, 'composer.json');
   assert.match(partial.preview, /review withheld/);

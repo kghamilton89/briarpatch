@@ -102,6 +102,12 @@ $callback = Child::oldName(...);
     assert_eq!(report, json(&["--format", "json", "--with-vendor"], 0));
     assert_eq!(report["parsed"], 1);
     assert_eq!(report["dependency_types"], 3);
+    assert_eq!(
+        report["coverage"],
+        json(&["--format", "json"], 0)["coverage"]
+    );
+    assert_eq!(report["coverage"]["unreviewed"]["classes"], 1);
+    assert_eq!(report["coverage"]["unreviewed"]["public_methods"], 1);
     let findings = report["findings"].as_array().unwrap();
     assert_eq!(findings.len(), 4);
     assert_eq!(

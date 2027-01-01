@@ -71,6 +71,8 @@ The standalone binary runs without PHP. The Composer launcher needs PHP CLI 8.0 
   across files and check whether each copy needs the same fix.
 - **Review code for removal.** Find functions and private methods with no
   apparent callers, including groups of private methods that only call each other.
+  [Review scope](docs/reference.md#read-unused-code-coverage) excludes whole
+  classes and public and protected methods. Verify indirect callers first.
 - **Follow a request through a project.** Trace a [Laravel route](docs/symbols.md#laravel-route-discovery)
   to its controller or see how [Composer loads a helper](docs/symbols.md#file-includes).
 

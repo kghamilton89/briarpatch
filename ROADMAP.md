@@ -13,6 +13,8 @@ and [inline or stored closure calls](research/private-methods.md#stored-closure-
 now keep matching methods off the list when the class is known.
 [CI can report candidates](docs/ci.md#dead-code-review)
 while still failing incomplete scans.
+[Unused-code coverage](research/unused-coverage.md) sets the precision target
+for any expansion beyond named functions and eligible private methods.
 
 - [Controlled changes](research/private-methods.md#listing-methods-through-reflection)
   surfaced 76.5% of the original isolated helpers. All 17,470 connected
