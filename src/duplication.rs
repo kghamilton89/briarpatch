@@ -27,7 +27,17 @@ fn suffix_array(tokens: &[Token]) -> Vec<usize> {
     let mut width = 1;
     while width < n {
         let key = |i: usize| (ranks[i], ranks.get(i + width).copied());
-        order.sort_unstable_by_key(|&i| key(i));
+        if width == 1 {
+            order.sort_unstable_by_key(|&i| key(i));
+        } else {
+            // The previous pass already ordered the first half of each
+            // prefix. Only equal ranks can change their relative order.
+            for tied in order.chunk_by_mut(|&a, &b| ranks[a] == ranks[b]) {
+                if tied.len() > 1 {
+                    tied.sort_unstable_by_key(|&i| ranks.get(i + width).copied());
+                }
+            }
+        }
         let mut rank = 0;
         next[order[0]] = rank;
         for pair in order.windows(2) {
@@ -168,4 +178,47 @@ pub fn detect(tokens: &[Token], minimum: usize) -> Vec<Group> {
     }
     groups.sort_unstable_by_key(|group| group.starts[0]);
     groups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_suffixes(ids: &[usize]) {
+        let tokens: Vec<_> = ids
+            .iter()
+            .map(|&id| Token {
+                id,
+                start: (1, 1),
+                end: (1, 2),
+            })
+            .collect();
+        let mut expected: Vec<_> = (0..ids.len()).collect();
+        expected.sort_by_key(|&i| &ids[i..]);
+        assert_eq!(suffix_array(&tokens), expected, "{ids:?}");
+    }
+
+    #[test]
+    fn suffix_sort_matches_lexicographic_order() {
+        for len in 0..=8 {
+            for mut n in 0..3usize.pow(len) {
+                let ids: Vec<_> = (0..len)
+                    .map(|_| {
+                        let token = [1, 29, usize::MAX][n % 3];
+                        n /= 3;
+                        token
+                    })
+                    .collect();
+                assert_suffixes(&ids);
+            }
+        }
+        // Exercise long tied prefixes, suffixes ending inside a group,
+        // and changes near the beginning and end of runs.
+        let mut repeated: Vec<_> = (0..1025).map(|i| i % 7).collect();
+        assert_suffixes(&repeated);
+        repeated[1] = 100;
+        repeated[1023] = 100;
+        assert_suffixes(&repeated);
+        assert_suffixes(&[1; 1025]);
+    }
 }

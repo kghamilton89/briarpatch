@@ -244,8 +244,11 @@ code on either side. Trait uses and closure captures retain their tokens.
 Concatenate files in path order and retain one-based source spans.
 
 [The detector](src/duplication.rs) sorts suffixes by doubling prefix
-lengths, then verifies adjacent common prefixes by comparing token IDs
-with Kasai's algorithm. A stack groups contiguous suffixes sharing a
+lengths. The first pass orders pairs of token IDs. After each pass,
+equal prefix ranks occupy contiguous runs. Only those ties need sorting
+by the next half of the prefix. A suffix ending before that half sorts
+first. Kasai's algorithm then verifies adjacent common prefixes by
+comparing token IDs. A stack groups contiguous suffixes sharing a
 prefix. Cap its length by the distance between the outermost starts so a
 single overlapping occurrence cannot count twice.
 
