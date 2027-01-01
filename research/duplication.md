@@ -57,3 +57,5 @@ for tree in bookstack/app laravel/src composer/src single equal varied; do
   python3 research/calibration/measure.py "$corpus/$tree"
 done
 ```
+
+See the [near-copy calibration](near-duplicates.md) for experiments with changed spellings and inserted tokens.
