@@ -131,6 +131,7 @@ pub struct Review {
     pub referenced: usize,
     pub uncertain: usize,
     pub candidates: usize,
+    pub non_final: usize,
     pub test_only_references: Vec<TestReferences>,
     pub container_calls: ContainerCalls,
     pub framework_calls: usize,
@@ -161,6 +162,8 @@ pub struct TestSite {
 
 #[derive(Serialize)]
 pub struct ClassLocation {
+    #[serde(skip)]
+    pub non_final: bool,
     pub path: String,
     pub name: String,
     pub line: u32,
@@ -448,10 +451,12 @@ impl Evidence {
             {
                 continue;
             }
+            review.non_final += usize::from(!ty.is_final);
             let words = self
                 .words
                 .get(&xxh3_64(short.to_ascii_lowercase().as_bytes()));
             let declaration = || ClassLocation {
+                non_final: !ty.is_final,
                 path: path.clone(),
                 name: name.clone(),
                 line: ty.line,
@@ -459,11 +464,8 @@ impl Evidence {
             };
             let key = name.to_ascii_lowercase();
             if referenced.other.contains(&key) || referenced.tests.contains_key(&key) {
-                // Non-final classes can have test evidence, but remain outside
-                // unused-class coverage and can never become candidates.
-                if ty.is_final {
-                    review.referenced += 1;
-                }
+                // Includes named and anonymous subclasses anywhere in the scan.
+                review.referenced += 1;
                 if !gaps
                     && !referenced.test_declarations.contains(&key)
                     && words.is_some_and(|w| w.outside_tests == 1)
@@ -478,8 +480,6 @@ impl Evidence {
                         references,
                     });
                 }
-            } else if !ty.is_final {
-                continue;
             } else if !review.withheld.is_empty()
                 || self.possible_target(name)
                 || !words.is_some_and(|w| w.total == 1)

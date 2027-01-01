@@ -520,14 +520,18 @@ callers. Use one exact project-relative directory with forward slashes.
 The root package must declare `"type": "project"` and production PSR-4
 autoloading. A missing scope or invalid setup makes the review incomplete.
 
-Briarpatch considers namespaced final classes with a matching production
-path and no parent, interface or trait. It skips entry files, recognised
+Briarpatch considers concrete namespaced classes, including non-final
+classes, with a matching production PSR-4 path and no parent, interface
+or trait. It skips abstract classes, entry files, recognised
 generated files, attributes, multiple type declarations in one file,
 named functions in the same file, magic methods other than constructors
 and common framework conventions such as jobs and listeners.
 
 Read `coverage.classes` in review JSON. It includes the requested `directory`,
 `referenced`, `uncertain`, `candidates` and an array of `withheld` reasons.
+The `non_final` count is a subset of the three outcomes. For example, a
+non-final class extended by an anonymous class outside the requested
+directory counts once as `referenced` and also contributes to `non_final`.
 Other classes stay in `coverage.unreviewed.classes`. The usual `uncertain`
 object still covers functions and private methods only.
 
@@ -539,6 +543,8 @@ object still covers functions and private methods only.
   candidates. Check `withheld` before interpreting a zero. Keep the full
   caller scope.
 - A `class` finding gives the qualified name and declaration location.
+  For a non-final class the finding includes `"non_final": true`. Check
+  for subclasses outside the scanned project, including generated proxies.
   Verify configuration, templates, reflection and external callers. The
   scan cannot see runtime data, vendor callers, custom loaders or arbitrary
   non-PHP configuration. Never delete a class solely on this evidence.
@@ -557,8 +563,8 @@ The terminal shows up to five declarations and the first reference in
 each of up to three files per class. Use `--format json` for every
 declaration and its `references`, each with `path`, `line` and `column`.
 
-This list also accepts non-final classes that pass the other declaration
-checks. It leaves unused-class counts, findings and exit status unchanged.
+These classes already count as referenced. The list adds no unused-class
+findings and leaves the exit status unchanged.
 Project entry points under `tests/` count as other callers. Excluded files,
 symlinks, competing test declarations or a matching short name outside
 tests can suppress a hint. Dynamic calls and unsupported Blade expressions

@@ -176,6 +176,13 @@ impl Coverage<'_> {
                 classes.uncertain,
                 classes.candidates
             )?;
+            if classes.non_final > 0 {
+                writeln!(
+                    out,
+                    "    Non-final classes included · {}",
+                    classes.non_final
+                )?;
+            }
             if classes.known_callable_calls > 0 {
                 writeln!(
                     out,
@@ -287,6 +294,8 @@ pub(super) enum Finding<'a> {
         reason: &'static str,
     },
     Class {
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        non_final: bool,
         path: &'a str,
         line: u32,
         column: u32,
@@ -419,6 +428,7 @@ impl Report {
             for candidate in &classes.locations {
                 match out {
                     Output::Json(report) => report.findings.push(Finding::Class {
+                        non_final: candidate.non_final,
                         path: &candidate.path,
                         line: candidate.line,
                         column: candidate.column,
@@ -427,11 +437,16 @@ impl Report {
                     }),
                     Output::Text(out) => writeln!(
                         out,
-                        "  {}:{}:{}  {} · no class reference found",
+                        "  {}:{}:{}  {}{} · no class reference found",
                         single_line(&candidate.path),
                         candidate.line,
                         candidate.column,
-                        single_line(&candidate.name)
+                        single_line(&candidate.name),
+                        if candidate.non_final {
+                            " · non-final"
+                        } else {
+                            ""
+                        }
                     )?,
                 }
             }

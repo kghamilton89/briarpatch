@@ -52,7 +52,7 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
   --list             Show parsed and ignored paths as well as errors
   --symbols          Write PHP relationships and file paths from entry points as JSON
   --with-vendor      Check inherited methods using installed Composer dependencies
-  --internal-classes DIR  Review final classes in a static, application-only directory
+  --internal-classes DIR  Review concrete classes in a static, application-only directory
   --private-methods  Show private methods to review and their callers (advisory)
   -h, --help         Show this help
   -V, --version      Print the version

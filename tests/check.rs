@@ -1891,12 +1891,12 @@ fn internal_class_scope_fails_closed_and_keeps_uncertainty_visible() {
 fn internal_classes_omit_framework_hooks_and_keep_cycles_off_the_list() {
     let p = internal_project("internal-hooks");
     for (name, code) in [
-        ("OldRate", "class OldRate {}"),
-        ("Listener", "final class Listener {}"),
+        ("OldRate", "abstract class OldRate {}"),
+        ("Listener", "class Listener {}"),
         ("Worker", "#[Hook] final class Worker {}"),
-        ("Parented", "final class Parented extends Base {}"),
+        ("Parented", "class Parented extends Base {}"),
         ("Service", "final class Service implements Contract {}"),
-        ("Shared", "final class Shared { use Helpers; }"),
+        ("Shared", "class Shared { use Helpers; }"),
         (
             "Invoked",
             "final class Invoked { public function __invoke() {} }",
@@ -2802,9 +2802,10 @@ fn test_only_references_are_separate_from_unused_class_candidates() {
         ])
     );
     assert_eq!(rows[1]["name"], r"App\Internal\Service");
-    assert_eq!(c["referenced"], 1);
+    assert_eq!(c["referenced"], 2);
+    assert_eq!(c["non_final"], 1);
     assert_eq!(c["candidates"], 0);
-    assert_eq!(r["coverage"]["unreviewed"]["classes"], 1);
+    assert_eq!(r["coverage"]["unreviewed"]["classes"], 0);
     assert_eq!(r["findings"], serde_json::json!([]));
     let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
     assert!(text.contains("Direct PHP references only under tests/"));
@@ -2821,7 +2822,8 @@ fn test_only_references_are_separate_from_unused_class_candidates() {
     let r = p.local_json(CLASS_REVIEW, 0);
     let c = &r["coverage"]["classes"];
     assert_eq!(c["test_only_references"], serde_json::json!([]));
-    assert_eq!(c["candidates"], 1);
+    assert_eq!(c["candidates"], 2);
+    assert_eq!(r["findings"][1]["non_final"], true);
     assert_eq!(r["findings"][0]["name"], r"App\Internal\OldRate");
 }
 
@@ -2901,4 +2903,56 @@ fn test_reference_summary_is_bounded_and_respects_the_requested_directory() {
     assert_eq!(rows[5]["references"][3]["path"], "tests/Suite3.php");
     assert_eq!(r["coverage"]["classes"]["candidates"], 1);
     assert_eq!(r["findings"][0]["name"], r"App\Internal\OldRate");
+}
+
+#[test]
+fn non_final_internal_classes_keep_subclass_and_indirect_use_evidence() {
+    let p = internal_project("non-final-internal");
+    p.write(
+        "src/Internal/OldRate.php",
+        "<?php namespace App\\Internal;\nclass OldRate {}",
+    );
+    let review = || p.local_json(CLASS_REVIEW, 0);
+    let r = review();
+    assert_eq!(r["coverage"]["classes"]["candidates"], 1);
+    assert_eq!(r["coverage"]["classes"]["non_final"], 1);
+    assert_eq!(r["coverage"]["unreviewed"]["classes"], 0);
+    assert_eq!(
+        r["findings"][0],
+        serde_json::json!({
+            "kind":"class","path":"src/Internal/OldRate.php","line":2,"column":7,
+            "name":"App\\Internal\\OldRate","reason":"no_reference_found","non_final":true
+        })
+    );
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains(r"App\Internal\OldRate · non-final"));
+    let plain = p.local_json(&["review"], 0);
+    assert_eq!(plain["coverage"]["unreviewed"]["classes"], 1);
+    assert_eq!(plain["findings"], serde_json::json!([]));
+
+    for caller in [
+        r"use App\Internal\OldRate as Base; class Discount extends Base {}",
+        r"new class extends \App\Internal\OLDRATE {};",
+        r"abstract class Base extends \App\Internal\OldRate {}",
+        r"function apply(\App\Internal\OldRate $rate) {}",
+    ] {
+        p.write("external.php", &format!("<?php {caller}"));
+        let c = &review()["coverage"]["classes"];
+        assert_eq!(c["referenced"], 1, "{caller}");
+        assert_eq!(c["non_final"], 1);
+        assert_eq!(c["candidates"], 0);
+    }
+    for caller in [
+        r"new $type();",
+        r"new ('App\\Internal\\Old'.$suffix)();",
+        r"return ['handler'=>'App\\Internal\\OldRate'];",
+        r"new ReflectionClass($type);",
+    ] {
+        p.write("external.php", &format!("<?php {caller}"));
+        let c = &review()["coverage"]["classes"];
+        assert_eq!(c["uncertain"], 1, "{caller}");
+        assert_eq!(c["candidates"], 0);
+    }
+    p.write("briarpatch.toml", "exclude=['external.php']");
+    assert_eq!(review()["coverage"]["classes"]["uncertain"], 1);
 }
