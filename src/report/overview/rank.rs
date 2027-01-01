@@ -174,6 +174,16 @@ pub(super) fn note<'a>(item: &Finding<'a>) -> Note<'a> {
                 "Unresolved inheritance"
             },
         },
+        Finding::Class {
+            path, line, name, ..
+        } => Note {
+            path,
+            line: *line,
+            rule: "class",
+            class: None,
+            name,
+            reason: "No recognised reference",
+        },
         Finding::Function {
             path, line, name, ..
         } => Note {

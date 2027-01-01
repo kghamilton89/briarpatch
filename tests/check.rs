@@ -1745,3 +1745,215 @@ $other = new class { private function local() {} };
         Some(&serde_json::Value::Null)
     );
 }
+
+fn internal_project(name: &str) -> Project {
+    let p = Project::new(name);
+    fs::create_dir_all(p.0.join("src/Internal")).unwrap();
+    p.write(
+        "composer.json",
+        r#"{"type":"project","autoload":{"psr-4":{"App\\":"src/"}}}"#,
+    );
+    p.write("index.php", "<?php echo 1;");
+    p.write(
+        "src/Internal/OldRate.php",
+        "<?php namespace App\\Internal;\nfinal class OldRate { public function cost() {} }",
+    );
+    p
+}
+
+const CLASS_REVIEW: &[&str] = &["review", "--internal-classes", "src/Internal"];
+
+#[test]
+fn internal_class_review_requires_a_lone_declaration() {
+    let p = internal_project("internal-class");
+    let ordinary = p.local_json(&["review"], 0);
+    assert_eq!(ordinary["coverage"]["unreviewed"]["classes"], 1);
+    assert!(ordinary["findings"].as_array().unwrap().is_empty());
+    let report = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(report["coverage"]["classes"]["candidates"], 1);
+    assert_eq!(report["coverage"]["unreviewed"]["classes"], 0);
+    assert_eq!(
+        report["findings"][0],
+        serde_json::json!({
+            "kind":"class","path":"src/Internal/OldRate.php","line":2,"column":13,
+            "name":"App\\Internal\\OldRate","reason":"no_reference_found"
+        })
+    );
+    for caller in [
+        r"use App\Internal\OldRate as Alias; new Alias();",
+        r"function cost(\App\Internal\OldRate $r) {}",
+        r"register(\App\Internal\OldRate::class);",
+        r"class Child extends \App\Internal\OldRate {}",
+        r"new ReflectionClass('App\Internal\OldRate');",
+        r"return ['handler' => 'app\\internal\\oldrate'];",
+        r"use App\Internal\OldRate;",
+        r"new $class();",
+        r"$class::run();",
+        r"new ReflectionClass($type);",
+        r"$container->get('Old' . 'Rate');",
+        r"app($class);",
+        r"$callback();",
+        r"// OldRate",
+        r"#[\App\Internal\OldRate] class Target {}",
+        r"new \App\Internal\OLDRATE();",
+    ] {
+        p.write("consumer.php", &format!("<?php {caller}"));
+        let r = p.local_json(CLASS_REVIEW, 0);
+        assert_eq!(r["coverage"]["classes"]["candidates"], 0, "{caller}");
+        assert!(
+            r["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| f["kind"] != "class"),
+            "{caller}"
+        );
+    }
+    p.write("consumer.php", "<?php");
+    let out = p.local(
+        &[
+            "review",
+            "--internal-classes",
+            "src/Internal",
+            "--json-report",
+            "saved.json",
+        ],
+        0,
+    );
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains(r"App\Internal\OldRate")
+    );
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(p.0.join("saved.json")).unwrap()).unwrap();
+    assert_eq!(saved["findings"], report["findings"]);
+}
+
+#[test]
+fn internal_class_scope_fails_closed_and_keeps_uncertainty_visible() {
+    let p = internal_project("internal-gaps");
+    for invalid in ["../src", "/src", "src/../src", "--format"] {
+        p.local(&["review", "--internal-classes", invalid], 2);
+    }
+    p.local(
+        &[
+            "review",
+            "--internal-classes",
+            "src",
+            "--internal-classes",
+            "src",
+        ],
+        2,
+    );
+    for invalid in ["missing", "src/Internal/OldRate.php"] {
+        assert!(p.local_json(&["review", "--internal-classes", invalid], 2)["coverage"].is_null());
+    }
+    fs::rename(p.0.join("index.php"), p.0.join("start.php")).unwrap();
+    let review = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone();
+    assert_eq!(review()["uncertain"], 1);
+    p.write("briarpatch.toml", "entry_points=['start.php']");
+    assert_eq!(review()["candidates"], 1);
+    p.write("briarpatch.toml", "entry_points=['missing.php']");
+    assert!(p.local_json(CLASS_REVIEW, 2)["coverage"].is_null());
+    p.write("briarpatch.toml", "exclude=['caller.php']");
+    p.write("caller.php", r"<?php new App\Internal\OldRate();");
+    p.write("dynamic.php", "<?php new $class();");
+    let withheld = review();
+    assert_eq!(withheld["withheld"].as_array().unwrap().len(), 3);
+    assert_eq!(withheld["uncertain"], 1);
+    assert_eq!(withheld["candidates"], 0);
+    p.write("briarpatch.toml", "entry_points=['start.php']");
+    assert_eq!(review()["referenced"], 1);
+    p.write("caller.php", "<?php");
+    p.write("dynamic.php", "<?php");
+    p.write("view.blade.php", "{{ $x }}");
+    assert_eq!(review()["uncertain"], 1);
+    fs::remove_file(p.0.join("view.blade.php")).unwrap();
+    p.write("composer.json",r#"{"type":"project","autoload":{"psr-4":{"App\\":"src/"}},"scripts":{"run":"App\\Internal\\OldRate::run"}}"#);
+    assert_eq!(review()["uncertain"], 1);
+    p.write(
+        "composer.json",
+        r#"{"type":"library","autoload":{"psr-4":{"App\\":"src/"}}}"#,
+    );
+    assert!(p.local_json(CLASS_REVIEW, 2)["coverage"].is_null());
+    p.write(
+        "composer.json",
+        r#"{"type":"project","autoload":{"psr-4":{"App\\":"src/"}}}"#,
+    );
+    p.write("broken.php", "<?php if (");
+    let broken = p.local_json(CLASS_REVIEW, 2);
+    assert!(broken["coverage"].is_null());
+    assert_eq!(broken["findings"], serde_json::json!([]));
+}
+
+#[test]
+fn internal_classes_omit_framework_hooks_and_keep_cycles_off_the_list() {
+    let p = internal_project("internal-hooks");
+    for (name, code) in [
+        ("OldRate", "class OldRate {}"),
+        ("Listener", "final class Listener {}"),
+        ("Worker", "#[Hook] final class Worker {}"),
+        ("Parented", "final class Parented extends Base {}"),
+        ("Service", "final class Service implements Contract {}"),
+        ("Shared", "final class Shared { use Helpers; }"),
+        (
+            "Invoked",
+            "final class Invoked { public function __invoke() {} }",
+        ),
+        ("Mismatch", "final class Other {}"),
+        ("Pair", "final class Pair {} interface Marker {}"),
+        (
+            "First",
+            "final class First { public function run(Second $s) {} }",
+        ),
+        (
+            "Second",
+            "final class Second { public function run(First $f) {} }",
+        ),
+    ] {
+        p.write(
+            &format!("src/Internal/{name}.php"),
+            &format!(r"<?php namespace App\Internal; {code}"),
+        );
+    }
+    p.write(
+        "src/Outside.php",
+        r"<?php namespace App; final class Outside {}",
+    );
+    let r = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(r["coverage"]["classes"]["referenced"], 2);
+    assert_eq!(r["coverage"]["classes"]["uncertain"], 0);
+    assert_eq!(r["coverage"]["classes"]["candidates"], 0);
+    assert_eq!(r["coverage"]["unreviewed"]["classes"], 10);
+    p.write(
+        "src/Internal/First.php",
+        r"<?php namespace App\Internal; final class First {}",
+    );
+    let r = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(r["coverage"]["classes"]["candidates"], 1);
+    assert_eq!(r["findings"][0]["name"], r"App\Internal\Second");
+}
+
+#[test]
+fn internal_class_review_respects_custom_vendor_and_incomplete_lookup() {
+    let p = internal_project("internal-vendor");
+    p.write("composer.json",r#"{"type":"project","config":{"vendor-dir":"deps"},"autoload":{"psr-4":{"App\\":"src/"}}}"#);
+    fs::create_dir_all(p.0.join("deps/composer")).unwrap();
+    p.write("deps/broken.php", "<?php if (");
+    let plain = p.local_json(CLASS_REVIEW, 0);
+    assert_eq!(plain["coverage"]["classes"]["candidates"], 1);
+    let args = [
+        "review",
+        "--with-vendor",
+        "--internal-classes",
+        "src/Internal",
+    ];
+    let broken = p.local_json(&args, 2);
+    assert!(broken["coverage"].is_null());
+    assert_eq!(broken["findings"], serde_json::json!([]));
+    p.write("deps/composer/installed.json", r#"{"packages":[]}"#);
+    let linked = p.local_json(&args, 0);
+    assert_eq!(linked["coverage"], plain["coverage"]);
+    assert_eq!(linked["findings"], plain["findings"]);
+}

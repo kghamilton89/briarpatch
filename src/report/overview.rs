@@ -63,6 +63,7 @@ impl Report {
                     },
                     Some(&config),
                     Some(&mut counts),
+                    None,
                 );
                 report.apply_exceptions(std::mem::take(&mut config.exceptions), &counts);
                 (

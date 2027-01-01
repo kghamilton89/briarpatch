@@ -55,13 +55,18 @@ pub enum Analysis<'a> {
         &'a Config,
         &'a mut Declarations,
     ),
-    Symbols(&'a mut crate::symbols::callables::ProjectHints),
+    Symbols(
+        &'a mut crate::symbols::callables::ProjectHints,
+        Option<&'a mut crate::symbols::classes::Evidence>,
+    ),
     Check(&'a Config, Option<&'a mut Declarations>),
 }
 
 #[derive(Default)]
 pub struct Parsed {
     pub php_command: bool,
+    pub dynamic_class: bool,
+    pub attributed: bool,
     pub generated: bool,
     pub checked: usize,
     pub lines: usize,
@@ -141,8 +146,13 @@ impl<'a> Parser<'a> {
         let mut file = Parsed::default();
         let (config, declarations) = match &mut self.analysis {
             Analysis::Parse => return Ok(Parsed::default()),
-            Analysis::Symbols(hints) => {
-                return types::collect(&result.program, &map, hints);
+            Analysis::Symbols(hints, classes) => {
+                let mut file = types::collect(&result.program, &map, hints)?;
+                if let Some(evidence) = classes {
+                    evidence.observe(source);
+                    file.generated = source::generated(source);
+                }
+                return Ok(file);
             }
             Analysis::Combined(hints, config, counts) => {
                 file = types::collect(&result.program, &map, hints)?;

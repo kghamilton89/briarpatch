@@ -28,7 +28,7 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
        briarpatch audit [--base <revision>] [--format text|json]
        briarpatch check [directory] [--format text|json] [--report-only] [--baseline]
        briarpatch baseline [directory]
-       briarpatch review [directory] [--with-vendor] [--format text|json] [--json-report <file>]
+       briarpatch review [directory] [--with-vendor] [--internal-classes DIR] [--format text|json] [--json-report <file>]
        briarpatch parse <directory> [--list|--symbols|--private-methods]
        briarpatch [OPTIONS]
 
@@ -52,6 +52,7 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
   --list             Show parsed and ignored paths as well as errors
   --symbols          Write PHP relationships and file paths from entry points as JSON
   --with-vendor      Check inherited methods using installed Composer dependencies
+  --internal-classes DIR  Review final classes in a static, application-only directory
   --private-methods  Show private methods to review and their callers (advisory)
   -h, --help         Show this help
   -V, --version      Print the version
@@ -217,10 +218,22 @@ fn output_format(value: Option<&OsString>) -> Result<Format, ExitCode> {
 fn review(root: &Path, options: &[OsString]) -> ExitCode {
     let mut format = None;
     let mut with_vendor = false;
+    let mut internal = None;
     let mut json_report = None;
     let mut args = options.iter();
     while let Some(flag) = args.next() {
         match flag.to_str() {
+            Some("--internal-classes") if internal.is_none() => {
+                let Some(dir) = args
+                    .next()
+                    .and_then(|v| v.to_str())
+                    .filter(|s| !s.starts_with('-') && crate::engine::exact_path(s))
+                else {
+                    eprintln!("Expected a project-relative directory after --internal-classes.");
+                    return ExitCode::from(2);
+                };
+                internal = Some(dir);
+            }
             Some("--with-vendor") if !with_vendor => with_vendor = true,
             Some("--json-report") if json_report.is_none() => {
                 let Some(file) = args
@@ -250,7 +263,7 @@ fn review(root: &Path, options: &[OsString]) -> ExitCode {
         return ExitCode::from(2);
     }
     let format = Format::Review { with_vendor, json };
-    let report = Report::scan_symbols(root, format);
+    let report = Report::scan_symbols(root, format, internal);
     if let Some(path) = json_report
         && let Err(error) = save_review(&report, path, with_vendor)
     {
@@ -373,7 +386,11 @@ fn parse(root: &Path, list: bool) -> ExitCode {
 }
 
 fn inspect_symbols(root: &Path, format: Format) -> ExitCode {
-    write_report(Report::scan_symbols(root, format), format, Mode::Enforce)
+    write_report(
+        Report::scan_symbols(root, format, None),
+        format,
+        Mode::Enforce,
+    )
 }
 
 fn write_report(report: Report, format: Format, mode: Mode) -> ExitCode {

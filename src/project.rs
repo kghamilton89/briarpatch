@@ -18,6 +18,7 @@ pub enum Outcome {
     Failed(String),
 }
 
+pub const DEPENDENCY_DIR: &str = "excluded directory";
 pub const EXCLUDED: &str = "project exclusion";
 
 pub fn scan(
@@ -26,7 +27,7 @@ pub fn scan(
     exclude: &[String],
     vendor: Option<&Path>,
 ) -> Vec<Entry> {
-    let symbols = matches!(analysis, Analysis::Symbols(_) | Analysis::Combined(..));
+    let symbols = matches!(analysis, Analysis::Symbols(..) | Analysis::Combined(..));
     let mut parser = Parser::new(analysis);
     let mut results = Vec::new();
     let mut pending = vec![PathBuf::new()];
@@ -70,7 +71,7 @@ pub fn scan(
                         pending.push(path);
                         continue;
                     }
-                    Outcome::Ignored("excluded directory")
+                    Outcome::Ignored(DEPENDENCY_DIR)
                 }
                 Ok(kind) if !has_extension(&path, "php") => {
                     if !symbols

@@ -13,6 +13,14 @@ composer require --dev briarpatch/briarpatch:@beta
 vendor/bin/briarpatch --format json
 ```
 
+## Class review
+
+In development builds after beta.4, use [internal class review](reference.md#review-internal-classes)
+only when the developer identifies an application-only directory with
+statically visible callers. Preserve project scope. Report all
+`coverage.classes.withheld` reasons and verify framework registration
+before proposing any removal.
+
 ## Give a coding agent a scoped task
 
 > Run a read-only Briarpatch overview. Check whether it completed and tell
