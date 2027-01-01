@@ -65,6 +65,9 @@ pub(crate) enum ThisContext {
 
 #[derive(Serialize)]
 pub struct Call {
+    /// Explicit positional and named arguments, when both counts are known.
+    #[serde(skip)]
+    pub(crate) arguments: Option<(u32, u32)>,
     #[serde(skip_serializing_if = "ContainerRequest::unlinked")]
     pub(crate) container_candidate: Option<Box<ContainerRequest>>,
     #[serde(skip)]
@@ -151,6 +154,18 @@ impl Lookup {
 }
 
 impl Call {
+    pub(crate) fn candidate_location<'a>(
+        &self,
+        symbols: &'a [Symbol],
+    ) -> Option<(&'a str, u32, u32)> {
+        let Lookup::Candidate(candidate) = self.lookup else {
+            return None;
+        };
+        let symbol = &symbols[candidate.target];
+        let method = &symbol.declaration.methods[candidate.method];
+        Some((&symbol.path, method.line, method.column))
+    }
+
     pub(super) fn resolve(&mut self, symbols: &[Symbol], index: &TypeIndex) {
         let name = self.name.as_deref();
         self.lookup = self.receiver.lookup(name, symbols, index);

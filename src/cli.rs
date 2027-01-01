@@ -132,7 +132,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "parameters",
         label: "Parameters",
-        detail: "Count declared parameters, including optional and variadic ones. Suggested settings skip constructors that only promote properties.\n  function save($row, $force = false) {}  // two parameters\nGroup values that travel together. Avoid breaking a public API just to lower this count.\n  max_parameters = 7",
+        detail: "Count declared parameters, including optional and variadic ones. Suggested settings skip constructors that only promote properties.\n  function save($row, $force = false) {}  // two parameters\nGroup values that travel together. Avoid breaking a public API just to lower this count.\nUse --rule parameters --verbose to inspect linked method calls.\n  max_parameters = 7",
     },
     Rule {
         id: "duplication",

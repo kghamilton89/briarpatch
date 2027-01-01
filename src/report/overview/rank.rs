@@ -29,6 +29,8 @@ pub(super) enum Group<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         related_duplication: Option<super::related::Link>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        parameter_usage: Option<Box<super::usage::Usage<'a>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         primary_copy: Option<usize>,
         #[serde(skip_serializing_if = "Source::is_project")]
         source: Source,
@@ -350,6 +352,7 @@ pub(super) fn rank<'a>(
             cognitive_priority: None,
             enclosing_symbol: f.enclosing_symbol.clone(),
             related_duplication: None,
+            parameter_usage: None,
             source,
             primary_copy,
         });
@@ -397,6 +400,9 @@ pub(super) fn rank<'a>(
             ids.sort_by_key(|&i| Reverse(signal(&findings[i])));
         }
     }
+    super::usage::attach(report, &mut groups, |path| {
+        sources.classify(path).is_project()
+    });
     let tier = |group: &Group| match group {
         Group::Findings { source, .. } => source.level(),
         Group::Review { review: i } => match review.findings[*i] {

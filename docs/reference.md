@@ -215,6 +215,10 @@ the `overview` object includes these fields.
   `{closure} in Invoice::save`. Nested callbacks inherit the same name.
   Top-level callbacks omit it. This short display name is for navigation
   only. Keep using the finding's symbol and location for identification.
+  For method parameter findings, optional [`parameter_usage`](#method-arguments)
+  contains a linked call count (`calls`), independent `min` and `max` counts
+  for `positional` and `named` arguments, and an `example` with `path`, `line`
+  and `column` for one call with the most positional arguments.
   Groups with labelled cognitive findings include `cognitive_priority`
   (`high`, `review` or `critical`). The thresholds are available under
   `settings.cognitive_priority`. Both `review` and `critical` receive priority.
@@ -363,6 +367,34 @@ and parameter defaults are outside the body checks.
 If you used the experimental `max_if_complexity` setting, replace it with
 `max_cognitive_complexity` and review the limit. The new rule counts more
 constructs. Using the old key returns exit 2 with migration instructions.
+
+### Method arguments
+
+In development builds after beta.4, try `briarpatch --rule parameters --verbose`
+to see how callers use a method with a long signature.
+
+```text
+  Parameters 10/7
+  ↳ 4 linked calls · 3–6 positional · 0–2 named
+    6 positional at src/Checkout.php:42:18
+```
+
+Here, four call sites have between three and six positional arguments each.
+The named argument range is separate. The two maxima may come from different
+calls. Start at the example to see whether a reader can tell what each
+value means. The score still counts declared parameters.
+
+The overview uses [method lookup](symbols.md) to link instance, nullsafe
+and scoped calls to a candidate declaration. A path filter can still show
+an example from another scanned file. Calls from excluded files and files
+classified as tests, fixtures, migrations, generated code or Composer support
+files do not contribute. This filter affects only the argument summary.
+Test references still count in unused-code review.
+Dynamic or ambiguous targets, unpacked arguments, first-class callable
+references and `new` expressions do not contribute. The counts describe
+source locations and cannot establish runtime dispatch or frequency.
+Without a countable link, the overview omits the summary. An absent
+summary says nothing about whether the method is used.
 
 ### Nested callables
 

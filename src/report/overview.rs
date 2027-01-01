@@ -37,6 +37,7 @@ struct Overview<'a> {
 
 mod rank;
 mod related;
+mod usage;
 use rank::{Group, location, note, rank};
 
 fn display_name(f: &Violation) -> String {
@@ -404,6 +405,7 @@ impl Overview<'_> {
                         cognitive_priority,
                         primary_copy,
                         related_duplication,
+                        parameter_usage,
                         source,
                         ..
                     } => 'group: {
@@ -456,6 +458,9 @@ impl Overview<'_> {
                             scores.join(" · "),
                             source.label()
                         )?;
+                        if let Some(usage) = parameter_usage {
+                            usage.write(out, options.verbose)?;
+                        }
                         if let Some(link) = related_duplication
                             && let Detail::Copy { path, line, .. } =
                                 &self.findings[link.finding].evidence[link.other_copy]
