@@ -16,15 +16,25 @@ use tokens::Dictionary;
 /// Count every declaration, including those below all limits. Two definitions
 /// of the same symbol must not inherit a single allowance.
 #[derive(Default)]
-pub struct Declarations(std::collections::HashMap<String, usize>);
+pub struct Declarations {
+    names: std::collections::HashMap<String, usize>,
+    hints_only: bool,
+}
 
 impl Declarations {
+    pub fn for_hints() -> Self {
+        Self {
+            hints_only: true,
+            ..Self::default()
+        }
+    }
+
     pub fn record(&mut self, symbol: &str) {
-        *self.0.entry(symbol.to_ascii_lowercase()).or_default() += 1;
+        *self.names.entry(symbol.to_ascii_lowercase()).or_default() += 1;
     }
 
     pub fn count(&self, symbol: &str) -> usize {
-        self.0
+        self.names
             .get(&symbol.to_ascii_lowercase())
             .copied()
             .unwrap_or_default()
@@ -162,7 +172,7 @@ impl<'a> Parser<'a> {
                 }
                 (
                     *config,
-                    (!config.exceptions.is_empty()).then_some(&mut **counts),
+                    (counts.hints_only || !config.exceptions.is_empty()).then_some(&mut **counts),
                 )
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),

@@ -93,6 +93,9 @@ impl Branches<'_> {
         let identity = match (target, &self.class) {
             (Some(Target::Function(qualified)), _) => qualified.clone(),
             (Some(Target::Method(_)), Some(class)) => format!("{class}::{name}"),
+            // Keep callback labels short in focused reports. Anonymous class
+            // methods still need a distinct identity to avoid a named match.
+            (None, _) if counts.hints_only => return None,
             _ => {
                 // A callback's position among its siblings changes when one is inserted.
                 let owner = self
