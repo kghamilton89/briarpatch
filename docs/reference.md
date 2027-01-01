@@ -34,7 +34,7 @@ each advisory finding gets its own row. The review uses
 1. Check missing method and missing Laravel action references first.
 2. Review function and duplicate groups in project code first, followed by
    tests and fixtures, then generated files and Composer support classes.
-   Within each level, rank by the largest excess divided by the limit
+   In beta.4, within each level, rank by the largest excess divided by the limit
    (using one for a zero limit), rounded down to thousandths. More triggered
    rules break a tie, then source order.
 3. Review unresolved Laravel inheritance, then possible unused code. Verify
@@ -60,7 +60,45 @@ limit therefore follows groups with other violations at the same source level.
 Run `briarpatch --rule cyclomatic-complexity` to rank by path count. With no
 cognitive limit, cyclomatic complexity competes like any other rule.
 
-Compare the largest relative excess among the remaining rules. For equal
+In development builds after beta.4, the overview also treats a file ending
+in `Test.php` as a test when it declares a class directly extending
+`Tests\TestCase` or `PHPUnit\Framework\TestCase`. This includes imported
+aliases. The filename alone is insufficient.
+
+### Cognitive priority
+
+Development builds after beta.4 use these defaults for the overview.
+To customise them, put the top-level limit before any TOML tables.
+
+```toml
+max_cognitive_complexity = 15
+
+[cognitive_priority]
+high = 25
+review = 30
+critical = 40
+```
+
+| Cognitive score | Overview behaviour with these settings |
+| --- | --- |
+| 0–15 | No cognitive finding |
+| 16–24 | Show the score |
+| 25–29 | Label it high |
+| 30–39 | Prioritise it for refactoring review |
+| 40+ | Retain review priority and label it critical |
+
+The three priority values must be positive and strictly increasing.
+Omitted values use the defaults. Run `briarpatch config show` to see them.
+Only the top-level limit determines whether the rule reports a finding.
+With a limit of 30, a score of 30 passes. Removing the limit disables
+the rule. Priority settings never change scores, baselines or CI limits.
+
+Within each source level, groups reaching the review threshold lead with
+cognitive complexity and rank ahead of other groups. Inspect the decisions
+before extracting helpers. Moving branches into another function can
+increase the number of arguments without simplifying the workflow.
+
+Within each priority, compare the largest relative excess among eligible rules. For equal
 values, prefer cognitive complexity or nesting, then more contributing rules,
 then the cyclomatic excess if reserved for ties, then source order. The
 leading rule appears first in the group. Use `--verbose` to see the reason.
@@ -138,6 +176,9 @@ the `overview` object includes these fields.
   `{closure} in Invoice::save`. Nested callbacks inherit the same name.
   Top-level callbacks omit it. This short display name is for navigation
   only. Keep using the finding's symbol and location for identification.
+  Groups with labelled cognitive findings include `cognitive_priority`
+  (`high`, `review` or `critical`). The thresholds are available under
+  `settings.cognitive_priority`. Both `review` and `critical` receive priority.
   A complexity group may also carry one `related_duplication` link when
   two distinct callables with complexity findings contain copies from the
   same duplicate group. The terminal points to the other copy, even when

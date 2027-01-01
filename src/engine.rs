@@ -4,6 +4,8 @@ use std::{collections::HashSet, fs, io, path::Path};
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(default)]
+    pub cognitive_priority: CognitivePriority,
     pub max_cognitive_complexity: Option<u32>,
     #[serde(rename = "max_if_complexity", skip_serializing)]
     retired_limit: Option<u32>,
@@ -35,6 +37,24 @@ pub struct Exception {
     pub rule: String,
     pub max_score: u32,
     pub reason: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CognitivePriority {
+    pub high: u32,
+    pub review: u32,
+    pub critical: u32,
+}
+
+impl Default for CognitivePriority {
+    fn default() -> Self {
+        Self {
+            high: 25,
+            review: 30,
+            critical: 40,
+        }
+    }
 }
 
 impl Exception {
@@ -105,6 +125,10 @@ impl Config {
         let config: Self = toml::from_str(&text).map_err(|e| e.message().to_owned())?;
         if config.retired_limit.is_some() {
             return Err("max_if_complexity was retired. Use max_cognitive_complexity and review the limit because more constructs now count.".into());
+        }
+        let bands = &config.cognitive_priority;
+        if !(0 < bands.high && bands.high < bands.review && bands.review < bands.critical) {
+            return Err("cognitive_priority requires 0 < high < review < critical".into());
         }
         config.validate_paths()?;
         config.validate_exceptions()?;

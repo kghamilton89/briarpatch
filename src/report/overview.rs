@@ -334,6 +334,7 @@ impl Overview<'_> {
                 match g {
                     Group::Findings {
                         findings: ids,
+                        cognitive_priority,
                         primary_copy,
                         related_duplication,
                         source,
@@ -347,8 +348,13 @@ impl Overview<'_> {
                             .iter()
                             .map(|&j| {
                                 let f = &self.findings[j];
+                                let hint = if f.rule == "cognitive-complexity" {
+                                    cognitive_priority.map_or("", rank::Priority::label)
+                                } else {
+                                    ""
+                                };
                                 format!(
-                                    "{} {bold}{}{reset}/{limit}",
+                                    "{} {bold}{}{reset}/{limit}{hint}",
                                     label(f.rule),
                                     f.score,
                                     limit = f.limit
@@ -385,7 +391,16 @@ impl Overview<'_> {
                             writeln!(out, "      ↳ {}:{at}", single_line(other))?;
                         }
                         if options.verbose {
-                            if ids.len() > 1 {
+                            if matches!(
+                                cognitive_priority,
+                                Some(rank::Priority::Review | rank::Priority::Critical)
+                            ) {
+                                writeln!(
+                                    out,
+                                    "      Cognitive complexity reached the review threshold of {}. Check whether a split would simplify the logic.",
+                                    config.cognitive_priority.review
+                                )?;
+                            } else if ids.len() > 1 {
                                 writeln!(
                                     out,
                                     "      Ranked by {} relative to its limit",

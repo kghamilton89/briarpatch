@@ -69,6 +69,8 @@ for group in report["priorities"][:5]:
     if "review" in group:
         print(report["review"]["findings"][group["review"]])
     else:
+        if "cognitive_priority" in group:
+            print("Cognitive priority", group["cognitive_priority"])
         if "enclosing_symbol" in group:
             print("Inside", group["enclosing_symbol"])
         if "related_duplication" in group:
@@ -82,7 +84,9 @@ for group in report["priorities"][:5]:
             print(at["path"], at["line"], item["rule"], item["score"], item["limit"])
 ```
 
-Development builds after beta.4 may include the enclosing method or
+In development builds after beta.4, [cognitive priority](reference.md#cognitive-priority)
+guides reading order. Even a critical score needs judgement before editing.
+The overview may include the enclosing method or
 function and one related duplicate group. Inspect both copies before
 suggesting a shared implementation. Count the duplicate finding once,
 even if both complexity groups link to it.
