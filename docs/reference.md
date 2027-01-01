@@ -94,6 +94,10 @@ Only the top-level limit determines whether the rule reports a finding.
 With a limit of 30, a score of 30 passes. Removing the limit disables
 the rule. Priority settings never change scores, baselines or CI limits.
 
+Use `briarpatch --rule cognitive-complexity --verbose` for the
+[decision and nesting breakdown](cognitive-complexity.md#inspect-a-finding)
+of each displayed cognitive finding.
+
 Within each source level, groups reaching the review threshold lead with
 cognitive complexity and rank ahead of other groups. Inspect the decisions
 before extracting helpers. Moving branches into another function can
