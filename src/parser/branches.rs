@@ -21,7 +21,7 @@ pub(super) fn check(
     config: &Config,
     source: &str,
     declarations: Option<&mut Declarations>,
-) -> Result<(Vec<Finding>, TokenRanges), Diagnostic> {
+) -> Result<(Vec<Finding>, TokenRanges, usize), Diagnostic> {
     let mut visitor = Branches {
         map,
         config,
@@ -32,6 +32,7 @@ pub(super) fn check(
             imports: Vec::new(),
         },
         findings: Vec::new(),
+        checked: 0,
         current: None,
         expression_depth: 0,
         names: NameResolver::new(),
@@ -42,7 +43,7 @@ pub(super) fn check(
     }
     // Nested functions finish first. Report in declaration order instead.
     visitor.findings.sort_by_key(|finding| finding.location);
-    Ok((visitor.findings, visitor.ranges))
+    Ok((visitor.findings, visitor.ranges, visitor.checked))
 }
 
 #[derive(Default)]
@@ -62,6 +63,7 @@ struct Branches<'a> {
     declarations: Option<&'a mut Declarations>,
     ranges: TokenRanges,
     findings: Vec<Finding>,
+    checked: usize,
     current: Option<Function>,
     expression_depth: usize,
     names: NameResolver,
@@ -142,6 +144,7 @@ impl Branches<'_> {
         // Spans are half-open. The final byte belongs to the last physical line.
         function.metrics.last_line = self.map.offset_to_line_col(end - 1).line + 1;
         function.metrics.parameters = parameters;
+        self.checked += 1;
         check_function(
             self.config,
             function.identity.as_deref().unwrap_or(name),

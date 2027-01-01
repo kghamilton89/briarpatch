@@ -27,21 +27,21 @@ pub(super) struct ReviewJson<'a> {
     errors: &'a [Problem],
     #[serde(skip_serializing_if = "Option::is_none")]
     dependency_types: Option<usize>,
-    findings: Vec<Finding<'a>>,
+    pub(super) findings: Vec<Finding<'a>>,
     unindexed_parents: Vec<ParentHint<'a>>,
     possible_file_loads: Vec<FileLoad<'a>>,
-    uncertain: Option<Uncertain>,
+    pub(super) uncertain: Option<Uncertain>,
 }
 
 #[derive(Serialize)]
-struct Uncertain {
-    functions: usize,
-    private_methods: usize,
+pub(super) struct Uncertain {
+    pub(super) functions: usize,
+    pub(super) private_methods: usize,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum Finding<'a> {
+pub(super) enum Finding<'a> {
     MissingMethod {
         path: &'a str,
         line: u32,
@@ -80,14 +80,14 @@ enum Finding<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
-enum PrivateReason {
+pub(super) enum PrivateReason {
     NoReferenceFound,
     OnlySelfReference,
     NoEntryPath,
 }
 
 #[derive(Serialize)]
-struct Caller<'a> {
+pub(super) struct Caller<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     first_reference: Option<ReferenceSite>,
     name: &'a str,
@@ -96,7 +96,7 @@ struct Caller<'a> {
 }
 
 #[derive(Serialize)]
-struct Wrapper<'a> {
+pub(super) struct Wrapper<'a> {
     path: &'a str,
     line: u32,
     column: u32,
@@ -668,4 +668,47 @@ fn write_candidate<'a>(
         }
     }
     Ok(())
+}
+
+impl Finding<'_> {
+    pub(super) fn write_context(&self, out: &mut impl Write) -> io::Result<()> {
+        match self {
+            Self::MissingMethod { origin, .. } => writeln!(
+                out,
+                "      Check the {} and inherited methods.",
+                single_line(origin)
+            ),
+            Self::LaravelAction { .. } => writeln!(
+                out,
+                "      Check the route registration and controller hierarchy."
+            ),
+            Self::Function { .. } => writeln!(
+                out,
+                "      Look for framework hooks, public APIs and template calls."
+            ),
+            Self::PrivateMethod {
+                private_callers,
+                possible_wrapper,
+                ..
+            } => {
+                for caller in private_callers {
+                    writeln!(
+                        out,
+                        "      Called by {} at line {}",
+                        single_line(caller.name),
+                        caller.line
+                    )?;
+                }
+                if let Some(wrapper) = possible_wrapper {
+                    writeln!(
+                        out,
+                        "      Possible wrapper at {}:{}",
+                        single_line(wrapper.path),
+                        wrapper.line
+                    )?;
+                }
+                Ok(())
+            }
+        }
+    }
 }

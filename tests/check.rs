@@ -1002,3 +1002,145 @@ fn audit_stays_in_project_scope_and_tracks_additions_and_removals() {
     app.write("briarpatch.toml", "max_duplicate_tokens=50");
     app.local_json(&["audit"], 2);
 }
+
+#[test]
+fn overview_bounds_the_shortlist_and_retains_all_evidence() {
+    let p = Project::new("ranked");
+    p.write("briarpatch.toml", "max_parameters=1\nmax_function_lines=1");
+    let mut source = "<?php\n".to_string();
+    for i in 0..110 {
+        source.push_str(&format!("function long{i}($a,$b,$c) {{\n}}\n"));
+    }
+    p.write("a.php", &source);
+    p.write("ab.php", "<?php function shorter($a,$b) {}");
+    let j = p.local_json(&[], 0);
+    assert_eq!(j, p.local_json(&[], 0));
+    assert_eq!(j["callables"], 111);
+    assert_eq!(j["lines"], 222);
+    let groups = j["priorities"].as_array().unwrap();
+    assert_eq!(groups.len(), 222);
+    assert_eq!(groups[0]["findings"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        j["findings"][groups[1]["findings"][0].as_u64().unwrap() as usize]["path"],
+        "ab.php"
+    );
+    assert!(groups[110]["findings"].is_array());
+    assert!(groups[111]["review"].is_number());
+    let render = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
+    let first = render(&[]);
+    assert!(first.contains("5 of 222 groups") && first.contains("217 more groups"));
+    assert!(!first.contains('\x1b') && first.lines().count() < 30);
+    assert!(render(&["--all"]).contains("222 of 222 groups"));
+    assert!(render(&["--rule", "function", "--top", "10"]).contains("10 of 111 groups"));
+    let one = render(&[
+        "--path",
+        "./a.php",
+        "--rule",
+        "parameters",
+        "--top",
+        "1",
+        "--verbose",
+    ]);
+    assert!(one.contains("1 of 110 groups") && !one.contains("ab.php"));
+    assert!(render(&["--quiet"]).is_empty());
+    assert!(render(&["--path", "missing.php"]).contains("No groups match"));
+    p.write("broken.php", "<?php if (");
+    assert!(!p.local(&["--quiet"], 2).stderr.is_empty());
+    assert_eq!(p.local_json(&[], 2)["priorities"], serde_json::json!([]));
+}
+
+#[test]
+fn preview_config_and_explain_without_project_writes() {
+    let p = Project::new("preview");
+    p.local(&["config", "validate"], 2);
+    p.local(&["config", "show"], 0);
+    let preview = p
+        .local(&["init", "--functions-only", "--dry-run"], 0)
+        .stdout;
+    assert!(!String::from_utf8_lossy(&preview).contains("max_duplicate_tokens"));
+    for command in [
+        "init", "config", "explain", "check", "baseline", "review", "audit", "parse",
+    ] {
+        let help = p.local(&[command, "--help"], 0);
+        assert!(String::from_utf8_lossy(&help.stdout).contains("https://briarpatch.dev/docs/"));
+        assert_eq!(help.stdout, p.local(&["help", command], 0).stdout);
+    }
+    assert!(
+        String::from_utf8_lossy(&p.local(&["explain", "nesting"], 0).stdout)
+            .contains("max_nesting")
+    );
+    assert_eq!(fs::read_dir(&p.0).unwrap().count(), 0);
+    p.local(&["init", "--functions-only"], 0);
+    assert_eq!(fs::read(p.0.join("briarpatch.toml")).unwrap(), preview);
+    p.local(&["config", "validate"], 0);
+    p.local(&["init"], 2);
+    for args in [
+        &["--top", "0"][..],
+        &["--all", "--top", "2"],
+        &["--rule", "invalid"],
+        &["--path", "../src"],
+        &["--quiet", "--verbose"],
+        &["--all", "--format", "json"],
+    ] {
+        assert!(!p.local(args, 2).stderr.is_empty());
+    }
+}
+
+#[test]
+fn duplicates_match_any_copy_and_survive_baselining() {
+    let p = Project::new("copies-overview");
+    p.write(
+        "briarpatch.toml",
+        "max_duplicate_tokens=6\nmax_parameters=1",
+    );
+    for path in ["a.php", "b.php"] {
+        p.write(path, "<?php $x=trim($s);");
+    }
+    let result = String::from_utf8(p.local(&["--path", "b.php"], 0).stdout).unwrap();
+    assert!(result.contains("2 copies  b.php:1") && result.contains("a.php:1"));
+    let warning = p.local(&["baseline"], 0).stderr;
+    assert!(String::from_utf8_lossy(&warning).contains("still enforced: 1"));
+    assert_eq!(p.against_baseline(1)["findings"][0]["rule"], "duplication");
+}
+
+#[test]
+fn website_demo_matches_the_cli() {
+    let output = Command::new(env!("CARGO_BIN_EXE_briarpatch"))
+        .current_dir("examples/demo")
+        .args(["--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::from_str::<serde_json::Value>(include_str!("../site/static/demo.json"))
+            .unwrap()
+    );
+}
+
+#[test]
+fn missing_references_lead_and_a_clean_rerun_explains_scope() {
+    let p = Project::new("missing-priority");
+    p.write(
+        "a.php",
+        "<?php class Cart {} Cart::price(); function fee($a,$b) {}",
+    );
+    p.write("briarpatch.toml", "max_parameters=1");
+    let result = p.local_json(&[], 0);
+    assert_eq!(result["review"]["findings"][0]["kind"], "missing_method");
+    assert_eq!(
+        result["priorities"],
+        serde_json::json!([{"review":0},{"findings":[0]},{"review":1}])
+    );
+    assert_eq!(result["start_here"], 0);
+    p.write(
+        "a.php",
+        "<?php class Cart { public static function price() {} } Cart::price();",
+    );
+    let clean = String::from_utf8(p.local(&[], 0).stdout).unwrap();
+    assert!(
+        clean.contains("No findings from enabled checks")
+            && clean.contains("Duplicate groups: off")
+    );
+    assert!(!clean.contains("Start here"));
+}

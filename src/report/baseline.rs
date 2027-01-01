@@ -182,6 +182,9 @@ impl Report {
         let reviewed: HashSet<_> = exceptions.iter().map(Exception::key).collect();
         let mut entries = Vec::new();
         for finding in &self.findings {
+            if finding.rule == "duplication" {
+                continue;
+            }
             if reviewed.contains(&(finding.symbol.to_ascii_lowercase(), finding.rule.into())) {
                 continue;
             }

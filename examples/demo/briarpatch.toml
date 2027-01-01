@@ -1,0 +1,3 @@
+max_cognitive_complexity = 3
+max_nesting = 2
+max_parameters = 4

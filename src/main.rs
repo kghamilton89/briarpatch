@@ -1,3 +1,4 @@
+mod cli;
 mod composer;
 mod duplication;
 mod engine;
@@ -19,8 +20,11 @@ use std::{
 
 const HELP: &str = "Briarpatch — code health for PHP
 
-Usage: briarpatch [--format text|json]
-       briarpatch init [directory]
+Usage: briarpatch [--top N | --all] [--path PATH] [--rule RULE] [--verbose | --quiet]
+       briarpatch --format json
+       briarpatch explain <rule>
+       briarpatch config show|validate
+       briarpatch init [directory] [--dry-run] [--functions-only]
        briarpatch audit [--base <revision>] [--format text|json]
        briarpatch check [directory] [--format text|json] [--report-only] [--baseline]
        briarpatch baseline [directory]
@@ -29,6 +33,11 @@ Usage: briarpatch [--format text|json]
        briarpatch [OPTIONS]
 
   (no command)       Explore health, duplication and advisory findings without writing files
+  --top N            Show N ranked groups (default 5), or use --all
+  --path PATH        Focus on a project-relative file or directory
+  --rule RULE        Focus on one rule. Run briarpatch explain for names
+  --verbose          Show evidence for the selected groups
+  --quiet            Only print analysis errors
   init               Create starter limits in a new briarpatch.toml
   audit              Check function regressions against a Git revision (default HEAD)
   check              Apply the limits configured in briarpatch.toml
@@ -46,59 +55,52 @@ Usage: briarpatch [--format text|json]
   -h, --help         Show this help
   -V, --version      Print the version
 
-The directory defaults to the current project. Use init before check or baseline.";
+Use --help after a command for examples. Start in your project root.
+https://briarpatch.dev/docs/";
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let Some(result) = cli::guide(&args) {
+        return result;
+    }
     match args.as_slice() {
-        [] => return overview(Format::Text),
-        [flag, value] if flag == "--format" => {
-            return match output_format(Some(value)) {
-                Ok(format) => overview(format),
-                Err(code) => code,
-            };
-        }
-        [command, options @ ..] if command == "audit" => return audit(options),
+        [] => overview(&args),
+        [flag, ..] if flag.as_encoded_bytes().starts_with(b"-") => overview(&args),
+        [command, options @ ..] if command == "audit" => audit(options),
         [command, args @ ..] if command == "init" || command == "baseline" => {
             let (root, options) = directory(args);
+            if command == "init" {
+                return init(root, options);
+            }
             if !options.is_empty() {
                 eprintln!("Expected a single project directory.");
                 return ExitCode::from(2);
             }
-            return if command == "init" {
-                init(root)
-            } else {
-                baseline(root)
-            };
-        }
-        [flag] if flag == "-h" || flag == "--help" => println!("{HELP}"),
-        [flag] if flag == "-V" || flag == "--version" => {
-            println!("briarpatch {}", env!("CARGO_PKG_VERSION"));
+            baseline(root)
         }
         [command, args @ ..] if command == "check" || command == "review" => {
             let (root, options) = directory(args);
-            return if command == "check" {
+            if command == "check" {
                 check(root, options)
             } else {
                 review(root, options)
-            };
+            }
         }
-        [command, root] if command == "parse" => return parse(Path::new(root), false),
+        [command, root] if command == "parse" => parse(Path::new(root), false),
         [command, root, flag] if command == "parse" && flag == "--symbols" => {
-            return inspect_symbols(Path::new(root), Format::Json);
+            inspect_symbols(Path::new(root), Format::Json)
         }
         [command, root, flag] if command == "parse" && flag == "--private-methods" => {
-            return inspect_symbols(Path::new(root), Format::PrivateMethods);
+            inspect_symbols(Path::new(root), Format::PrivateMethods)
         }
         [command, root, flag] if command == "parse" && flag == "--list" => {
-            return parse(Path::new(root), true);
+            parse(Path::new(root), true)
         }
         _ => {
             eprintln!("Unsupported arguments. Run 'briarpatch --help' for available options.");
-            return ExitCode::from(2);
+            ExitCode::from(2)
         }
     }
-    ExitCode::SUCCESS
 }
 
 fn directory(args: &[OsString]) -> (&Path, &[OsString]) {
@@ -121,10 +123,30 @@ fn command_hint(root: &Path) -> &'static str {
     }
 }
 
-fn init(root: &Path) -> ExitCode {
+fn init(root: &Path, options: &[OsString]) -> ExitCode {
+    let (mut preview, mut functions) = (false, false);
+    for option in options {
+        match option.to_str() {
+            Some("--dry-run") if !preview => preview = true,
+            Some("--functions-only") if !functions => functions = true,
+            _ => return cli::fail("Use init [directory] [--dry-run] [--functions-only]."),
+        }
+    }
+    let template = if functions {
+        engine::STARTER
+            .lines()
+            .filter(|l| !l.starts_with("max_duplicate_tokens") && !l.starts_with("# Duplication"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        engine::STARTER.to_owned()
+    };
+    if preview {
+        print!("{template}");
+        return ExitCode::SUCCESS;
+    }
     let path = root.join("briarpatch.toml");
-    match std::fs::File::create_new(&path).and_then(|mut f| f.write_all(engine::STARTER.as_bytes()))
-    {
+    match std::fs::File::create_new(&path).and_then(|mut f| f.write_all(template.as_bytes())) {
         Ok(()) => {
             println!(
                 "Created {}. Review the limits, then run {} check --report-only in that directory.",
@@ -135,14 +157,24 @@ fn init(root: &Path) -> ExitCode {
         }
         Err(error) => {
             eprintln!("Could not create {}: {error}", path.display());
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                eprintln!(
+                    "Your settings are unchanged. Run {} config show to inspect them.",
+                    command_hint(root)
+                );
+            }
             ExitCode::from(2)
         }
     }
 }
 
-fn overview(format: Format) -> ExitCode {
+fn overview(args: &[OsString]) -> ExitCode {
+    let options = match cli::Options::parse(args) {
+        Ok(options) => options,
+        Err(message) => return cli::fail(message),
+    };
     let mut out = io::BufWriter::new(io::stdout().lock());
-    match Report::overview(Path::new("."), format, &mut out)
+    match Report::overview(Path::new("."), &options, &mut out)
         .and_then(|code| out.flush().map(|_| code))
     {
         Ok(code) => code,
@@ -263,25 +295,31 @@ fn check(root: &Path, options: &[OsString]) -> ExitCode {
 }
 
 fn baseline(root: &Path) -> ExitCode {
-    let mut config = match Config::load(root) {
+    let config = match Config::load(root) {
         Ok(config) => config,
         Err(message) => {
             return write_report(Report::config_error(message), Format::Text, Mode::Enforce);
         }
     };
     let mut counts = Declarations::default();
-    // Project-wide repeats have no callable identity for a v1 baseline.
-    if config.max_duplicate_tokens.take().is_some() {
-        eprintln!("Skipping duplication. Baselines cover function rules only.");
-    }
-    let report = Report::from_entries(project::scan(
-        root,
-        Analysis::Check(&config, Some(&mut counts)),
-    ));
+    let report = Report::from_scan(
+        project::scan(root, Analysis::Check(&config, Some(&mut counts))),
+        config.max_duplicate_tokens,
+    );
     match report.save_baseline(root, &counts, &config.exceptions) {
         Ok(None) => write_report(report, Format::Text, Mode::Enforce),
         Ok(Some(count)) => {
-            println!("Recorded {count} findings in briarpatch.baseline.json");
+            println!("Recorded {count} function findings in briarpatch.baseline.json");
+            if config.max_duplicate_tokens.is_some() {
+                let n = report.duplicate_count();
+                eprintln!("Baselines cover functions only. Duplicate groups still enforced: {n}.");
+                if n > 0 {
+                    eprintln!(
+                        "These duplicates will fail check --baseline. Preview with {} check --baseline --report-only or remove max_duplicate_tokens from briarpatch.toml.",
+                        command_hint(root)
+                    );
+                }
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {
