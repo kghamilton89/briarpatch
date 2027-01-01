@@ -48,6 +48,7 @@ pub(super) fn check(
 
 #[derive(Default)]
 struct Function {
+    children: Vec<(u32, u32)>,
     owner: Option<String>,
     identity: Option<String>,
     // A try group affects physical nesting. Only its catches add cognitive depth.
@@ -109,11 +110,12 @@ impl Branches<'_> {
         &mut self,
         name: &str,
         start: Span,
-        end: u32,
+        body: Span,
         parameters: usize,
         target: Option<Target>,
         walk_body: impl FnOnce(&mut Self) -> Walk,
     ) -> Walk {
+        let end = body.end;
         let Some(source) = self
             .source
             .get(start.start as usize..end as usize)
@@ -162,6 +164,7 @@ impl Branches<'_> {
         }
         function.metrics.parameters = parameters;
         self.checked += 1;
+        let first = self.findings.len();
         check_function(
             self.config,
             function.identity.as_deref().unwrap_or(name),
@@ -174,6 +177,34 @@ impl Branches<'_> {
             function.metrics,
             &mut self.findings,
         );
+        if self.config.max_duplicate_tokens.is_some() {
+            if let Some(parent) = &mut self.current {
+                parent.children.push((start.start, end));
+            }
+            // Keep only uninterrupted stretches of this body. Even a callback
+            // below all thresholds must carve a hole in the enclosing range.
+            let mut complex = self.findings[first..]
+                .iter_mut()
+                .filter(|f| matches!(f.rule, "cognitive-complexity" | "cyclomatic-complexity"))
+                .peekable();
+            if complex.peek().is_some() {
+                function.children.sort_unstable();
+                let mut cursor = body.start;
+                let mut ranges = Vec::new();
+                for (start, stop) in function.children.into_iter().chain([(end, end)]) {
+                    if cursor < start {
+                        ranges.push(
+                            self.map.offset_to_line_col(cursor).to_one_based()
+                                ..self.map.offset_to_line_col(start).to_one_based(),
+                        );
+                    }
+                    cursor = cursor.max(stop);
+                }
+                for finding in complex {
+                    finding.body_ranges = ranges.clone();
+                }
+            }
+        }
         ControlFlow::Continue(())
     }
 
@@ -184,7 +215,7 @@ impl Branches<'_> {
         self.function(
             method.name.or_error(),
             method.name.span,
-            body.span.end,
+            body.span,
             method.params.len(),
             Some(Target::Method(method.name.or_error().to_owned())),
             |v| {
@@ -336,7 +367,7 @@ impl Branches<'_> {
                 return self.function(
                     "{closure}",
                     expr.span,
-                    f.body.span.end,
+                    f.body.span,
                     f.params.len(),
                     None,
                     |v| v.visit_block(f.body),
@@ -346,7 +377,7 @@ impl Branches<'_> {
                 return self.function(
                     "{arrow}",
                     expr.span,
-                    f.body.span.end,
+                    f.body.span,
                     f.params.len(),
                     None,
                     |v| v.visit_expr(f.body),
@@ -399,7 +430,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
                 return self.function(
                     name,
                     f.name.span,
-                    f.body.span.end,
+                    f.body.span,
                     f.params.len(),
                     Some(Target::Function(super::qualified(name, &self.names))),
                     |v| v.visit_block(f.body),

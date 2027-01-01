@@ -15,6 +15,8 @@ pub(super) enum Group {
         #[serde(skip_serializing_if = "Option::is_none")]
         enclosing_symbol: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        related_duplication: Option<super::related::Link>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         primary_copy: Option<usize>,
         #[serde(skip_serializing_if = "Source::is_project")]
         source: Source,
@@ -271,6 +273,7 @@ pub(super) fn rank(
         groups.push(Group::Findings {
             findings: vec![index],
             enclosing_symbol: f.enclosing_symbol.clone(),
+            related_duplication: None,
             source,
             primary_copy,
         });
@@ -284,6 +287,7 @@ pub(super) fn rank(
     // A flat guard can have many independent execution paths. When the
     // user has a cognitive limit, reserve path count for breaking ties.
     // A dedicated cyclomatic view still orders by the requested metric.
+    let links = super::related::links(findings);
     let break_ties = paths_break_ties(config, options);
     let secondary = |f: &Violation| break_ties && f.rule == "cyclomatic-complexity";
     let signal = |f: &Violation| {
@@ -295,7 +299,17 @@ pub(super) fn rank(
     // Put the reason first for terminal, JSON and start_here. Only indices
     // move. The report's findings and their evidence stay in source order.
     for group in &mut groups {
-        if let Group::Findings { findings: ids, .. } = group {
+        if let Group::Findings {
+            findings: ids,
+            related_duplication,
+            ..
+        } = group
+        {
+            *related_duplication = ids
+                .iter()
+                .map(|&i| &findings[i])
+                .find(|f| !f.body_ranges.is_empty())
+                .and_then(|f| links.get(&super::related::key(f)).copied());
             ids.sort_by_key(|&i| Reverse(signal(&findings[i])));
         }
     }

@@ -201,6 +201,7 @@ impl Config {
 pub type Location = (u32, u32);
 
 pub struct Finding {
+    pub body_ranges: Vec<std::ops::Range<Location>>,
     pub enclosing_symbol: Option<String>,
     pub rule: &'static str,
     pub symbol: String,
@@ -259,6 +260,7 @@ pub fn check_function(
             && score > u64::from(limit)
         {
             findings.push(Finding {
+                body_ranges: Vec::new(),
                 rule,
                 symbol: name.to_owned(),
                 enclosing_symbol: enclosing_symbol.map(str::to_owned),

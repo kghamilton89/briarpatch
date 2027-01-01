@@ -138,6 +138,16 @@ the `overview` object includes these fields.
   `{closure} in Invoice::save`. Nested callbacks inherit the same name.
   Top-level callbacks omit it. This short display name is for navigation
   only. Keep using the finding's symbol and location for identification.
+  A complexity group may also carry one `related_duplication` link when
+  two distinct callables with complexity findings contain copies from the
+  same duplicate group. The terminal points to the other copy, even when
+  a path filter hides its group. Both ends of each copy must belong to the
+  same body. A copy can contain a complete nested callback.
+  Within the link, `finding` indexes the duplication finding and
+  `other_finding` indexes the other callable's complexity finding. Both
+  refer to `findings`. The zero-based `copy` and `other_copy` indexes refer
+  to the duplication finding's `evidence`. The link leaves ranking and
+  scores unchanged.
   For duplicate groups, `primary_copy` is the zero-based index into that
   finding's `evidence` when the selected copy differs from the first one.
   The original evidence always stays in source order. An

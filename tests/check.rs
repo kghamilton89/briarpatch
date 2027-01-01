@@ -3296,3 +3296,109 @@ function normal($a, $b) {}
     assert!(text.contains("{arrow} in Job::run  a.php:5"));
     assert!(text.contains("{arrow}  a.php:12"));
 }
+
+#[test]
+fn overview_links_only_copies_inside_two_complex_bodies() {
+    let p = Project::new("complex-copies");
+    p.write(
+        "briarpatch.toml",
+        "max_duplicate_tokens=10\nmax_cyclomatic_complexity=1\nmax_cognitive_complexity=1",
+    );
+    for (name, value) in [("create", "1"), ("update", "2")] {
+        p.write(
+            &format!("{name}.php"),
+            &format!(
+                "<?php
+function rules() {{ return [1,2,3,4,5,6,7,8]; }} function {name}($x) {{
+    $a = {value};
+    if ($x) {{ if ($a) {{ save($x, fn($v) => trim($v)); }} }}
+    return {value};
+}}"
+            ),
+        );
+    }
+    let j = p.local_json(&[], 0);
+    let fs = &j["findings"];
+    assert_eq!(*fs, p.json(1)["findings"]);
+    let group = j["priorities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| {
+            g["findings"].as_array().is_some_and(|ids| {
+                ids.len() == 2 && fs[ids[0].as_u64().unwrap() as usize]["symbol"] == "update"
+            })
+        })
+        .unwrap();
+    let link = &group["related_duplication"];
+    let copies = &fs[link["finding"].as_u64().unwrap() as usize]["evidence"];
+    assert_eq!(copies[link["copy"].as_u64().unwrap() as usize]["line"], 3);
+    assert_eq!(
+        copies[link["other_copy"].as_u64().unwrap() as usize]["path"],
+        "create.php"
+    );
+    let text = String::from_utf8(p.local(&["--path", "update.php", "--all"], 0).stdout).unwrap();
+    assert!(
+        text.contains("Shared code with create  create.php:3"),
+        "{text}"
+    );
+    assert_eq!(text.matches("Shared code").count(), 1);
+    let paths = String::from_utf8(
+        p.local(&["--rule", "cyclomatic-complexity", "--all"], 0)
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(paths.matches("Shared code").count(), 2);
+    p.write("create.php", "<?php function create($x) { return 1; }");
+    let changed = p.local_json(&[], 0);
+    assert!(
+        changed["priorities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g.get("related_duplication").is_none())
+    );
+}
+
+#[test]
+fn shared_callback_code_does_not_link_enclosing_functions() {
+    let p = Project::new("nested-copies");
+    p.write(
+        "briarpatch.toml",
+        "max_duplicate_tokens=10\nmax_cyclomatic_complexity=1",
+    );
+    for (name, value) in [("first", "1"), ("second", "2")] {
+        p.write(&format!("{name}.php"), &format!("<?php function {name}($x) {{ if ($x) return {value}; return function ($a) {{ $b = {value}; if ($a) {{ save($a, $b); audit($b); }} return {value}; }}; }}"));
+    }
+    let j = p.local_json(&[], 0);
+    let linked: Vec<_> = j["priorities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| g.get("related_duplication").is_some())
+        .collect();
+    assert_eq!(linked.len(), 2);
+    for g in linked {
+        let f = &j["findings"][g["findings"][0].as_u64().unwrap() as usize];
+        assert_eq!(f["symbol"], "{closure}");
+    }
+    // A below-limit callback still owns its code, even on the same line.
+    for (name, value) in [("first", "1"), ("second", "2")] {
+        p.write(&format!("{name}.php"), &format!("<?php function {name}($x) {{ if ($x) return {value}; return function ($a) {{ $b = {value}; save($a, $b); audit($b); return {value}; }}; }}"));
+    }
+    let j = p.local_json(&[], 0);
+    assert!(
+        j["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["rule"] == "duplication")
+    );
+    assert!(
+        j["priorities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g.get("related_duplication").is_none())
+    );
+}
