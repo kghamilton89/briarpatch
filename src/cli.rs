@@ -121,7 +121,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "function-lines",
         label: "Function length",
-        detail: "Count physical lines from the function name through the closing line. Include blank lines and comments.\n  function label() { return 'ready'; }  // one line\nExtract independent tasks. Keep a linear sequence together when that makes it clearer.\n  max_function_lines = 80",
+        detail: "Count physical lines from the function name through the closing line. Include blank lines and comments. With ignore_nested_callable_lines, subtract lines strictly inside nested callables.\n  function label() { return 'ready'; }  // one line\nExtract independent tasks. Keep a linear sequence together when that makes it clearer.\n  max_function_lines = 80",
     },
     Rule {
         id: "nesting",
@@ -131,7 +131,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "parameters",
         label: "Parameters",
-        detail: "Count declared parameters, including optional and variadic ones.\n  function save($row, $force = false) {}  // two parameters\nGroup values that travel together. Avoid breaking a public API just to lower this count.\n  max_parameters = 7",
+        detail: "Count declared parameters, including optional and variadic ones. Suggested settings skip constructors that only promote properties.\n  function save($row, $force = false) {}  // two parameters\nGroup values that travel together. Avoid breaking a public API just to lower this count.\n  max_parameters = 7",
     },
     Rule {
         id: "duplication",
@@ -282,7 +282,7 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                     c.ignore_promoted_constructor_parameters,
                     c.exceptions.len()
                 );
-                for e in c.exceptions {
+                for e in &c.exceptions {
                     println!(
                         "    {} · {} up to {} · {}",
                         crate::report::single_line(&e.symbol),
@@ -290,6 +290,15 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                         e.max_score,
                         crate::report::single_line(&e.reason)
                     );
+                }
+                println!(
+                    "  Ignore nested callable lines: {}",
+                    c.ignore_nested_callable_lines
+                );
+                for (rule, paths) in c.rule_exclusions() {
+                    for path in paths {
+                        println!("  Skip {rule} in {}", crate::report::single_line(path));
+                    }
                 }
                 println!("  Exclusions: {}", c.exclude.len());
                 for path in c.exclude {

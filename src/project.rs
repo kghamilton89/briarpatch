@@ -89,7 +89,7 @@ pub fn scan(
                 Ok(kind) if !kind.is_file() => {
                     Outcome::Failed("expected a regular PHP file".into())
                 }
-                Ok(_) => parse_file(&mut parser, &entry.path()),
+                Ok(_) => parse_file(&mut parser, root, &path),
             };
             results.push(Entry { path, outcome });
         }
@@ -116,7 +116,7 @@ fn read_command(parser: &mut Parser, path: &Path) -> std::io::Result<Option<Outc
     if bytes.contains(&0) {
         return Ok(Some(Outcome::Ignored("binary PHP command")));
     }
-    Ok(Some(parsed_source(parser, &bytes, true)))
+    Ok(Some(parsed_source(parser, &bytes, true, path)))
 }
 
 fn php_header(prefix: &[u8]) -> bool {
@@ -150,23 +150,23 @@ fn is_blade(path: &Path) -> bool {
         .is_some_and(|stem| has_extension(Path::new(stem), "blade"))
 }
 
-fn parse_file(parser: &mut Parser, path: &Path) -> Outcome {
+fn parse_file(parser: &mut Parser, root: &Path, path: &Path) -> Outcome {
     if is_blade(path) {
         return Outcome::Ignored("Blade template");
     }
-    let source = match fs::read(path) {
+    let source = match fs::read(root.join(path)) {
         Ok(source) => source,
         Err(error) => return Outcome::Failed(error.to_string()),
     };
-    parse_source(parser, &source)
+    parse_source(parser, &source, path)
 }
 
-fn parse_source(parser: &mut Parser, source: &[u8]) -> Outcome {
-    parsed_source(parser, source, false)
+fn parse_source(parser: &mut Parser, source: &[u8], path: &Path) -> Outcome {
+    parsed_source(parser, source, false, path)
 }
 
-fn parsed_source(parser: &mut Parser, source: &[u8], command: bool) -> Outcome {
-    match parser.parse_file(source, command) {
+fn parsed_source(parser: &mut Parser, source: &[u8], command: bool, path: &Path) -> Outcome {
+    match parser.parse_file(source, command, path) {
         Ok(mut file) => {
             file.php_command = source.starts_with(b"#!")
                 && php_header(&source[..source.len().min(COMMAND_HEADER_BYTES)]);

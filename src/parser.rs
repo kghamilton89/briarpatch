@@ -10,7 +10,7 @@ use php_ast::{Span, resolve::NameResolver};
 use php_rs_parser::{ParseOptions, ParserContext, PhpVersion};
 use source::SourceMap;
 pub(crate) use source::original_utf8;
-use std::ops::ControlFlow;
+use std::{ops::ControlFlow, path::Path};
 use tokens::Dictionary;
 
 /// Count every declaration, including those below all limits. Two definitions
@@ -71,6 +71,7 @@ pub struct Parsed {
     pub class_references: Vec<crate::symbols::Relation<crate::symbols::ClassUse>>,
     pub includes: Vec<crate::symbols::includes::Include>,
     pub routes: Vec<crate::symbols::laravel::Registration>,
+    pub route_blocks: std::collections::HashSet<crate::engine::Location>,
     pub route_actions: Vec<crate::symbols::laravel::Action>,
     pub policy_overrides: Vec<crate::symbols::laravel::PolicyOverride>,
     pub provider_list: Option<crate::symbols::laravel::ProviderList>,
@@ -106,10 +107,15 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse(&mut self, bytes: &[u8]) -> Result<Parsed, Diagnostic> {
-        self.parse_file(bytes, false)
+        self.parse_file(bytes, false, Path::new(""))
     }
 
-    pub fn parse_file(&mut self, bytes: &[u8], command: bool) -> Result<Parsed, Diagnostic> {
+    pub fn parse_file(
+        &mut self,
+        bytes: &[u8],
+        command: bool,
+        path: &Path,
+    ) -> Result<Parsed, Diagnostic> {
         let (source, expansions) = source::prepare(bytes)?;
         let source = source.as_ref();
         // Recovery can produce a complete-looking tree even for broken input.
@@ -151,9 +157,15 @@ impl<'a> Parser<'a> {
             }
             Analysis::Check(config, declarations) => (*config, declarations.as_deref_mut()),
         };
-        let (findings, ranges, checked) =
+        let (mut findings, ranges, checked) =
             branches::check(&result.program, &map, config, source, declarations)?;
-        let tokens = if config.max_duplicate_tokens.is_some() {
+        let excluded = |paths: &[String]| paths.iter().any(|base| path.starts_with(base));
+        if excluded(&config.exclude_from_function_lines) {
+            findings.retain(|f| f.rule != "function-lines");
+        }
+        let tokens = if config.max_duplicate_tokens.is_some()
+            && !excluded(&config.exclude_from_duplication)
+        {
             self.dictionary.tokenize(source, &map, ranges)?
         } else {
             Vec::new()

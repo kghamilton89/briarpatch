@@ -12,6 +12,12 @@ pub struct Config {
     pub max_parameters: Option<u32>,
     #[serde(default)]
     pub ignore_promoted_constructor_parameters: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_nested_callable_lines: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_from_function_lines: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_from_duplication: Vec<String>,
     pub max_nesting: Option<u32>,
     pub max_cyclomatic_complexity: Option<u32>,
     #[serde(default, skip_serializing)]
@@ -115,16 +121,32 @@ impl Config {
         ]
     }
 
+    pub fn rule_exclusions(&self) -> [(&'static str, &[String]); 2] {
+        [
+            ("function-lines", &self.exclude_from_function_lines),
+            ("duplication", &self.exclude_from_duplication),
+        ]
+    }
+
     pub fn validate_paths(&self) -> Result<(), String> {
-        let mut excluded = HashSet::new();
-        for (index, path) in self.exclude.iter().enumerate() {
-            if !exact_path(path) {
-                return Err(format!(
-                    "exclude[{index}] must be an exact project-relative file or directory using forward slashes"
-                ));
-            }
-            if !excluded.insert(path) {
-                return Err(format!("duplicate path at exclude[{index}]"));
+        for (key, paths) in [
+            ("exclude", &self.exclude),
+            (
+                "exclude_from_function_lines",
+                &self.exclude_from_function_lines,
+            ),
+            ("exclude_from_duplication", &self.exclude_from_duplication),
+        ] {
+            let mut excluded = HashSet::new();
+            for (index, path) in paths.iter().enumerate() {
+                if !exact_path(path) {
+                    return Err(format!(
+                        "{key}[{index}] must be an exact project-relative file or directory using forward slashes"
+                    ));
+                }
+                if !excluded.insert(path) {
+                    return Err(format!("duplicate path at {key}[{index}]"));
+                }
             }
         }
         let mut seen = HashSet::new();
@@ -189,7 +211,7 @@ pub struct Finding {
 
 pub enum Evidence {
     Cognitive(Vec<Decision>),
-    Lines { last: u32 },
+    Lines { last: u32, nested_lines: u32 },
     Parameters,
     Nesting { deepest: Location },
     Paths(Vec<Branch>),
@@ -215,6 +237,7 @@ impl Decision {
 #[derive(Default)]
 pub struct Metrics {
     pub last_line: u32,
+    pub nested_lines: u32,
     pub parameters: usize,
     pub simple_promoted_constructor: bool,
     pub cognitive: Vec<Decision>,
@@ -252,9 +275,10 @@ pub fn check_function(
     check(
         "function-lines",
         config.max_function_lines,
-        u64::from(metrics.last_line - location.0 + 1),
+        u64::from(metrics.last_line - location.0 + 1 - metrics.nested_lines),
         Evidence::Lines {
             last: metrics.last_line,
+            nested_lines: metrics.nested_lines,
         },
     );
     if !(config.ignore_promoted_constructor_parameters && metrics.simple_promoted_constructor) {

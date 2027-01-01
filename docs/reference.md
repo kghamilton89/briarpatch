@@ -48,6 +48,12 @@ must have both the expected path ending (`composer/ClassLoader.php` or
 Other code, including migrations and directories named `Testing`, retains
 normal priority. These are hints about where to start reading.
 
+In development builds after beta.4, a closure whose statements all register
+routes through the resolved Laravel Route facade ranks alongside tests when
+length is its only finding. This recognises common HTTP verbs, groups and
+chained modifiers such as `name`. A handler in the same file keeps its own
+score and priority. The filename alone never lowers priority.
+
 A duplicate uses the highest-priority matching copy. Use `--path tests`
 to focus on copies in that tree. Missing references still come first,
 including in tests. No files are skipped by these ranking rules.
@@ -103,7 +109,8 @@ the `overview` object includes these fields.
 - `priorities` gives the full reading order. Each group contains either
   `{"findings":[1,2]}` pointing into `findings`, or `{"review":0}` pointing into
   `review.findings`. Indexes are zero-based and local to this report. An
-  optional `source` label identifies `test`, `generated` or `composer` groups.
+  optional `source` label identifies `test`, `generated`, `composer` or
+  `route_registration` groups.
   For duplicate groups, `primary_copy` is the zero-based index into that
   finding's `evidence` when the selected copy differs from the first one.
   The original evidence always stays in source order. An
@@ -194,7 +201,7 @@ max_cyclomatic_complexity = 15
 | Setting | What counts |
 | --- | --- |
 | `max_cognitive_complexity` | [Control flow, nesting, logical sequences and direct recursion](cognitive-complexity.md). Each function starts at zero. |
-| `max_function_lines` | Physical lines from the name through the closing brace, inclusive. For anonymous functions the range starts at the expression and for arrows ends at the last byte of the body expression. Blank lines, comments and nested declarations within the range count. |
+| `max_function_lines` | Physical lines from the name through the closing brace, inclusive. For anonymous functions the range starts at the expression and for arrows ends at the last byte of the body expression. Blank lines and comments count. See [nested callables](#nested-callables) for the optional deduction. |
 | `max_parameters` | Each declared parameter counts once, including optional, promoted and variadic parameters. Closure captures are excluded. |
 | `max_nesting` | Maximum depth of control structures. A flat body starts at zero. Each conditional chain, loop, switch, match, ternary or try/catch/finally group adds one level. Sibling branches share a depth. |
 | `max_cyclomatic_complexity` | One entry point plus one per decision, independent of nesting. The report lists each contribution. |
@@ -208,6 +215,28 @@ If you used the experimental `max_if_complexity` setting, replace it with
 `max_cognitive_complexity` and review the limit. The new rule counts more
 constructs. Using the old key returns exit 2 with migration instructions.
 
+### Nested callables
+
+**Development builds after beta.4.** Suggested settings and new `init` files
+enable `ignore_nested_callable_lines = true`. Existing configurations that omit
+the key retain inclusive counting. A nested callable still has its own score.
+For the enclosing function, subtract only lines strictly between the nested
+declaration’s first and last lines. Both boundary lines may contain outer code.
+
+```php
+function save() {
+    return transaction(function () {
+        validate();
+        persist();
+    });
+}
+```
+
+Here the closure spans lines 2–5 and scores 4. The outer function scores
+6 − 2 = 4. A single-line callback removes no lines. A child containing
+another closure is subtracted once. The original source range stays in
+the evidence, alongside `nested_lines` when a deduction applies.
+
 ### Allow constructors that only store their arguments
 
 If a data object has many fields, you can keep a parameter limit for
@@ -218,7 +247,9 @@ max_parameters = 7
 ignore_promoted_constructor_parameters = true
 ```
 
-By default, all parameters count. With this option, Briarpatch skips the
+Development builds after beta.4 enable this option in suggested settings and
+new `init` files. Existing configurations that omit the key still count all
+parameters. With this option, Briarpatch skips the
 parameter check only when the constructor body is empty apart from comments
 and every parameter declares a property without hooks or references.
 This applies to any class, including services that store their dependencies.
@@ -309,6 +340,29 @@ briarpatch parse /path/to/project --list
   discovery, reading or parsing failed, or no PHP files were selected.
   Successful parsing alone cannot establish that PHP will execute the
   program or that it meets any code health limits.
+
+### Exclude paths from one rule
+
+**Development builds after beta.4.** To keep files available for other
+checks, add either top-level setting alongside the corresponding limit.
+Neither list excludes paths by default.
+
+```toml
+max_duplicate_tokens = 99
+exclude_from_duplication = ["database/migrations"]
+max_function_lines = 80
+exclude_from_function_lines = ["routes/web.php"]
+```
+
+Paths follow the [same exact matching rules](#exclude-files) as `exclude`.
+The parser still checks these files and keeps their declarations and
+references. Duplication ignores the selected files before matching copies.
+The length exclusion applies to every callable in the selected files,
+including handlers, on both sides of an audit. Review the ranking first
+if you only want to deprioritise route registrations.
+
+Use `config show` or the overview JSON `settings` to see these lists.
+Review baselines and exceptions after changing the scope or scoring options.
 
 ### Exclude files
 

@@ -48,7 +48,7 @@ To upgrade, review the changes and replace the commit after `@`.
 The example checks the whole project. To fail on violations, remove
 the `report-only: 'true'` line. A [baseline](#baselines)
 lets you enforce new or worsening function findings while you work through
-existing ones. Duplicate checks always cover the whole project.
+existing ones. Duplicate checks cover all files in [duplication scope](reference.md#exclude-paths-from-one-rule).
 You can also [record exceptions](#reviewed-exceptions) for specific decisions.
 
 | Input | Default | Effect |
@@ -333,7 +333,7 @@ Each finding includes `path`, `line`, `column`, `rule`, `symbol`, `score`,
 | --- | --- |
 | `cognitive-complexity` | Each `decision` gives its location, kind, points and nesting cost. |
 | `cyclomatic-complexity` | Each `path` gives its location, kind and points, including the entry point. |
-| `function-lines` | `lines` gives the inclusive first and last lines. |
+| `function-lines` | `lines` gives the inclusive first and last lines. In development builds after beta.4, subtract `nested_lines` when present. |
 | `nesting` | `deepest` gives the first location at maximum depth. |
 | `parameters` | The score is the count. The evidence array is empty. |
 | `duplication` | The score is the token count per copy. Each `copy` has a path, line, column, end_line and end_column. The end is exclusive. |
