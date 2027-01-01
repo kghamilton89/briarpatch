@@ -162,6 +162,35 @@ file with at least one limit. It does not scan source. `init --dry-run` prints
 the starter file and accepts `--functions-only` too. Omit `--functions-only`
 to include duplication. [Baselines](ci.md#baselines) cover function rules only.
 
+### Upgrade settings
+
+In development builds after beta.4, preview new starter settings from the
+project root. Run the second command only if you want all proposed changes.
+
+```sh
+briarpatch config upgrade
+briarpatch config upgrade --apply
+```
+
+The preview lists missing options for enabled rules. It covers parameter
+and length checks on property-only constructors, length checks on nested
+callables and Laravel route registrations, and length and duplication
+checks on [Laravel migration methods](#laravel-registrations-and-migrations).
+To adopt individual options, copy the desired assignments into the top
+level of `briarpatch.toml` before any table headers. Set an option to
+`false` to keep it disabled and stop suggesting it.
+
+Applying adds the missing settings at the top of the file. Existing values,
+comments, thresholds, exclusions and reviewed exceptions stay intact.
+Repeating the command makes no further changes. Both commands require
+a valid configuration with at least one limit. Use `briarpatch init` for
+a new project. Neither upgrade command scans PHP or rewrites a baseline.
+
+Use a compatible Briarpatch build in CI before committing the change.
+Beta.4 rejects unknown keys. Review the diff and run
+`briarpatch check --report-only` to see which findings remain.
+Some baseline entries or exceptions may have become stale.
+
 ### Read the overview
 
 **For automation**, read the exit code and `status` first. Exit 2 and

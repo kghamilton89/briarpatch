@@ -1,3 +1,4 @@
+mod upgrade;
 use crate::{HELP, command_hint, engine::Config};
 use std::{ffi::OsString, path::Path, process::ExitCode};
 
@@ -175,9 +176,9 @@ fn help(command: &str) -> ExitCode {
             "first-run",
         ),
         "config" => (
-            "Show effective limits or validate briarpatch.toml in this directory.",
-            "config show\n  briarpatch config validate",
-            "first-run",
+            "Show or validate settings. Preview new starter options with upgrade. Only --apply writes changes.",
+            "config show\n  briarpatch config validate\n  briarpatch config upgrade\n  briarpatch config upgrade --apply",
+            "upgrade-settings",
         ),
         "check" => (
             "Enforce your configured limits. Run init first. Exit 1 means violations, 2 means incomplete.",
@@ -261,8 +262,21 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                 )));
             }
         },
-        ("config", 2) if arg == "show" => match Config::scan_settings(root) {
-            Ok((c, suggested)) => {
+        ("config", _) if arg == "upgrade" => {
+            let apply = match &args[2..] {
+                [] => false,
+                [flag] if flag == "--apply" => true,
+                [flag] if flag == "--help" || flag == "-h" => return Some(help("config")),
+                _ => return Some(fail("Use config upgrade [--apply].")),
+            };
+            if let Err(e) = upgrade::run(root, apply) {
+                return Some(fail(&format!("briarpatch.toml: {e}")));
+            }
+        }
+        ("config", 2) if arg == "show" => match upgrade::Plan::read(root) {
+            Ok(plan) => {
+                let c = plan.config;
+                let suggested = plan.original.is_none();
                 println!(
                     "Limits from {}",
                     if suggested {
@@ -327,11 +341,19 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                 for path in c.entry_points {
                     println!("    {}", crate::report::single_line(&path));
                 }
+                if !plan.additions.is_empty() {
+                    println!(
+                        "  Preview new starter settings with {} config upgrade",
+                        command_hint(root)
+                    );
+                }
             }
             Err(e) => return Some(fail(&format!("briarpatch.toml: {e}"))),
         },
         ("config" | "explain", _) => {
-            return Some(fail("Use config show, config validate or explain <rule>."));
+            return Some(fail(
+                "Use config show, config validate, config upgrade or explain <rule>.",
+            ));
         }
         _ => return None,
     }
