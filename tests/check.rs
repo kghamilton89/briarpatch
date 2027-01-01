@@ -3036,3 +3036,110 @@ fn public_method_evidence_withholds_ambiguous_names() {
     p.write("broken.php", "<?php if (");
     assert!(p.local_json(CLASS_REVIEW, 2)["coverage"].is_null());
 }
+
+#[test]
+fn public_method_test_calls_require_exact_receivers_and_no_other_mentions() {
+    let p = internal_project("public-test-calls");
+    fs::create_dir(p.0.join("tests")).unwrap();
+    p.write("index.php", r"<?php new \App\Internal\OldRate();");
+    let calls = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"]["public_methods"].clone();
+    let test = r"<?php use App\Internal\OldRate as R;
+(new R())->CoSt();";
+    p.write("tests/B.php", test);
+    p.write("tests/A.php", test);
+    let m = calls();
+    assert_eq!(m["other_mentions"], 1);
+    assert_eq!(m["locations"], serde_json::json!([]));
+    let rows = &m["test_only_references"];
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["class"], r"App\Internal\OldRate");
+    assert_eq!(rows[0]["name"], "cost");
+    assert_eq!(rows[0]["path"], "src/Internal/OldRate.php");
+    assert_eq!(rows[0]["line"], 2);
+    assert_eq!(
+        rows[0]["references"],
+        serde_json::json!([
+            {"path":"tests/A.php","line":2,"column":12},
+            {"path":"tests/B.php","line":2,"column":12}
+        ])
+    );
+    assert_eq!(
+        p.local_json(CLASS_REVIEW, 0)["findings"],
+        serde_json::json!([])
+    );
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("Public method calls observed only under tests/"));
+    assert!(text.contains("OldRate::cost"));
+    assert!(text.contains("tests/A.php:2:12"));
+    let hidden = || assert_eq!(calls()["test_only_references"], serde_json::json!([]));
+    for veto in [
+        r"$rate->COST();",
+        r"// cost",
+        r"register('cost');",
+        r"$rate->$method();",
+        r"return [$rate, 'co'.'st'];",
+        r"new \App\Internal\OldRate();",
+    ] {
+        p.write("extra.php", &format!("<?php {veto}"));
+        hidden();
+    }
+    p.write("extra.php", "<?php");
+    p.write("briarpatch.toml", "exclude=['extra.php']");
+    hidden();
+    p.write("briarpatch.toml", "");
+    for ambiguous in [
+        r"$unknown->cost();",
+        r"(new Other())->cost();",
+        r"// cost",
+        r"namespace App\Internal; class OldRate {}",
+    ] {
+        p.write("tests/A.php", &format!("<?php {ambiguous}"));
+        hidden();
+    }
+    p.write("tests/A.php", "<?php");
+    assert_eq!(
+        calls()["test_only_references"][0]["references"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    p.write("tests/B.php", "<?php");
+    hidden();
+    assert_eq!(calls()["locations"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn public_method_test_calls_skip_entry_points_and_unstable_locals() {
+    let p = internal_project("public-test-local");
+    fs::create_dir(p.0.join("tests")).unwrap();
+    p.write("index.php", r"<?php new \App\Internal\OldRate();");
+    let rows = || {
+        p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"]["public_methods"]["test_only_references"].clone()
+    };
+    let test = r"<?php function example() {
+    $rate = new \App\Internal\OldRate();
+    $rate->cost();
+}";
+    p.write("tests/RateTest.php", test);
+    assert_eq!(rows()[0]["references"][0]["line"], 3);
+    p.write("briarpatch.toml", "entry_points=['tests/RateTest.php']");
+    assert_eq!(rows(), serde_json::json!([]));
+    p.write("briarpatch.toml", "");
+    p.write(
+        "tests/RateTest.php",
+        &test.replace("$rate->", "$rate = other(); $rate->"),
+    );
+    assert_eq!(rows(), serde_json::json!([]));
+    p.write(
+        "tests/RateTest.php",
+        &test.replace("$rate->cost();", &"$rate->cost();".repeat(254)),
+    );
+    assert_eq!(rows(), serde_json::json!([]));
+    p.write("tests/RateTest.php", test);
+    p.write(
+        "extra.php",
+        "<?php require 'tests/RateTest.php'; example();",
+    );
+    assert_eq!(rows(), serde_json::json!([]));
+}

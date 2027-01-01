@@ -101,6 +101,21 @@ fn write_blockers(
     writeln!(out)
 }
 
+fn write_public_method(
+    out: &mut dyn Write,
+    m: &crate::symbols::classes::PublicLocation,
+) -> io::Result<()> {
+    writeln!(
+        out,
+        "    {}::{} · {}:{}:{}",
+        single_line(&m.class),
+        single_line(&m.name),
+        single_line(&m.path),
+        m.line,
+        m.column
+    )
+}
+
 fn write_public_names(
     out: &mut dyn Write,
     names: &crate::symbols::classes::PublicNames,
@@ -118,21 +133,35 @@ fn write_public_names(
                 writeln!(out, "    Public method locations withheld · {reason}")?;
             }
         }
+        let rows = &names.test_only_references;
+        if !rows.is_empty() {
+            writeln!(
+                out,
+                "    Public method calls observed only under tests/ · {}",
+                rows.len()
+            )?;
+            writeln!(
+                out,
+                "      Check registration and runtime callers before drawing conclusions."
+            )?;
+            for row in rows.iter().take(5) {
+                write_public_method(out, &row.declaration)?;
+                write_test_sites(out, &row.references)?;
+            }
+            if rows.len() > 5 || rows.iter().any(|r| r.references.len() > 1) {
+                writeln!(
+                    out,
+                    "    Use --format json for all methods and reference locations."
+                )?;
+            }
+        }
         if !names.locations.is_empty() {
             writeln!(
                 out,
                 "    Name evidence only · verify external callers and registration."
             )?;
             for m in names.locations.iter().take(5) {
-                writeln!(
-                    out,
-                    "    {}::{} · {}:{}:{}",
-                    single_line(&m.class),
-                    single_line(&m.name),
-                    single_line(&m.path),
-                    m.line,
-                    m.column
-                )?;
+                write_public_method(out, m)?;
             }
             if names.locations.len() > 5 {
                 writeln!(
@@ -142,6 +171,32 @@ fn write_public_names(
                 )?;
             }
         }
+    }
+    Ok(())
+}
+
+fn write_test_sites(
+    out: &mut dyn Write,
+    references: &[crate::symbols::classes::TestSite],
+) -> io::Result<()> {
+    let mut files = references.chunk_by(|a, b| a.path == b.path);
+    for sites in files.by_ref().take(3) {
+        let first = &sites[0];
+        write!(
+            out,
+            "      ↳ {}:{}:{}",
+            single_line(&first.path),
+            first.line,
+            first.column
+        )?;
+        if sites.len() > 1 {
+            write!(out, "  +{} more", sites.len() - 1)?;
+        }
+        writeln!(out)?;
+    }
+    let remaining = files.count();
+    if remaining > 0 {
+        writeln!(out, "      … {remaining} more")?;
     }
     Ok(())
 }
@@ -172,25 +227,7 @@ fn write_test_references(
             class.column,
             single_line(&class.name)
         )?;
-        let mut files = row.references.chunk_by(|a, b| a.path == b.path);
-        for sites in files.by_ref().take(3) {
-            let first = &sites[0];
-            write!(
-                out,
-                "      ↳ {}:{}:{}",
-                single_line(&first.path),
-                first.line,
-                first.column
-            )?;
-            if sites.len() > 1 {
-                write!(out, "  +{} more", sites.len() - 1)?;
-            }
-            writeln!(out)?;
-        }
-        let remaining = files.count();
-        if remaining > 0 {
-            writeln!(out, "      … {remaining} more")?;
-        }
+        write_test_sites(out, &row.references)?;
     }
     if rows.len() > 5 {
         writeln!(out, "    Showing 5 of {} classes.", rows.len())?;

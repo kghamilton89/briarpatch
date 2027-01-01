@@ -11,7 +11,7 @@ use crate::{
     composer,
     project::{self, Entry, Outcome},
 };
-pub use public_methods::Names as PublicNames;
+pub use public_methods::{Location as PublicLocation, Names as PublicNames};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use xxhash_rust::xxh3::xxh3_64;
@@ -176,8 +176,10 @@ pub struct ClassLocation {
 
 #[derive(Default)]
 struct References {
-    other: HashSet<String>,
+    // Every non-test reference adds a key. Only one explicit production
+    // construction and no further non-test references leave its value true.
     sole_construction: HashMap<String, bool>,
+    test_uses: HashSet<String>,
     test_declarations: HashSet<String>,
     tests: HashMap<String, Vec<TestSite>>,
 }
@@ -198,13 +200,10 @@ impl References {
             );
         }
         let mut record = |name: &str, line, column, construction: bool| {
-            self.sole_construction
-                .entry(name.to_ascii_lowercase())
-                .and_modify(|sole| *sole = false)
-                .or_insert(construction && !entry.path.starts_with("tests"));
             let key = name.to_ascii_lowercase();
             if let Some(path) = &path {
-                if !self.other.contains(&key) {
+                self.test_uses.insert(key.clone());
+                if !self.sole_construction.contains_key(&key) {
                     self.tests.entry(key).or_default().push(TestSite {
                         path: path.clone(),
                         line,
@@ -214,7 +213,10 @@ impl References {
             } else {
                 // A reference elsewhere wins regardless of discovery order.
                 self.tests.remove(&key);
-                self.other.insert(key);
+                self.sole_construction
+                    .entry(key)
+                    .and_modify(|sole| *sole = false)
+                    .or_insert(construction && !entry.path.starts_with("tests"));
             }
         };
         for reference in &file.class_references {
@@ -438,6 +440,8 @@ impl Evidence {
                 .push("dynamic class lookup could hide callers");
         }
         review.public_methods = PublicNames::new(&self, !review.withheld.is_empty());
+        let mut method_calls =
+            public_methods::TestCalls::collect(entries, roots, &review.public_methods);
         for entry in entries {
             let Outcome::Parsed(file) = &entry.outcome else {
                 continue;
@@ -479,19 +483,30 @@ impl Evidence {
                 column: ty.column,
             };
             let key = name.to_ascii_lowercase();
-            if referenced.other.contains(&key) || referenced.tests.contains_key(&key) {
+            let production = referenced.sole_construction.get(&key);
+            if production.is_some() || referenced.tests.contains_key(&key) {
                 // Includes named and anonymous subclasses anywhere in the scan.
                 review.referenced += 1;
-                if referenced.other.contains(&key) {
+                if let Some(&sole) = production {
                     // One declaration and one explicit construction. Even an
                     // additional import or a comment can close this gate.
-                    let direct = ty.is_final
-                        && referenced.sole_construction.get(&key) == Some(&true)
-                        && words.is_some_and(|w| w.total == 2)
-                        && !self.possible_target(name);
-                    review
-                        .public_methods
-                        .record(&self, &ty.methods, name, &path, direct);
+                    let direct = ty.is_final && sole && !self.possible_target(name);
+                    let scope = public_methods::Scope {
+                        alone: direct
+                            && !referenced.test_uses.contains(&key)
+                            && words.is_some_and(|w| w.total == 2),
+                        production: direct
+                            && !referenced.test_declarations.contains(&key)
+                            && words.is_some_and(|w| w.outside_tests == 2),
+                    };
+                    review.public_methods.record(
+                        &self,
+                        &ty.methods,
+                        name,
+                        &path,
+                        scope,
+                        &mut method_calls,
+                    );
                 }
                 if !gaps
                     && !referenced.test_declarations.contains(&key)
