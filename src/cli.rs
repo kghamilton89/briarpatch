@@ -111,7 +111,7 @@ const RULES: &[Rule] = &[
     Rule {
         id: "cognitive-complexity",
         label: "Cognitive complexity",
-        detail: "Decisions cost more inside other decisions. Two nested ifs score 1 + 2 = 3.\n  if ($ready) { if ($valid) { save(); } }\nTry a guard clause when it makes the normal path easier to follow. Keep related checks together when splitting obscures intent.\n  max_cognitive_complexity = 15",
+        detail: "Decisions cost more inside other decisions. Two nested ifs score 1 + 2 = 3.\n  if ($ready) { if ($valid) { save(); } }\nTry a guard clause when it makes the normal path easier to follow. Keep related checks together when splitting obscures intent.\n  max_cognitive_complexity = 15\nOverview defaults label high scores from 25, prioritise review from 30 and mark critical scores from 40. Configure these under [cognitive_priority].",
     },
     Rule {
         id: "cyclomatic-complexity",
@@ -275,6 +275,13 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                         "  {:26} {}",
                         label(id),
                         limit.map_or("off".to_owned(), |v| v.to_string())
+                    );
+                }
+                if c.max_cognitive_complexity.is_some() {
+                    let bands = &c.cognitive_priority;
+                    println!(
+                        "  Cognitive priority (overview only): high {}, review {}, critical {}",
+                        bands.high, bands.review, bands.critical
                     );
                 }
                 println!(

@@ -13,6 +13,8 @@ pub(super) enum Group {
     Findings {
         findings: Vec<usize>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        cognitive_priority: Option<Priority>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         enclosing_symbol: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         related_duplication: Option<super::related::Link>,
@@ -62,7 +64,41 @@ impl Source {
     }
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Priority {
+    High,
+    Review,
+    Critical,
+}
+
+impl Priority {
+    fn for_finding(f: &Violation, config: &Config) -> Option<Self> {
+        let bands = &config.cognitive_priority;
+        if f.rule != "cognitive-complexity" {
+            None
+        } else if f.score >= u64::from(bands.critical) {
+            Some(Self::Critical)
+        } else if f.score >= u64::from(bands.review) {
+            Some(Self::Review)
+        } else if f.score >= u64::from(bands.high) {
+            Some(Self::High)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::High => " · high",
+            Self::Review => " · review for refactoring",
+            Self::Critical => " · critical",
+        }
+    }
+}
+
 struct Sources<'a> {
+    test_files: HashSet<&'a str>,
     generated: &'a HashSet<String>,
     composer: HashSet<&'a str>,
 }
@@ -70,9 +106,21 @@ struct Sources<'a> {
 impl<'a> Sources<'a> {
     fn new(report: &'a Report) -> Self {
         let mut composer = HashSet::new();
+        let mut test_files = HashSet::new();
         for symbol in report.symbols.iter().flatten() {
             if symbol.declaration.kind != crate::symbols::Kind::Class {
                 continue;
+            }
+            if symbol.path.ends_with("Test.php")
+                && symbol.declaration.relations.iter().any(|r| {
+                    matches!(r.kind, crate::symbols::Link::Extends)
+                        && matches!(
+                            r.name.as_deref(),
+                            Some("Tests\\TestCase" | "PHPUnit\\Framework\\TestCase")
+                        )
+                })
+            {
+                test_files.insert(symbol.path.as_str());
             }
             let file = match symbol.declaration.name.as_deref() {
                 Some(r"Composer\Autoload\ClassLoader") => "composer/ClassLoader.php",
@@ -85,6 +133,7 @@ impl<'a> Sources<'a> {
         }
         Self {
             generated: &report.generated,
+            test_files,
             composer,
         }
     }
@@ -96,9 +145,10 @@ impl<'a> Sources<'a> {
         if self.generated.contains(path) {
             return Source::Generated;
         }
-        if path
-            .split('/')
-            .any(|p| p.eq_ignore_ascii_case("tests") || p.eq_ignore_ascii_case("fixtures"))
+        if self.test_files.contains(path)
+            || path
+                .split('/')
+                .any(|p| p.eq_ignore_ascii_case("tests") || p.eq_ignore_ascii_case("fixtures"))
         {
             return Source::Test;
         }
@@ -272,6 +322,7 @@ pub(super) fn rank(
         }
         groups.push(Group::Findings {
             findings: vec![index],
+            cognitive_priority: None,
             enclosing_symbol: f.enclosing_symbol.clone(),
             related_duplication: None,
             source,
@@ -293,7 +344,11 @@ pub(super) fn rank(
     let signal = |f: &Violation| {
         (!secondary(f)).then(|| {
             let flow = matches!(f.rule, "cognitive-complexity" | "nesting");
-            (excess(f), flow)
+            let boost = matches!(
+                Priority::for_finding(f, config),
+                Some(Priority::Review | Priority::Critical)
+            );
+            (boost, excess(f), flow)
         })
     };
     // Put the reason first for terminal, JSON and start_here. Only indices
@@ -301,10 +356,14 @@ pub(super) fn rank(
     for group in &mut groups {
         if let Group::Findings {
             findings: ids,
+            cognitive_priority,
             related_duplication,
             ..
         } = group
         {
+            *cognitive_priority = ids
+                .iter()
+                .find_map(|&i| Priority::for_finding(&findings[i], config));
             *related_duplication = ids
                 .iter()
                 .map(|&i| &findings[i])

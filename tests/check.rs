@@ -3460,3 +3460,132 @@ fn anonymous_constructor_arguments_can_invalidate_an_outer_callable() {
         assert_eq!(c["candidates"], 0, "{body}");
     }
 }
+
+#[test]
+fn cognitive_priority_changes_navigation_only() {
+    let p = Project::new("priority-bands");
+    let config = "max_cognitive_complexity=15\nmax_parameters=1\n";
+    p.write("briarpatch.toml", config);
+    // Each independent if adds exactly one cognitive point.
+    for n in [15, 16, 24, 25, 29, 30, 39, 40] {
+        let args = if n == 30 { "$x,$y,$z,$k,$a,$b" } else { "$x" };
+        p.write(
+            &format!("f{n}.php"),
+            &format!(
+                "<?php function f{n}({args}) {{ {} }}",
+                "if ($x) go();".repeat(n)
+            ),
+        );
+    }
+    p.write(
+        "args.php",
+        "<?php function many($a,$b,$c,$d,$e,$f,$g,$h) {}",
+    );
+    let before = p.json(1);
+    let overview = p.local_json(&[], 0);
+    assert_eq!(overview["findings"], before["findings"]);
+    let order = |j: &serde_json::Value| {
+        j["priorities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|g| {
+                let i = g["findings"][0].as_u64()? as usize;
+                let f = &j["findings"][i];
+                Some((
+                    f["symbol"].as_str().unwrap().to_owned(),
+                    g["cognitive_priority"].as_str().unwrap_or("").to_owned(),
+                ))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        order(&overview),
+        [
+            ("f40", "critical"),
+            ("f39", "review"),
+            ("f30", "review"),
+            ("many", ""),
+            ("f29", "high"),
+            ("f25", "high"),
+            ("f24", ""),
+            ("f16", "")
+        ]
+        .map(|(s, b)| (s.to_owned(), b.to_owned()))
+    );
+    let lead = overview["start_here"].as_u64().unwrap() as usize;
+    assert_eq!(overview["findings"][lead]["score"], 40);
+    let text = String::from_utf8(p.local(&["--all"], 0).stdout).unwrap();
+    assert!(
+        text.contains("40/15 · critical")
+            && text.contains("30/15 · review for refactoring")
+            && text.contains("25/15 · high"),
+        "{text}"
+    );
+    let filtered = String::from_utf8(p.local(&["--rule", "parameters"], 0).stdout).unwrap();
+    assert!(!filtered.contains("review for refactoring"));
+    p.baseline(0);
+    p.write(
+        "briarpatch.toml",
+        &format!("{config}[cognitive_priority]\nhigh=16\nreview=24\ncritical=39"),
+    );
+    let custom = p.local_json(&[], 0);
+    assert_eq!(order(&custom)[1].1, "critical");
+    assert_eq!(order(&custom)[5].1, "review");
+    assert_eq!(custom["findings"], before["findings"]);
+    assert_eq!(p.json(1), before);
+    p.against_baseline(0);
+    p.write("briarpatch.toml", "max_cognitive_complexity=39");
+    assert_eq!(order(&p.local_json(&[], 0)).len(), 1);
+    for invalid in ["high=0", "high=30", "review=41", "critical=30", "typo=5"] {
+        p.write(
+            "briarpatch.toml",
+            &format!("{config}[cognitive_priority]\n{invalid}"),
+        );
+        p.local(&["config", "validate"], 2);
+    }
+}
+
+#[test]
+fn standalone_test_priority_needs_both_filename_and_base_class() {
+    let p = Project::new("standalone-test");
+    p.write("briarpatch.toml", "max_cognitive_complexity=1");
+    for (name, base) in [
+        ("BrowserTest", "Tests\\TestCase"),
+        ("UnitTest", "PHPUnit\\Framework\\TestCase"),
+        ("BillingTest", "App\\Model"),
+        ("Worker", "Tests\\TestCase"),
+    ] {
+        let body = "if ($x) go();".repeat(40);
+        let source = format!(
+            "<?php use {base} as Base; class {name} extends Base {{ function run($x) {{ {body} }} }}"
+        );
+        p.write(&format!("{name}.php"), &source);
+    }
+    let j = p.local_json(&[], 0);
+    let groups = j["priorities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| g.get("findings").is_some())
+        .collect::<Vec<_>>();
+    let sources = groups
+        .iter()
+        .map(|g| {
+            let i = g["findings"][0].as_u64().unwrap() as usize;
+            (
+                j["findings"][i]["path"].as_str().unwrap(),
+                g["source"].as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sources,
+        [
+            ("BillingTest.php", None),
+            ("Worker.php", None),
+            ("BrowserTest.php", Some("test")),
+            ("UnitTest.php", Some("test")),
+        ]
+    );
+}
