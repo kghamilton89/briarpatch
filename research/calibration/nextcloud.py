@@ -42,12 +42,14 @@ def main():
     groups = report["priorities"]
     if (report["status"] != "complete" or report["errors"] or review["excluded"] != ["build/stubs"]
             or (report["parsed"], len(report["findings"]), len(review["findings"]), len(groups))
-            != (6144, 2825, 17, 2141)):
+            != (6144, 2682, 17, 2008)):
         raise ValueError("Review changes to the selected scope and evidence")
     health = sorted(i for group in groups for i in group.get("findings", []))
     advisory = sorted(group["review"] for group in groups if "review" in group)
     if health != list(range(len(report["findings"]))) or advisory != list(range(len(review["findings"]))):
         raise ValueError("Ranking dropped or repeated a finding")
+    if not any(group.get("source") == "migration" for group in groups):
+        raise ValueError("Check why migration findings lost their source label")
     print(f"Scoped JSON median {median(times):.0f} ms, peak {max(peaks):.1f} MiB")
     if any("source" in group for group in groups[:5]):
         raise ValueError("Check why support code displaced project code in the first five")

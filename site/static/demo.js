@@ -91,7 +91,7 @@ function load(report, name) {
       if (primary?.type !== "copy" || typeof primary.path !== "string" ||
           !Number.isInteger(primary.line)) throw new Error();
     }
-    const label = {test: "tests/fixtures", generated: "generated", composer: "Composer", route_registration: "route registration"};
+    const label = {test: "tests/fixtures", generated: "generated", composer: "Composer", route_registration: "route registration", migration: "migration"};
     const suffix = Object.hasOwn(label, ref.source) ? " · " + label[ref.source] : "";
     const location = primary.path + ":" + primary.line + suffix;
     const symbol = first.symbol || (first.class ? first.class + "::" : "") + first.name;

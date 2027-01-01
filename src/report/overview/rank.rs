@@ -1,4 +1,4 @@
-use super::{Detail, Finding, Options, Report, ReviewJson, Violation};
+use super::{Config, Detail, Finding, Options, Report, ReviewJson, Violation};
 use serde::Serialize;
 use std::{
     cmp::Reverse,
@@ -27,6 +27,7 @@ pub(super) enum Group {
 pub(super) enum Source {
     Project,
     RouteRegistration,
+    Migration,
     Test,
     Generated,
     Composer,
@@ -40,7 +41,7 @@ impl Source {
     fn level(self) -> u8 {
         match self {
             Self::Project => 1,
-            Self::Test | Self::RouteRegistration => 2,
+            Self::Test | Self::RouteRegistration | Self::Migration => 2,
             Self::Generated | Self::Composer => 3,
         }
     }
@@ -49,6 +50,7 @@ impl Source {
         match self {
             Self::Project => "",
             Self::Test => " · tests/fixtures",
+            Self::Migration => " · migration",
             Self::RouteRegistration => " · route registration",
             Self::Generated => " · generated",
             Self::Composer => " · Composer",
@@ -95,6 +97,12 @@ impl<'a> Sources<'a> {
             .any(|p| p.eq_ignore_ascii_case("tests") || p.eq_ignore_ascii_case("fixtures"))
         {
             return Source::Test;
+        }
+        if path
+            .split('/')
+            .any(|p| p.eq_ignore_ascii_case("migrations"))
+        {
+            return Source::Migration;
         }
         Source::Project
     }
@@ -211,7 +219,22 @@ pub(super) fn location(item: &Violation, primary_copy: Option<usize>) -> (&str, 
     (&item.path, item.line)
 }
 
-pub(super) fn rank(report: &Report, review: &ReviewJson, options: &Options) -> Vec<Group> {
+// Keep integer thousandths for deterministic comparisons across rule units.
+fn excess(f: &Violation) -> u64 {
+    let limit = u64::from(f.limit);
+    (f.score - limit) * 1000 / limit.max(1)
+}
+
+pub(super) fn paths_break_ties(config: &Config, options: &Options) -> bool {
+    config.max_cognitive_complexity.is_some() && options.rule.is_none()
+}
+
+pub(super) fn rank(
+    report: &Report,
+    review: &ReviewJson,
+    options: &Options,
+    config: &Config,
+) -> Vec<Group> {
     let findings = &report.findings;
     let sources = Sources::new(report);
     let mut groups = Vec::new();
@@ -245,8 +268,24 @@ pub(super) fn rank(report: &Report, review: &ReviewJson, options: &Options) -> V
             groups.push(Group::Review { review: index });
         }
     }
-    // Clear missing references first. Compare relative excess, not raw
-    // values in different units. Source order breaks ties deterministically.
+    // A flat guard can have many independent execution paths. When the
+    // user has a cognitive limit, reserve path count for breaking ties.
+    // A dedicated cyclomatic view still orders by the requested metric.
+    let break_ties = paths_break_ties(config, options);
+    let secondary = |f: &Violation| break_ties && f.rule == "cyclomatic-complexity";
+    let signal = |f: &Violation| {
+        (!secondary(f)).then(|| {
+            let flow = matches!(f.rule, "cognitive-complexity" | "nesting");
+            (excess(f), flow)
+        })
+    };
+    // Put the reason first for terminal, JSON and start_here. Only indices
+    // move. The report's findings and their evidence stay in source order.
+    for group in &mut groups {
+        if let Group::Findings { findings: ids, .. } = group {
+            ids.sort_by_key(|&i| Reverse(signal(&findings[i])));
+        }
+    }
     let tier = |group: &Group| match group {
         Group::Findings { source, .. } => source.level(),
         Group::Review { review: i } => match review.findings[*i] {
@@ -258,20 +297,20 @@ pub(super) fn rank(report: &Report, review: &ReviewJson, options: &Options) -> V
             _ => 5,
         },
     };
-    groups.sort_by_cached_key(|group| match group {
-        Group::Review { .. } => (tier(group), Reverse(0), Reverse(0)),
-        Group::Findings { findings: ids, .. } => {
-            let excess = ids
-                .iter()
-                .map(|&i| {
-                    let f = &findings[i];
-                    let limit = u64::from(f.limit);
-                    (f.score - limit) * 1000 / limit.max(1)
-                })
-                .max()
-                .unwrap_or_default();
-            (tier(group), Reverse(excess), Reverse(ids.len()))
-        }
+    groups.sort_by_cached_key(|group| {
+        let priority = match group {
+            Group::Review { .. } => Default::default(),
+            Group::Findings { findings: ids, .. } => {
+                let paths = ids.iter().map(|&i| &findings[i]).find(|f| secondary(f));
+                let independent = ids.len() - usize::from(paths.is_some());
+                (
+                    signal(&findings[ids[0]]),
+                    independent,
+                    paths.map_or(0, excess),
+                )
+            }
+        };
+        (tier(group), Reverse(priority))
     });
     // Surface distinct files in the first five. Keep every other group
     // in the same relative order for --all and longer shortlists.

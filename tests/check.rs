@@ -1550,3 +1550,139 @@ exclude_from_function_lines=['history/a.php']";
         p.local(&["config", "validate"], 2);
     }
 }
+
+#[test]
+fn overview_prioritises_nested_logic_over_flat_path_counts_without_changing_scores() {
+    let p = Project::new("flow-priority");
+    p.write(
+        "a.php",
+        "<?php function guards($a) {
+    if ($a || $a || $a || $a || $a || $a || $a || $a || $a || $a) return;
+    if (!$a) return;
+}",
+    );
+    p.write(
+        "b.php",
+        "<?php function nested($a) {
+    if ($a) { if ($a) { if ($a) return; } }
+}",
+    );
+    p.write(
+        "c.php",
+        "<?php function fallback($a) {
+    return $a ?? $a ?? $a ?? $a ?? $a ?? $a ?? $a ?? $a ?? $a;
+}",
+    );
+    p.write(
+        "briarpatch.toml",
+        "max_cognitive_complexity=2\nmax_cyclomatic_complexity=2",
+    );
+    let report = p.local_json(&[], 0);
+    let fs = &report["findings"];
+    assert_eq!(fs, &p.json(1)["findings"]);
+    // Guards score 3 for reading and 12 for paths. Nesting costs 1+2+3,
+    // with only four paths. The coalescing chain has no cognitive finding.
+    assert_eq!(
+        fs.as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["score"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [3, 12, 6, 4, 9]
+    );
+    let groups = &report["priorities"];
+    assert_eq!(groups[0]["findings"], serde_json::json!([2, 3]));
+    assert_eq!(groups[1]["findings"], serde_json::json!([0, 1]));
+    assert_eq!(groups[2]["findings"], serde_json::json!([4]));
+    assert_eq!(report["start_here"], 2);
+    let render = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
+    let text = render(&["--verbose", "--top", "1"]);
+    assert!(text.contains("nested  b.php") && text.contains("Ranked by Cognitive complexity"));
+    let paths = render(&["--rule", "cyclomatic-complexity", "--top", "1"]);
+    assert!(paths.contains("guards  a.php"));
+    assert!(text.contains("tiebreaker"));
+    assert!(!paths.contains("tiebreaker"));
+    p.write("briarpatch.toml", "max_cyclomatic_complexity=2");
+    assert_eq!(p.local_json(&[], 0)["start_here"], 0);
+}
+
+#[test]
+fn ranking_rewards_independent_findings_and_retains_source_order_for_ties() {
+    let p = Project::new("priority-ties");
+    p.write(
+        "briarpatch.toml",
+        "max_cognitive_complexity=1\nmax_cyclomatic_complexity=1\nmax_parameters=1",
+    );
+    for (name, args, extra) in [
+        ("a", "$a", "|| $a || $a || $a"),
+        ("b", "$a,$b", "|| $a"),
+        ("c", "$a,$b", "|| $a"),
+        ("d", "$a,$b", "|| $a || $a"),
+    ] {
+        p.write(
+            &format!("{name}.php"),
+            &format!("<?php function {name}({args}) {{ if ($a {extra}) return; }}"),
+        );
+    }
+    let j = p.local_json(&[], 0);
+    let names = j["priorities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .take(4)
+        .map(|g| {
+            let i = g["findings"][0].as_u64().unwrap() as usize;
+            j["findings"][i]["symbol"].as_str().unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["d", "b", "c", "a"]);
+    assert_eq!(j, p.local_json(&[], 0));
+}
+
+#[test]
+fn migration_priority_keeps_application_copies_first_and_checks_intact() {
+    let p = Project::new("migration-priority");
+    fs::create_dir_all(p.0.join("db/Migrations")).unwrap();
+    p.write(
+        "briarpatch.toml",
+        "max_duplicate_tokens=6\nmax_parameters=1",
+    );
+    p.write(
+        "db/Migrations/old.php",
+        "<?php function old($a,$b,$c,$d,$e,$f) {} $x=trim($s);",
+    );
+    p.write("live.php", "<?php $x=trim($s);");
+    p.write("migrations.php", "<?php function live($a,$b) {}");
+    let j = p.local_json(&[], 0);
+    assert_eq!(j["findings"], p.json(1)["findings"]);
+    let groups = &j["priorities"];
+    let item = |i: usize| &j["findings"][groups[i]["findings"][0].as_u64().unwrap() as usize];
+    assert_eq!(item(0)["path"], "migrations.php");
+    assert_eq!(item(1)["rule"], "duplication");
+    assert_eq!(groups[1]["primary_copy"], 1);
+    assert_eq!(groups[2]["source"], "migration");
+    let output = String::from_utf8(p.local(&["--path", "db"], 0).stdout).unwrap();
+    assert!(output.contains("db/Migrations/old.php") && output.contains(" · migration"));
+}
+
+#[test]
+fn first_index_explains_the_rank_without_reordering_the_evidence() {
+    let p = Project::new("priority-reason");
+    p.write(
+        "briarpatch.toml",
+        "max_cognitive_complexity=2\nmax_nesting=0\nmax_parameters=1",
+    );
+    p.write(
+        "code.php",
+        "<?php function checkIt($a,$b,$c) { if ($a) { if ($b) return; } }",
+    );
+    let j = p.local_json(&[], 0);
+    // Nesting and arity have equal excess. Prefer the control flow signal.
+    assert_eq!(j["findings"], p.json(1)["findings"]);
+    assert_eq!(j["findings"][0]["rule"], "cognitive-complexity");
+    assert_eq!(j["priorities"][0]["findings"][0], j["start_here"]);
+    assert_eq!(
+        j["findings"][j["start_here"].as_u64().unwrap() as usize]["rule"],
+        "nesting"
+    );
+}
