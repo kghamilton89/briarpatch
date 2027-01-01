@@ -76,3 +76,40 @@ impl Collector<'_> {
         });
     }
 }
+
+// A legacy route group may supply the namespace. Only accept controller
+// suffixes already outside class review, regardless of that namespace.
+pub(super) fn literal_controller(action: &Expr<'_, '_>) -> bool {
+    fn target(text: &str) -> bool {
+        let Some((owner, method)) = text.split_once('@') else {
+            return false;
+        };
+        owner.ends_with("Controller")
+            && callbacks::qualified_literal(owner).is_some()
+            && callbacks::identifier(method)
+    }
+    let items = match &action.kind {
+        ExprKind::String(text) => return text.to_str().is_some_and(target),
+        ExprKind::Array(items) => items,
+        _ => return false,
+    };
+    let mut uses = false;
+    let mut alias = false;
+    for item in items.iter() {
+        let Some(ExprKind::String(key)) = item.key.as_ref().map(|key| &key.kind) else {
+            return false;
+        };
+        let ArrayElementKind::Value(value) = &item.kind else {
+            return false;
+        };
+        let ExprKind::String(text) = &unwrapped(value).kind else {
+            return false;
+        };
+        match key.to_str() {
+            Some("uses") if !uses && text.to_str().is_some_and(target) => uses = true,
+            Some("as") if !alias => alias = true,
+            _ => return false,
+        }
+    }
+    uses
+}

@@ -2199,3 +2199,143 @@ fn template_and_framework_evidence_share_the_project_scope() {
     );
     assert_eq!(excluded["candidates"], 0);
 }
+
+#[test]
+fn blade_control_flow_preserves_callers_and_rejects_unknown_expressions() {
+    let p = laravel_internal("blade-flow");
+    p.write(
+        "src/Internal/Spare.php",
+        r"<?php namespace App\Internal; final class Spare {}",
+    );
+    let review = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone();
+    let view = "flow.blade.php";
+    let source = r"@if ($account?->enabled)
+        @foreach ($account->rates as $key => $rate)
+          @if (!$rate->hidden) {{ $rate?->label }} @elseif($flag)
+          {{ \App\Internal\OldRate::class }} @else {{ $key }} @endif
+        @endforeach
+        @else @unless($disabled) {{ $fallback }} @endunless @endif";
+    p.write(view, source);
+    let c = review();
+    assert_eq!(c["candidates"], 1, "{c}");
+    assert_eq!(c["uncertain"], 1);
+    p.write(
+        view,
+        &source.replace(r"\App\Internal\OldRate::class", "$value"),
+    );
+    assert_eq!(review()["candidates"], 2);
+    p.write(
+        view,
+        r"@extends('layouts.main')
+        @section('title', 'Monthly rates')
+        @section('body')
+        @isset($data['account'])
+          @foreach($data['account']->rates as $rate)
+            {{-- The name is optional --}}
+            {{ $rate[0]['label'] }} {{ $rate['owner']?->name }}
+          @endforeach
+        @else @yield('fallback') @endisset
+        @endsection",
+    );
+    assert_eq!(review()["candidates"], 2);
+    for bad in [
+        "@foreach ($items as $item) {{ $item->run() }} @endforeach",
+        "@if (app($id)) @endif",
+        "@if ($x) @else @else @endif",
+        "@if ($x) @else @elseif ($y) @endif",
+        "@if ($x) @endforeach",
+        "@if ($x) @foreach ($items as $item) @endif @endforeach",
+        "@foreach ($items as $item) @php new $type(); @endphp @endforeach",
+        "@foreach ($items as $row->field) @endforeach",
+        "@endif",
+        "@if ($condition)",
+        "@if ($x) @endif($fn())",
+        "@section('title', app($service))",
+        "@section('title', 'text'.app($id).'more')",
+        "@extends($layout)",
+        "{{ $data[$class] }}",
+        "{{ $data['key']->run() }}",
+        "{{ $data['key' . $suffix] }}",
+        "{{-- broken }}",
+        "{{-- comment --}} {{ app($id) }}",
+        "@if ($condition) @endifExtra",
+        "{{ $x->$method }}",
+        "{{ $x?->foo::class }}",
+        "@foreach (resolve($key) as $v) @endforeach",
+    ] {
+        p.write(view, bad);
+        assert_eq!(review()["candidates"], 0, "{bad}");
+    }
+}
+
+#[test]
+fn unresolved_class_blockers_are_counted_once_and_ranked() {
+    let p = laravel_internal("blocker-counts");
+    p.write("one.blade.php", "{{ $a->run() }} @custom($name)");
+    p.write("two.blade.php", "{{ $b->run() }}");
+    p.write("three.blade.php", "@custom($name)");
+    p.write(
+        "calls.php",
+        r"<?php $a->get($key); $b->get($id); app($id); \App\Collection::make($value);",
+    );
+    p.write(
+        "dynamic.php",
+        r"<?php new $type(); $fn(); $object->$method(); class_exists($type); // class_exists",
+    );
+    let c = &p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"];
+    assert_eq!(
+        c["blade_blockers"],
+        serde_json::json!({"echo":2,"directive":1})
+    );
+    assert_eq!(
+        c["lookup_blockers"],
+        serde_json::json!({"instance_get":2,"helper":1,"static_make":1})
+    );
+    assert_eq!(
+        c["dynamic_blockers"],
+        serde_json::json!({"class_operand":1,"function":1,"method":1})
+    );
+    assert_eq!(c["indirect_markers"], serde_json::json!(["class_exists"]));
+    assert_eq!(c["container_calls"]["unresolved"], 4);
+    let text = String::from_utf8(p.local(CLASS_REVIEW, 0).stdout).unwrap();
+    assert!(text.contains("echo 2 · directive 1"), "{text}");
+    assert!(
+        text.contains("instance get 2 · helper 1 · static make 1"),
+        "{text}"
+    );
+}
+
+#[test]
+fn framework_class_review_checks_literal_routes_and_accessor_callbacks() {
+    let p = laravel_internal("laravel-ops");
+    let review = || p.local_json(CLASS_REVIEW, 0)["coverage"]["classes"].clone();
+    for caller in [
+        r"Route::get('/rates', ['uses'=>'RateController@index', 'as'=>'rates']);",
+        r"Route::get('/rates', 'RateController@index');",
+        r"Attribute::make(get: static fn ($value) => $value, set: fn ($v) => $v);",
+        r"\Filament\Actions\Testing\TestAction::make('save');",
+        r"\Filament\Forms\Components\Textarea::make('notes');",
+        r"\Filament\Schemas\Components\Grid::make(2);",
+        r"Attribute::make(set: function($v){return $v;});",
+    ] {
+        p.write("use.php",&format!(r"<?php use Illuminate\Support\Facades\Route; use Illuminate\Database\Eloquent\Casts\Attribute; {caller}"));
+        let c = review();
+        assert_eq!(c["framework_calls"], 1, "{caller}");
+        assert_eq!(c["candidates"], 1, "{caller}");
+    }
+    for caller in [
+        r"Route::get('/rates',['uses'=>$action]);",
+        r"Route::get('/rates',['uses'=>'RateController@index', 'as'=>'rates','other'=>$x]);",
+        r"Route::get('/rates','Rate@show');",
+        r"Route::get('/rates','RateController@' . $action);",
+        r"Attribute::make(get: $fn);",
+        r"Attribute::make(get: fn()=>app($key));",
+        r"Attribute::make(other: fn()=>1);",
+        r"Route::get('/rates',['uses'=>'RateController@index', 'as'=>$dynamic]);",
+        r"Route::get('/rates',['uses'=>'RateController@index', 'uses'=>'OtherController@index']);",
+        r"\App\Textarea::make('notes');",
+    ] {
+        p.write("use.php",&format!(r"<?php use Illuminate\Support\Facades\Route; use Illuminate\Database\Eloquent\Casts\Attribute; {caller}"));
+        assert_eq!(review()["candidates"], 0, "{caller}");
+    }
+}

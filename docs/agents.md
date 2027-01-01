@@ -21,7 +21,9 @@ statically visible callers. Preserve project scope. Report all
 `coverage.classes.withheld` reasons and the possible container call counts
 in `coverage.classes.container_calls`. Check [Laravel and Blade coverage](reference.md#laravel-and-blade)
 when available. Report unresolved templates separately from container
-calls. Other dynamic lookups can still withhold results. Verify framework registration before proposing removal.
+calls. Use the [blocker breakdown](reference.md#why-class-candidates-were-withheld)
+to explain the largest groups. Each unresolved view contributes only its
+first unsupported construct. Other dynamic lookups can still withhold results. Verify framework registration before proposing removal.
 
 ## Give a coding agent a scoped task
 

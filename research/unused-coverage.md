@@ -58,6 +58,20 @@ later dynamic lookup safe. Keep unsupported views visible in
 [coverage](../docs/reference.md#laravel-and-blade) and preserve ordinary
 PHP scan counts.
 
+## Interpreting withheld results
+
+The [breakdown](../docs/reference.md#why-class-candidates-were-withheld)
+keeps two totals independently checkable. Each unresolved call contributes
+one lookup category after package and shadowing checks. Each unresolved
+Blade view contributes its first unsupported construct. A change in that
+distribution can reflect a later failure in the same view. Compare the
+number of fully recognised views and verify the actual candidates.
+
+For a new Blade block, test a caller in a nested branch, remove its only
+reference and then replace it with an unknown expression. Check that the
+live class, the unrelated class and the project-wide veto behave as expected.
+Never render a view to obtain this evidence.
+
 ## Checks before widening coverage
 
 Start with class declarations in applications. Evaluate public and protected

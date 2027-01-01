@@ -74,7 +74,9 @@ impl Collector<'_> {
             {
                 container_lookup(review, &self.names, args, None)
             }
-            Reference::Dynamic { .. } => review.unbounded = true,
+            Reference::Dynamic { .. } => {
+                *review.dynamic_blockers.entry("function").or_default() += 1
+            }
             _ => {}
         }
     }
@@ -84,7 +86,7 @@ impl Collector<'_> {
             return;
         };
         let Some(name) = &call.name else {
-            review.unbounded = true;
+            *review.dynamic_blockers.entry("method").or_default() += 1;
             return;
         };
         if ["get", "make", "resolve", "makeWith"]
@@ -208,6 +210,22 @@ fn container_lookup(
         // Confirm package requirements and competing declarations after the scan.
         *review.framework.entry(owner).or_default() += 1;
     } else {
-        review.container_calls.unresolved += 1;
+        let kind = match method {
+            None => "helper",
+            Some(call) => {
+                let name = call.name.as_deref().unwrap_or_default();
+                match (
+                    call.operator.is_scoped(),
+                    name.to_ascii_lowercase().as_str(),
+                ) {
+                    (true, "get") => "static_get",
+                    (false, "get") => "instance_get",
+                    (true, "make" | "makewith") => "static_make",
+                    (false, "make" | "makewith") => "instance_make",
+                    _ => "method_resolve",
+                }
+            }
+        };
+        *review.lookup_blockers.entry(kind).or_default() += 1;
     }
 }
