@@ -95,6 +95,7 @@ impl Collector<'_> {
     pub(super) fn class_method_lookup(
         &mut self,
         call: &Call,
+        method: &Expr<'_, '_>,
         args: &[Arg<'_, '_>],
         query: Option<&'static str>,
     ) {
@@ -102,9 +103,16 @@ impl Collector<'_> {
             return;
         };
         let Some(name) = &call.name else {
-            // Never credit a computed call with a framework exemption.
+            // Only a loop variable can supply a finite list for static::$event.
+            // Keep visiting the arrow body for nested lookups and dispatch.
+            let inline = matches!(call.receiver, Receiver::LateStatic)
+                && matches!(unwrapped(method).kind, ExprKind::Variable(_))
+                && matches!(args, [arg] if arg.name.is_none()
+                    && matches!(&arg.kind, ArgKind::Value(value)
+                        if matches!(unwrapped(value).kind, ExprKind::ArrowFunction(_))));
             if let Some(names) = &call.possible_names
-                && super::bounded_method_choices(names, args)
+                && (args.is_empty() || inline)
+                && !super::reflects_methods(names)
                 && !names.iter().any(|name| container_method(name))
             {
                 for name in names.iter() {

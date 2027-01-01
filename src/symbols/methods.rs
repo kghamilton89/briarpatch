@@ -84,7 +84,7 @@ pub struct Call {
     pub receiver: Receiver,
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub possible_names: Option<Box<[String; 2]>>,
+    pub possible_names: Option<Box<[String]>>,
     pub line: u32,
     pub column: u32,
     #[serde(flatten)]
