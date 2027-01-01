@@ -5,13 +5,23 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
+#[derive(Serialize)]
+pub(super) struct SharedBlock<'a> {
+    #[serde(flatten)]
+    pub block: &'a Violation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary_copy: Option<usize>,
+}
+
 // Evidence stays in source order. A mixed duplicate group may point at
 // a more useful copy for display without moving the original evidence.
 #[derive(Serialize)]
 #[serde(untagged)]
-pub(super) enum Group {
+pub(super) enum Group<'a> {
     Findings {
         findings: Vec<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shared_block: Option<SharedBlock<'a>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         cognitive_priority: Option<Priority>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -293,35 +303,50 @@ pub(super) fn paths_break_ties(config: &Config, options: &Options) -> bool {
     config.max_cognitive_complexity.is_some() && options.rule.is_none()
 }
 
-pub(super) fn rank(
-    report: &Report,
+pub(super) fn rank<'a>(
+    report: &'a Report,
     review: &ReviewJson,
     options: &Options,
     config: &Config,
-) -> Vec<Group> {
+) -> Vec<Group<'a>> {
     let findings = &report.findings;
     let sources = Sources::new(report);
     let mut groups = Vec::new();
-    let mut functions = HashMap::new();
+    let mut positions = HashMap::new();
+    let mut hidden = HashSet::new();
     for (index, f) in findings.iter().enumerate() {
         if options.rule.is_some_and(|r| r != f.rule) {
             continue;
         }
-        let Some((source, primary_copy)) = sources.select(f, options) else {
+        let shared = f.shared.as_deref();
+        let item = shared.unwrap_or(f);
+        // Select the display copy once, including when a filter hides the
+        // entire group. A shared block can represent many underlying pairs.
+        let key = (&item.path, item.line, item.column, &item.symbol);
+        if shared.is_some() && hidden.contains(&key) {
+            continue;
+        }
+        if let Some(&pos) = positions.get(&key) {
+            if let Group::Findings { findings, .. } = &mut groups[pos] {
+                findings.push(index);
+            }
+            continue;
+        }
+        let Some((source, selected)) = sources.select(item, options) else {
+            if shared.is_some() {
+                hidden.insert(key);
+            }
             continue;
         };
-        if f.rule != "duplication" {
-            let key = (&f.path, f.line, f.column, &f.symbol);
-            if let Some(&pos) = functions.get(&key) {
-                if let Group::Findings { findings, .. } = &mut groups[pos] {
-                    findings.push(index);
-                }
-                continue;
-            }
-            functions.insert(key, groups.len());
-        }
+        positions.insert(key, groups.len());
+        let shared_block = shared.map(|block| SharedBlock {
+            block,
+            primary_copy: selected,
+        });
+        let primary_copy = if shared.is_none() { selected } else { None };
         groups.push(Group::Findings {
             findings: vec![index],
+            shared_block,
             cognitive_priority: None,
             enclosing_symbol: f.enclosing_symbol.clone(),
             related_duplication: None,
@@ -414,8 +439,12 @@ pub(super) fn rank(
             Group::Findings {
                 findings: ids,
                 primary_copy,
+                shared_block,
                 ..
-            } => location(&findings[ids[0]], *primary_copy).0,
+            } => match shared_block {
+                Some(shared) => location(shared.block, shared.primary_copy).0,
+                None => location(&findings[ids[0]], *primary_copy).0,
+            },
             Group::Review { review: i } => note(&review.findings[*i]).path,
         };
         if first.len() < 5 && paths.insert(path) {

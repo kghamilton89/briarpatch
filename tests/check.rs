@@ -3734,3 +3734,85 @@ return new class extends \Illuminate\Database\Migrations\Migration {
             .contains("shared")
     );
 }
+
+#[test]
+fn overview_groups_exact_shared_blocks_without_changing_checks() {
+    let p = Project::new("shared-block");
+    p.write("briarpatch.toml", "max_duplicate_tokens=12");
+    for i in 0..9 {
+        let pair = i / 2;
+        p.write(
+            &format!("f{i}.php"),
+            &format!(
+                "<?php\nleft{pair}();\nload(); validate(); save(); publish();\nright{pair}();"
+            ),
+        );
+    }
+    let raw = p.json(1);
+    let j = p.local_json(&[], 0);
+    assert_eq!(j["findings"], raw["findings"]);
+    assert_eq!(j["findings"].as_array().unwrap().len(), 4);
+    let groups = j["priorities"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    let group = &groups[0];
+    assert_eq!(group["findings"].as_array().unwrap().len(), 4);
+    let common = &group["shared_block"];
+    assert_eq!(common["evidence"].as_array().unwrap().len(), 9);
+    assert_eq!(common["evidence"][8]["path"], "f8.php");
+    assert_eq!(common["evidence"][8]["line"], 2);
+    assert_eq!(common["score"], 19);
+    let text = String::from_utf8(p.local(&["--path", "f8.php", "--verbose"], 0).stdout).unwrap();
+    assert!(
+        text.contains("9 copies  f8.php:2") && text.contains("19 shared tokens"),
+        "{text}"
+    );
+    assert!(text.contains("copy f7.php:2:"));
+    p.write(
+        "f8.php",
+        "<?php left8(); load(); validate(); changed(); publish(); right8();",
+    );
+    let changed = p.local_json(&[], 0);
+    assert_eq!(
+        changed["priorities"][0]["shared_block"]["evidence"]
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
+    assert_eq!(changed["findings"], raw["findings"]);
+}
+
+#[test]
+fn shared_blocks_respect_copy_scope_and_do_not_join_unrelated_pairs() {
+    let p = Project::new("shared-scope");
+    p.write("briarpatch.toml", "max_duplicate_tokens=12");
+    fs::create_dir(p.0.join("tests")).unwrap();
+    // Two pairs have a common block. Another pair shares only a few tokens.
+    for (file, side) in [
+        ("tests/a", "one"),
+        ("tests/b", "one"),
+        ("z", "two"),
+        ("zz", "two"),
+    ] {
+        p.write(
+            &format!("{file}.php"),
+            &format!("<?php {side}(); load(); save(); ship(); finish(); {side}();"),
+        );
+    }
+    for file in ["c.php", "d.php"] {
+        p.write(file, "<?php unrelated(); load(); save(); stop(); close();");
+    }
+    let j = p.local_json(&[], 0);
+    let groups = j["priorities"].as_array().unwrap();
+    assert_eq!(groups.len(), 2);
+    let shared = groups.iter().find_map(|g| g.get("shared_block")).unwrap();
+    assert_eq!(shared["primary_copy"], 2);
+    assert_eq!(shared["evidence"].as_array().unwrap().len(), 4);
+    let text = String::from_utf8(p.local(&["--path", "tests", "--all"], 0).stdout).unwrap();
+    assert!(
+        text.contains("4 copies  tests/a.php") && !text.contains("c.php"),
+        "{text}"
+    );
+    let other = String::from_utf8(p.local(&["--path", "c.php", "--all"], 0).stdout).unwrap();
+    assert!(!other.contains("shared tokens"));
+}

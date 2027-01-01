@@ -128,9 +128,14 @@ fn candidates(order: &[usize], common: &[usize], minimum: usize) -> Vec<Candidat
     result
 }
 
-pub fn detect(tokens: &[Token], minimum: usize) -> Vec<Group> {
+pub struct Shared {
+    pub block: Group,
+    pub members: Vec<usize>,
+}
+
+pub fn detect(tokens: &[Token], minimum: usize, overview: bool) -> (Vec<Group>, Vec<Shared>) {
     if tokens.len() / 2 < minimum {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let order = suffix_array(tokens);
     let common = common_prefixes(tokens, &order);
@@ -177,7 +182,91 @@ pub fn detect(tokens: &[Token], minimum: usize) -> Vec<Group> {
         }
     }
     groups.sort_unstable_by_key(|group| group.starts[0]);
-    groups
+    let shared = if overview {
+        shared_blocks(&order, &common, minimum, &groups)
+    } else {
+        Vec::new()
+    };
+    (groups, shared)
+}
+
+// Suffixes sharing at least the reporting minimum form disjoint runs.
+// Take the longest prefix shared by the entire run. Never join separate
+// runs through a chain of pairwise matches.
+fn shared_blocks(
+    order: &[usize],
+    common: &[usize],
+    minimum: usize,
+    groups: &[Group],
+) -> Vec<Shared> {
+    let mut runs = Vec::new();
+    let mut left = 0;
+    for right in 1..=order.len() {
+        if common.get(right).is_some_and(|&n| n >= minimum) {
+            continue;
+        }
+        if right - left >= 3 {
+            let length = *common[left + 1..right].iter().min().unwrap();
+            runs.push((right - left, length, left));
+        }
+        left = right;
+    }
+    if runs.is_empty() {
+        return Vec::new();
+    }
+    runs.sort_unstable_by_key(|&(count, length, left)| (Reverse(count), Reverse(length), left));
+    let mut occupied = BTreeMap::new();
+    for (i, g) in groups.iter().enumerate() {
+        for &start in &g.starts {
+            occupied.insert(start, (start + g.length, Some(i)));
+        }
+    }
+    let mut used = vec![false; groups.len()];
+    let mut result = Vec::new();
+    'run: for (count, length, left) in runs {
+        let mut starts = order[left..left + count].to_vec();
+        starts.sort_unstable();
+        if starts.windows(2).any(|w| w[0] + length > w[1]) {
+            continue;
+        }
+        let mut members = BTreeMap::new();
+        let mut extra = Vec::new();
+        for &start in &starts {
+            let end = start + length;
+            let Some((&base, &(stop, owner))) = occupied
+                .range(..end)
+                .next_back()
+                .filter(|(_, (stop, _))| *stop > start)
+            else {
+                extra.push(start);
+                continue;
+            };
+            // Only group matches mostly explained by this exact block.
+            // A partial overlap or a previously claimed copy is ambiguous.
+            let Some(i) = owner else { continue 'run };
+            if used[i] || start < base || end > stop || length <= groups[i].length / 2 {
+                continue 'run;
+            }
+            *members.entry(i).or_insert(0usize) += 1;
+        }
+        if members.is_empty()
+            || (members.len() == 1 && extra.is_empty())
+            || members.iter().any(|(&i, &n)| n != groups[i].starts.len())
+        {
+            continue;
+        }
+        for &i in members.keys() {
+            used[i] = true;
+        }
+        for start in extra {
+            occupied.insert(start, (start + length, None));
+        }
+        result.push(Shared {
+            block: Group { length, starts },
+            members: members.into_keys().collect(),
+        });
+    }
+    result
 }
 
 #[cfg(test)]

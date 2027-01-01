@@ -309,7 +309,7 @@ impl Report {
             && !entries.iter().any(|entry| {
                 matches!(entry.outcome, Outcome::Parsed(_)) && entry.path.extension().is_some()
             });
-        let mut report = Self::from_scan(entries, limit);
+        let mut report = Self::assemble(entries, limit, combined);
         report.classes = classes;
         if commands_only && report.errors.is_empty() {
             report.errors.push(Problem::new(
@@ -393,6 +393,10 @@ impl Report {
     }
 
     pub fn from_scan(entries: Vec<Entry>, duplicate_limit: Option<u32>) -> Self {
+        Self::assemble(entries, duplicate_limit, false)
+    }
+
+    fn assemble(entries: Vec<Entry>, duplicate_limit: Option<u32>, overview: bool) -> Self {
         // The per-file streams already exist. Allocate the combined stream
         // once so growing it never requires two project-sized buffers.
         let token_count = entries
@@ -461,7 +465,7 @@ impl Report {
             }
         }
         if let Some(limit) = duplicate_limit {
-            findings.extend(duplicates(&tokens, &files, limit));
+            findings.extend(duplicates(&tokens, &files, limit, overview));
         }
         if parsed == 0 && errors.is_empty() {
             errors.push(Problem::new(
@@ -604,6 +608,8 @@ impl Report {
 #[derive(Serialize)]
 struct Violation {
     #[serde(skip)]
+    shared: Option<std::sync::Arc<Violation>>,
+    #[serde(skip)]
     body_ranges: Vec<std::ops::Range<Location>>,
     #[serde(skip)]
     enclosing_symbol: Option<String>,
@@ -656,14 +662,20 @@ enum Detail {
     },
 }
 
-fn duplicates(tokens: &[Token], files: &[(usize, String)], limit: u32) -> Vec<Violation> {
+fn duplicates(
+    tokens: &[Token],
+    files: &[(usize, String)],
+    limit: u32,
+    overview: bool,
+) -> Vec<Violation> {
     let path = |index| {
         files[files.partition_point(|(start, _)| *start <= index) - 1]
             .1
             .clone()
     };
-    let mut result = Vec::new();
-    for group in duplication::detect(tokens, (limit as usize).saturating_add(1)) {
+    let (groups, shared) =
+        duplication::detect(tokens, (limit as usize).saturating_add(1), overview);
+    let violation = |group: duplication::Group| {
         let first = group.starts[0];
         let (line, column) = tokens[first].start;
         let evidence = group
@@ -681,7 +693,8 @@ fn duplicates(tokens: &[Token], files: &[(usize, String)], limit: u32) -> Vec<Vi
                 }
             })
             .collect();
-        result.push(Violation {
+        Violation {
+            shared: None,
             body_ranges: Vec::new(),
             route_registration: false,
             path: path(first),
@@ -694,7 +707,14 @@ fn duplicates(tokens: &[Token], files: &[(usize, String)], limit: u32) -> Vec<Vi
             previous_score: None,
             limit,
             evidence,
-        });
+        }
+    };
+    let mut result: Vec<_> = groups.into_iter().map(violation).collect();
+    for family in shared {
+        let block = std::sync::Arc::new(violation(family.block));
+        for i in family.members {
+            result[i].shared = Some(block.clone());
+        }
     }
     result
 }
@@ -744,6 +764,7 @@ impl Violation {
             column,
             rule: finding.rule,
             route_registration,
+            shared: None,
             symbol: finding.symbol,
             body_ranges: finding.body_ranges,
             enclosing_symbol: finding.enclosing_symbol,

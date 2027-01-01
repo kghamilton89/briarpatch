@@ -27,8 +27,9 @@ briarpatch --format json
 ### Work through a large project
 
 “Start here” shows five groups. Each score is the measured value followed by
-its limit. Rules on a single function share a row. Each duplicate group and
-each advisory finding gets its own row. The review uses
+its limit. Rules on a single function share a row. Duplicate groups can share a row
+when they have a [common block](#shared-duplicate-blocks). Each advisory
+finding gets its own row. The review uses
 [extensionless PHP commands](symbols.md#scope) as caller evidence only.
 
 1. Check missing method and missing Laravel action references first.
@@ -192,6 +193,10 @@ the `overview` object includes these fields.
   scores unchanged.
   For duplicate groups, `primary_copy` is the zero-based index into that
   finding's `evidence` when the selected copy differs from the first one.
+  When `shared_block` is present, read its own `score` and `evidence` for
+  the common token count and exact locations. Its optional `primary_copy`
+  indexes that evidence. The group's `findings` indexes still refer to the
+  original longer matches, largest first.
   The original evidence always stays in source order. An
   incomplete scan returns no priorities. See [agent and editor workflows](agents.md).
 - `findings` holds all function and duplication evidence. `start_here` is a
@@ -411,6 +416,25 @@ Briarpatch prefers longer matches and reports each selected block once,
 with the locations of its disjoint copies within or across files. It omits
 overlapping alternatives. Use the ranges to review whether the copies
 should change together. Shared syntax alone can be intentional boilerplate.
+
+### Shared duplicate blocks
+
+Development builds after beta.4 can show several exact matches together
+in the overview. For example, four pairs might share a shorter sequence
+with a ninth file. Use `briarpatch --rule duplication --all --verbose` to
+see the common range in all nine locations followed by the longer matches.
+A path filter can select any of the nine copies.
+
+The shared block must exceed the configured token limit and account for
+more than half of each longer match. Every copy must contain the same
+exact tokens. Briarpatch skips partial overlaps and keeps competing matches
+separate. It favours more copies, then longer shared sequences. A block
+shared by A and B and a different block shared by B and C do not make a
+three-way match.
+
+The overview ranks the row by its strongest original finding. The duplicate
+group total, `findings` array and `check` retain the original matches.
+An additional location in a shared block creates no new CI violation.
 
 ## Check project discovery and parsing
 
