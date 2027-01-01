@@ -13,6 +13,9 @@ Prefer vendor/bin/briarpatch when installed through Composer. Check its version 
 On builds with the combined overview, run `briarpatch --format json`.
 Read both `findings` and `review.findings`. Report file counts, disabled rules,
 whether limits are suggested or project-defined, and uncertain candidates.
+Report requested `settings.exclude` paths and actual `review.excluded` matches
+when present. Excluded files cannot supply callers or declarations. Keep
+the requested scope on errors unless the user approves narrowing it.
 Read the first five `priorities`. Resolve each group's `findings` indexes into
 `findings` or its `review` index into `review.findings`. Index zero is valid.
 Inspect source before recommending changes. Use `briarpatch explain <rule>`

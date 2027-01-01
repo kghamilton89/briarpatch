@@ -119,16 +119,19 @@ impl Report {
         }
         config.max_duplicate_tokens = None;
         let mut old = Declarations::default();
-        let (commit, entries) =
-            match project::revision::scan(base, Analysis::Check(&config, Some(&mut old))) {
-                Ok(pair) => pair,
-                Err(error) => {
-                    return Self::from_entries(vec![project::Entry {
-                        path: "Git base".into(),
-                        outcome: project::Outcome::Failed(error.to_string()),
-                    }]);
-                }
-            };
+        let (commit, entries) = match project::revision::scan(
+            base,
+            Analysis::Check(&config, Some(&mut old)),
+            &config.exclude,
+        ) {
+            Ok(pair) => pair,
+            Err(error) => {
+                return Self::from_entries(vec![project::Entry {
+                    path: "Git base".into(),
+                    outcome: project::Outcome::Failed(error.to_string()),
+                }]);
+            }
+        };
         let mut index = Index::new();
         if !entries.is_empty() {
             let mut before = Self::from_entries(entries);
@@ -152,6 +155,8 @@ impl Report {
         let mut report = Self::from_entries(project::scan(
             root,
             Analysis::Check(&config, Some(&mut counts)),
+            &config.exclude,
+            None,
         ));
         report.audit = Some(Audit {
             base: commit,

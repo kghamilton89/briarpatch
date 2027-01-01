@@ -63,8 +63,15 @@ def first_run(binary, root, version):
         raise RuntimeError("The Composer command lost filtered scores")
     run("explain", "parameters")
     run("config", "show")
-    preview = run("init", "--dry-run")
-    run("init")
+    stubs = root / "build/stubs"
+    stubs.mkdir(parents=True)
+    (stubs / "broken.php").write_text("<?php if (")
+    run(expected=2)
+    scoped = json.loads(run("--exclude", "build/stubs", "--format", "json"))
+    if scoped["review"]["excluded"] != ["build/stubs"]:
+        raise RuntimeError("The installed overview lost the selected scope")
+    preview = run("init", "--dry-run", "--exclude", "build/stubs")
+    run("init", "--exclude", "build/stubs")
     if (root / "briarpatch.toml").read_text() != preview:
         raise RuntimeError("The installed settings differ from the preview")
     run("config", "validate")

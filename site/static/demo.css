@@ -12,7 +12,7 @@ a, .eyebrow, code { color: var(--mint); }
 input[type=file] { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 input[type=search] { flex: 1; min-width: 0; flex-basis: 16rem; }
 #stats, footer, small { color: #c1c9df; }
-#error { color: #ffba94; }
+#error, #scope { color: #ffba94; overflow-wrap: anywhere; }
 .workspace { display: grid; grid-template-columns: 2fr 3fr; margin: 1rem 0; border: 1px solid #414969; border-radius: .6rem; background: #0c1030; }
 .workspace > section { min-width: 0; max-height: 29rem; overflow: auto; overflow-wrap: anywhere; }
 #list button { display: block; text-align: left; width: 100%; padding: 1rem; border-bottom: 1px solid var(--line); outline-offset: -3px; }

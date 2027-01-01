@@ -41,7 +41,18 @@ use rank::{Group, location, note, rank};
 impl Report {
     pub fn overview(root: &Path, options: &Options, out: &mut impl Write) -> io::Result<ExitCode> {
         let start = Instant::now();
-        let (report, settings, source) = match Config::scan_settings(root) {
+        let settings = Config::scan_settings(root).and_then(|(mut config, suggested)| {
+            for path in &options.exclude {
+                if !config.exclude.iter().any(|item| item == path) {
+                    config.exclude.push((*path).to_owned());
+                }
+            }
+            if !options.exclude.is_empty() {
+                config.validate_paths()?;
+            }
+            Ok((config, suggested))
+        });
+        let (report, settings, source) = match settings {
             Ok((mut config, suggested)) => {
                 let mut counts = Declarations::default();
                 let mut report = Self::scan_project(
@@ -50,7 +61,8 @@ impl Report {
                         with_vendor: false,
                         json: false,
                     },
-                    Some((&config, &mut counts)),
+                    Some(&config),
+                    Some(&mut counts),
                 );
                 report.apply_exceptions(std::mem::take(&mut config.exceptions), &counts);
                 (
@@ -126,14 +138,23 @@ impl Report {
                     report.errors.len() - 5
                 );
             }
-            eprintln!(
-                "{}\n{GUIDE}",
-                if settings.is_none() {
-                    "Check your limits with config validate."
-                } else {
-                    "Check the project directory and run parse . --list to inspect discovery and errors."
-                }
-            );
+            let command = crate::command_hint(root);
+            if settings.is_none() {
+                eprintln!(
+                    "Check your settings with {command} config validate.\n{GUIDE}#adopt-limits"
+                );
+            } else if let Some(dir) = report.errors.iter().find_map(|e| {
+                let (dir, _) = e.path.rsplit_once('/')?;
+                (dir.rsplit('/').next() == Some("stubs") && simple_path(dir)).then_some(dir)
+            }) {
+                eprintln!(
+                    "If {dir} contains only tooling stubs, try {command} --exclude {dir}\n{GUIDE}#exclude-files"
+                );
+            } else {
+                eprintln!(
+                    "Inspect discovery and errors with {command} parse . --list.\n{GUIDE}#exclude-files"
+                );
+            }
         } else if !options.quiet {
             overview.print(root, options, start, out)?;
         }
@@ -143,6 +164,15 @@ impl Report {
             ExitCode::from(2)
         })
     }
+}
+
+// Keep example commands copyable without shell-dependent quoting.
+fn simple_path(path: &str) -> bool {
+    !path.starts_with('-')
+        && crate::engine::exact_path(path)
+        && path
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"/_-.".contains(&c))
 }
 
 struct Palette {
@@ -245,12 +275,24 @@ impl Overview<'_> {
                 self.exceptions.len()
             )?;
         }
+        if !config.exclude.is_empty() {
+            writeln!(
+                out,
+                "  Exclusions: {} matched · {}",
+                self.review.excluded.len(),
+                config.exclude.join(", ")
+            )?;
+            writeln!(
+                out,
+                "  Check excluded paths for callers before removing code."
+            )?;
+        }
         let total = self.priorities.len();
         let shown = total.min(options.top.unwrap_or(5));
         if options.path.is_some() || options.rule.is_some() {
             writeln!(
                 out,
-                "\n  Filtered view · totals above cover the whole project"
+                "\n  Filtered view · totals above cover the selected scope"
             )?;
         }
         if total == 0 {
@@ -333,7 +375,7 @@ impl Overview<'_> {
             if total > shown {
                 writeln!(
                     out,
-                    "\n  {} more groups · {command} --all · narrow with --path or --rule",
+                    "\n  {} more groups · add --all · narrow with --path or --rule",
                     total - shown
                 )?;
             }
@@ -343,6 +385,22 @@ impl Overview<'_> {
                 out,
                 "\n  Verify dynamic calls and framework hooks before removing code."
             )?;
+        }
+        if !options.exclude.is_empty() {
+            if self.configuration == "suggested" && options.exclude.iter().all(|v| simple_path(v)) {
+                writeln!(
+                    out,
+                    "\n  Next  {mint}{command} init --exclude {}{reset}  ·  save limits and scope",
+                    options.exclude.join(" --exclude ")
+                )?;
+            } else {
+                writeln!(
+                    out,
+                    "\n  To keep this scope, set exclude = {} in briarpatch.toml",
+                    serde_json::to_string(&config.exclude)?
+                )?;
+            }
+            return writeln!(out, "  {dim}{GUIDE}#exclude-files{reset}\n");
         }
         if self.configuration == "suggested" {
             writeln!(

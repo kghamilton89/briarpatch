@@ -85,12 +85,22 @@ function load(report, name) {
     });
     const first = items[0];
     const location = first.path + ":" + first.line;
-    const title = (i + 1) + ". " + (first.rule === "duplication" ? "Duplicate code" : first.symbol || first.name);
+    const symbol = first.symbol || (first.class ? first.class + "::" : "") + first.name;
+    const title = (i + 1) + ". " + (first.rule === "duplication" ? "Duplicate code" : symbol);
     const search = [location, title, ...items.flatMap(f => [(f.rule || f.kind).replaceAll("_", "-"),
       ...(f.evidence || []).map(e => e.path)])].join(" ").toLowerCase();
     return {items, title, location, search};
   });
   if (indexed.size !== report.findings.length + report.review.findings.length) throw new Error();
+  const exclusions = report.settings?.exclude ?? [];
+  const matches = report.review.excluded ?? [];
+  if (![exclusions, matches].every(paths => Array.isArray(paths) &&
+      paths.every(path => typeof path === "string"))) throw new Error();
+  const scope = byId("scope");
+  scope.hidden = !exclusions.length && !matches.length;
+  scope.textContent = "Exclusions (" + matches.length + " matched) · " +
+    (exclusions.length ? exclusions : matches).join(", ") +
+    ". Check excluded files for callers and declarations.";
   groups = next;
   summary = name + " · " + report.parsed + " PHP files · " + report.configuration + " limits · ";
   filter.value = "";

@@ -129,6 +129,10 @@ Use [`briarpatch --format json`](docs/reference.md#first-run) for the full
 evidence in scripts and coding agents. A complete overview exits 0 even
 with findings. An incomplete scan exits 2.
 
+If tooling stubs cause parse errors, inspect them first. With beta.4 you can
+[exclude a specific path](docs/reference.md#exclude-files) for one scan or
+save the same scope in your project settings.
+
 **Review each suggestion before deleting code.** Templates, framework hooks
 and calls built at runtime can hide real uses. These suggestions never block
 a pull request.

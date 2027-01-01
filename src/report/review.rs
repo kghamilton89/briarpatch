@@ -24,6 +24,8 @@ pub(super) struct ReviewJson<'a> {
     status: &'static str,
     parsed: usize,
     ignored: usize,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub(super) excluded: &'a [String],
     errors: &'a [Problem],
     #[serde(skip_serializing_if = "Option::is_none")]
     dependency_types: Option<usize>,
@@ -140,6 +142,7 @@ impl Report {
             status: if complete { "complete" } else { "incomplete" },
             parsed: self.parsed,
             ignored: self.ignored,
+            excluded: &self.excluded,
             errors: &self.errors,
             dependency_types: (complete && with_vendor).then_some(self.dependency_types),
             findings: Vec::new(),

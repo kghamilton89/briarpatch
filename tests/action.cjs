@@ -78,6 +78,15 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   assert.equal(clean.reviewFindings, '0');
   fs.writeFileSync(worker, brokenCall);
 
+  // Check and advisory review must use identical project exclusions.
+  const stubs = path.join(project, 'stubs');
+  fs.mkdirSync(stubs);
+  fs.writeFileSync(path.join(stubs, 'broken.php'), '<?php if (');
+  fs.appendFileSync(path.join(project, 'briarpatch.toml'), '\nexclude = ["stubs"]\n');
+  const scoped = check(false, 1, true);
+  assert.deepEqual(scoped.annotations, normal.annotations);
+  assert.deepEqual(JSON.parse(fs.readFileSync(scoped.reviewJson, 'utf8')).excluded, ['stubs']);
+
   // Only symbol analysis needs Composer metadata.
   fs.writeFileSync(path.join(project, 'composer.json'), '{');
   const partial = check(true, 2, true);

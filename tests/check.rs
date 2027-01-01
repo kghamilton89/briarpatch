@@ -1144,3 +1144,164 @@ fn missing_references_lead_and_a_clean_rerun_explains_scope() {
     );
     assert!(!clean.contains("Start here"));
 }
+
+#[test]
+fn explicit_scope_keeps_source_errors_visible_and_survives_adoption() {
+    let p = Project::new("stub-scope");
+    fs::create_dir_all(p.0.join("build/stubs")).unwrap();
+    fs::create_dir_all(p.0.join("build/stubs-live")).unwrap();
+    p.write(
+        "build/stubs/api.php",
+        "<?php class Api { function get() {} function get($id) {} }",
+    );
+    p.write("build/stubs-live/main.php", "<?php function active($x) {}");
+    let full = p.local(&[], 2);
+    assert!(String::from_utf8_lossy(&full.stderr).contains("briarpatch --exclude build/stubs"));
+    let scoped = p.local_json(&["--exclude", "build/stubs"], 0);
+    assert_eq!(scoped["parsed"], 1);
+    assert_eq!(
+        scoped["review"]["excluded"],
+        serde_json::json!(["build/stubs"])
+    );
+    assert_eq!(
+        scoped["review"]["findings"][0]["path"],
+        "build/stubs-live/main.php"
+    );
+    assert!(!p.0.join("briarpatch.toml").exists());
+    p.local(&["--path", "build/stubs-live"], 2);
+    p.local(&["init", "--exclude", "build/stubs"], 0);
+    let adopted = p.local_json(&[], 0);
+    assert_eq!(adopted["settings"], scoped["settings"]);
+    assert_eq!(adopted["review"], scoped["review"]);
+    assert_eq!(p.local_json(&["review"], 0), scoped["review"]);
+    assert_eq!(
+        p.local_json(&["check"], 0)["excluded"],
+        scoped["review"]["excluded"]
+    );
+    let list = p.local(&["parse", ".", "--list"], 0);
+    assert!(
+        String::from_utf8_lossy(&list.stdout).contains("ignored build/stubs (project exclusion)")
+    );
+    p.local(&["parse", ".", "--symbols"], 0);
+    p.local(&["parse", ".", "--private-methods"], 0);
+    p.local(&["baseline"], 0);
+    p.local(&["check", "--baseline"], 0);
+    let empty = p.local_json(&["--exclude", "build/stubs-live"], 2);
+    assert_eq!(empty["parsed"], 0);
+    assert!(
+        empty["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("No PHP files")
+    );
+    p.write("build/stubs-live/main.php", "<?php if (");
+    let broken = p.local_json(&[], 2);
+    assert_eq!(broken["errors"][0]["path"], "build/stubs-live/main.php");
+    assert_eq!(broken["priorities"], serde_json::json!([]));
+    p.local(&["check", "--baseline"], 2);
+}
+
+#[test]
+fn exclusions_apply_to_both_audit_trees_without_masking_regressions() {
+    let p = Project::new("audit-scope");
+    p.git(&["init", "-q"]);
+    fs::create_dir(p.0.join("stubs")).unwrap();
+    p.write("stubs/broken.php", "<?php if (");
+    p.write("bad.php", "<?php function (");
+    p.write("stubs.php", "<?php function cart($a,$b) {}");
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "fixture"]);
+    p.local(&["audit"], 2);
+    p.write(
+        "briarpatch.toml",
+        "max_parameters=1\nexclude=['stubs','bad.php']",
+    );
+    p.write("stubs/untracked.php", "<?php if (");
+    let result = p.local_json(&["audit"], 0);
+    assert_eq!(result["baseline"]["matched"], 1);
+    p.write("stubs.php", "<?php function cart($a,$b,$c) {}");
+    let changed = p.local_json(&["audit"], 1);
+    assert_eq!(changed["findings"][0]["path"], "stubs.php");
+    assert_eq!(changed["findings"][0]["previous_score"], 2);
+    p.write("bad.php", "<?php");
+    p.write("briarpatch.toml", "max_parameters=1\nexclude=['stubs']");
+    assert!(
+        p.local_json(&["audit"], 2)["errors"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with(":bad.php")
+    );
+}
+
+#[test]
+fn exclusions_are_literal_and_cannot_hide_entry_points() {
+    let p = Project::new("exclude-validation");
+    p.write("index.php", "<?php");
+    for path in [
+        "",
+        ".",
+        "..",
+        "a//b",
+        "../vendor",
+        "src/",
+        "/bad",
+        "*.php",
+        "src\\bad",
+        "x:y",
+        "--all",
+        "a\nb",
+    ] {
+        p.local(&["--exclude", path], 2);
+        p.local(&["init", "--exclude", path], 2);
+    }
+    assert!(!p.0.join("briarpatch.toml").exists());
+    let args = ["--exclude", "src/a b", "--exclude", "with\"quote.php"];
+    let mut init = vec!["init"];
+    init.extend(args);
+    let actual = p.local_json(&args, 0);
+    p.local(&init, 0);
+    p.local(&["config", "validate"], 0);
+    assert_eq!(actual["settings"], p.local_json(&[], 0)["settings"]);
+    for bad in [
+        "['../foo']",
+        "['/tmp']",
+        "['*']",
+        "['src','src']",
+        "['src']",
+        "['src/main.php']",
+    ] {
+        p.write(
+            "briarpatch.toml",
+            &format!("max_parameters=1\nentry_points=['src/main.php']\nexclude={bad}"),
+        );
+        p.local(&["config", "validate"], 2);
+        p.local(&["parse", "."], 2);
+        p.local_json(&["review"], 2);
+        p.local_json(&[], 2);
+    }
+    p.write(
+        "briarpatch.toml",
+        "max_parameters=1\nentry_points=['index.php']",
+    );
+    p.local_json(&["--exclude", "index.php"], 2);
+}
+
+#[test]
+fn excluded_callers_and_duplicate_copies_leave_the_selected_scope() {
+    let p = Project::new("excluded-evidence");
+    p.write("briarpatch.toml", "max_duplicate_tokens=6");
+    p.write("main.php", "<?php function go() {} $x=trim($s);");
+    p.write("other.php", "<?php $x=trim($s);");
+    p.write("cli", "#!/usr/bin/env php\n<?php go();");
+    let all = p.local_json(&[], 0);
+    assert_eq!(all["findings"][0]["rule"], "duplication");
+    assert_eq!(all["review"]["findings"], serde_json::json!([]));
+    let limited = p.local_json(&["--exclude", "other.php", "--exclude", "cli"], 0);
+    assert_eq!(limited["findings"], serde_json::json!([]));
+    assert_eq!(limited["review"]["findings"][0]["name"], "go");
+    assert_eq!(
+        limited["review"]["excluded"],
+        serde_json::json!(["cli", "other.php"])
+    );
+    assert_eq!(all, p.local_json(&[], 0));
+}

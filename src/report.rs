@@ -49,6 +49,8 @@ pub struct Report {
     audit: Option<baseline::Audit>,
     parsed: usize,
     ignored: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    excluded: Vec<String>,
     findings: Vec<Violation>,
     errors: Vec<Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,24 +119,23 @@ impl Report {
         Self::from_scan(entries, None)
     }
 
-    // Only parse --symbols reads configured entry points and requests file tracing.
+    // All modes honour exclusions. Only parse --symbols traces configured entry points.
     pub fn scan_symbols(root: &Path, format: Format) -> Self {
-        Self::scan_project(root, format, None)
+        match Config::read(root) {
+            Ok(config) => Self::scan_project(root, format, config.as_ref(), None),
+            Err(message) => Self::config_error(message),
+        }
     }
 
     fn scan_project(
         root: &Path,
         format: Format,
-        checks: Option<(&Config, &mut crate::parser::Declarations)>,
+        config: Option<&Config>,
+        counts: Option<&mut crate::parser::Declarations>,
     ) -> Self {
-        let entry_points = if matches!(format, Format::Json) {
-            match Config::entry_points(root) {
-                Ok(paths) => Some(paths),
-                Err(message) => return Self::config_error(message),
-            }
-        } else {
-            None
-        };
+        let entry_points = matches!(format, Format::Json)
+            .then(|| config.map_or(&[][..], |c| c.entry_points.as_slice()));
+        let exclude = config.map_or(&[][..], |c| c.exclude.as_slice());
         // Discovery and lookup must agree on which tree belongs to Composer.
         let mut vendor = None;
         let manifest = composer::manifest(root).and_then(|value| {
@@ -150,6 +151,7 @@ impl Report {
             Ok(value)
         });
         let mut callables = callables::Evidence::default();
+        let checks = config.zip(counts);
         let limit = checks
             .as_ref()
             .and_then(|(config, _)| config.max_duplicate_tokens);
@@ -158,7 +160,7 @@ impl Report {
             Some((config, counts)) => Analysis::Combined(&mut callables.hints, config, counts),
             None => Analysis::Symbols(&mut callables.hints),
         };
-        let mut entries = project::scan_excluding(root, analysis, vendor.as_deref().map(Path::new));
+        let mut entries = project::scan(root, analysis, exclude, vendor.as_deref().map(Path::new));
         let composer = match manifest.and_then(|value| composer::inspect(value, &entries)) {
             Ok(evidence) => evidence,
             Err(error) => {
@@ -170,7 +172,7 @@ impl Report {
             }
         };
         let eager_files = composer.eager_files(true);
-        let roots = entry_points.as_deref().and_then(|paths| {
+        let roots = entry_points.and_then(|paths| {
             match files::roots(&entries, &composer, &eager_files, paths) {
                 Ok(roots) => roots,
                 Err(message) => {
@@ -316,6 +318,7 @@ impl Report {
         let mut lines = 0;
         let mut parsed = 0;
         let mut ignored = 0;
+        let mut excluded = Vec::new();
         let mut findings = Vec::new();
         let mut errors = Vec::new();
         for entry in entries {
@@ -334,7 +337,12 @@ impl Report {
                         findings.extend(items.into_iter().map(|f| Violation::new(&path, f)));
                     }
                 }
-                Outcome::Ignored(_) => ignored += 1,
+                Outcome::Ignored(reason) => {
+                    ignored += 1;
+                    if reason == project::EXCLUDED {
+                        excluded.push(relative_path(&entry.path));
+                    }
+                }
                 Outcome::Diagnostic(error) => errors.push(Problem::new(
                     relative_path(&entry.path),
                     error.location,
@@ -371,6 +379,7 @@ impl Report {
             audit: None,
             parsed,
             ignored,
+            excluded,
             findings,
             errors,
             symbols: None,
@@ -445,6 +454,9 @@ impl Report {
             self.ignored,
             self.errors.len()
         )?;
+        if !self.excluded.is_empty() {
+            writeln!(out, "Excluded paths: {}", self.excluded.join(", "))?;
+        }
         if let Some(summary) = &self.baseline {
             summary.write(out)?;
         }

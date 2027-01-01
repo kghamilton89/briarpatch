@@ -18,11 +18,14 @@ pub enum Outcome {
     Failed(String),
 }
 
-pub fn scan(root: &Path, analysis: Analysis<'_>) -> Vec<Entry> {
-    scan_excluding(root, analysis, None)
-}
+pub const EXCLUDED: &str = "project exclusion";
 
-pub fn scan_excluding(root: &Path, analysis: Analysis<'_>, excluded: Option<&Path>) -> Vec<Entry> {
+pub fn scan(
+    root: &Path,
+    analysis: Analysis<'_>,
+    exclude: &[String],
+    vendor: Option<&Path>,
+) -> Vec<Entry> {
     let symbols = matches!(analysis, Analysis::Symbols(_) | Analysis::Combined(..));
     let mut parser = Parser::new(analysis);
     let mut results = Vec::new();
@@ -53,8 +56,12 @@ pub fn scan_excluding(root: &Path, analysis: Analysis<'_>, excluded: Option<&Pat
             let outcome = match entry.file_type() {
                 Err(error) => Outcome::Failed(error.to_string()),
                 Ok(kind) if kind.is_symlink() => Outcome::Ignored("symlink"),
+                // Prune before opening files or descending into a directory.
+                Ok(_) if exclude.iter().any(|item| path == Path::new(item)) => {
+                    Outcome::Ignored(EXCLUDED)
+                }
                 Ok(kind) if kind.is_dir() => {
-                    if Some(path.as_path()) != excluded
+                    if Some(path.as_path()) != vendor
                         && !matches!(
                             entry.file_name().to_str(),
                             Some(".git" | "vendor" | "node_modules")

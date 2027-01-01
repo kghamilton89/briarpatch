@@ -51,7 +51,7 @@ briarpatch check --help
 ```
 
 Use a project-relative path with forward slashes. A match on any copy
-includes the duplicate group. Filters select evidence after the full scan.
+includes the duplicate group. The `--path` and `--rule` filters select evidence after scanning. To skip reading files, [exclude them](#exclude-files).
 The summary still covers the project. Use `--all` for every matching group,
 `--verbose` for details and `briarpatch explain` for rule names. Use `--quiet`
 alone for errors only. Redirected output is plain text. Set `NO_COLOR` to
@@ -287,6 +287,52 @@ briarpatch parse /path/to/project --list
   discovery, reading or parsing failed, or no PHP files were selected.
   Successful parsing alone cannot establish that PHP will execute the
   program or that it meets any code health limits.
+
+### Exclude files
+
+In beta.4, if a project includes tooling stubs with alternative declarations,
+inspect the files before deciding whether they belong in the scan. The default
+scan still reports any parse errors. To try a narrower scope without writing
+settings, run the following from the project root.
+
+```sh
+briarpatch --exclude build/stubs
+briarpatch --exclude build/stubs --format json
+```
+
+Repeat `--exclude` to skip additional files or directories. The overview adds
+these paths to any saved exclusions for this run only. By contrast,
+`--path src` still scans the selected project and filters the display.
+
+On a new project, preview with `briarpatch init --exclude build/stubs --dry-run`.
+Remove `--dry-run` to create the file. If you already have a
+`briarpatch.toml`, add this top-level setting alongside the limits, before
+any TOML tables.
+
+```toml
+exclude = ["build/stubs"]
+```
+
+Use exact, case-sensitive project-relative paths with forward slashes.
+Omit trailing slashes, wildcards, drive names and `.` or `..` segments.
+`build/stubs` leaves `build/stubs-live` and `other/build/stubs` in scope.
+Paths can be absent, for example on another branch. An explicit entry point
+inside an exclusion is a configuration error. Selecting no PHP files still
+fails analysis.
+
+- Run `briarpatch config show` for the configured list and `briarpatch parse . --list`
+  for actual matches. Each skipped directory counts once.
+- Overview JSON has the requested paths in `settings.exclude` and matched paths
+  in `review.excluded`. Check, audit, symbol and review JSON list matches under
+  `excluded`. Empty arrays are omitted. Audit reports working-tree matches and
+  applies the current exclusions to both revisions.
+- Saved exclusions affect PHP discovery for every command, including
+  baseline creation. Plain parse and review now validate a present settings
+  file too. They still work without one. The root Composer manifest and the
+  optional dependency lookup remain separate from PHP source selection.
+- An excluded file cannot contribute a caller, declaration or duplicate copy.
+  Inspect excluded paths before acting on missing or unused code. Review
+  scope changes alongside limit changes before enabling them in CI.
 
 ### Review functions and private methods
 

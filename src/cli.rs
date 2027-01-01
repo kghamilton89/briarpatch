@@ -5,6 +5,7 @@ pub const GUIDE: &str = "https://briarpatch.dev/docs/reference/";
 #[derive(Default)]
 pub struct Options<'a> {
     pub top: Option<usize>,
+    pub exclude: Vec<&'a str>,
     pub path: Option<&'a str>,
     pub rule: Option<&'a str>,
     pub verbose: bool,
@@ -35,6 +36,12 @@ impl<'a> Options<'a> {
                     )
                 }
                 "--all" if options.top.is_none() => options.top = Some(usize::MAX),
+                "--exclude" => {
+                    let path = exclusion(args.next())?;
+                    if !options.exclude.contains(&path) {
+                        options.exclude.push(path);
+                    }
+                }
                 "--path" if options.path.is_none() => {
                     let path = args
                         .next()
@@ -70,7 +77,7 @@ impl<'a> Options<'a> {
                 || options.path.is_some()
                 || options.rule.is_some())
         {
-            return Err("JSON always includes all evidence. Use --format json alone.");
+            return Err("JSON includes all evidence in scope. Omit text display options.");
         }
         if options.quiet
             && (options.verbose
@@ -82,6 +89,11 @@ impl<'a> Options<'a> {
         }
         Ok(options)
     }
+}
+
+pub fn exclusion(path: Option<&str>) -> Result<&str, &'static str> {
+    path.filter(|p| !p.starts_with('-') && crate::engine::exact_path(p))
+        .ok_or("Use an exact project-relative path, for example --exclude build/stubs.")
 }
 
 pub fn fail(message: &str) -> ExitCode {
@@ -159,7 +171,7 @@ fn help(command: &str) -> ExitCode {
     let (purpose, example, anchor) = match command {
         "init" => (
             "Create briarpatch.toml without overwriting. Add --functions-only to leave duplication off.",
-            "init --dry-run",
+            "init --dry-run\n  briarpatch init --exclude build/stubs --dry-run",
             "first-run",
         ),
         "config" => (
@@ -278,6 +290,10 @@ pub fn guide(args: &[OsString]) -> Option<ExitCode> {
                         e.max_score,
                         crate::report::single_line(&e.reason)
                     );
+                }
+                println!("  Exclusions: {}", c.exclude.len());
+                for path in c.exclude {
+                    println!("    {}", crate::report::single_line(&path));
                 }
                 println!("  Entry points: {}", c.entry_points.len());
                 for path in c.entry_points {

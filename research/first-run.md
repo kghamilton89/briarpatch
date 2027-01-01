@@ -26,3 +26,52 @@ Grouping reduces repeated navigation. For example, Firefly III's
 `updateCollector` at `app/Support/Search/OperatorQuerySearch.php:1294`
 exceeded three limits. Read those scores together before deciding whether
 the code needs changes. A high score alone does not establish a defect.
+
+## Nextcloud and tooling stubs
+
+We scanned the [Nextcloud server archive](https://github.com/nextcloud/server/tree/75089ca7d2b9b047a74c9fb628a654a37d9acfbf)
+without installing dependencies or initialising submodules. The default
+overview at 00438b2 and the version with explicit exclusions both exited 2
+with identical JSON. Two stub files declare alternative method signatures,
+`Imagick::count` at `build/stubs/imagick.php:448` and `IntlCalendar::set` at
+`build/stubs/intl.php:3101`. No advisory candidates were returned.
+
+From the extracted archive root, run the following with a release build.
+
+```sh
+briarpatch --exclude build/stubs
+briarpatch --exclude build/stubs --format json
+```
+
+The narrower scan covered 6,144 PHP files, 40,540 callables and 902,599
+physical lines. Its 2,008 function findings, 817 duplicate groups and
+17 advisory findings produced 2,141 ranked groups. There were 152 uncertain
+candidates. We compared the entire JSON result to the merged binary on a
+second copy extracted without `build/stubs`. Only the exclusion metadata
+and ignored counts differed.
+
+Three warm text runs took 6.08, 5.62 and 6.80 seconds on macOS arm64.
+Peak resident memory measured with `wait4` ranged from 389 to 553 MiB.
+These measurements include process startup and output redirected to a file.
+
+Two of the first five groups are Composer support files copied across
+applications. This is worth checking in future ranking changes. Keep
+those matches available and verify any change to their priority against
+a project with real application code in similarly named directories.
+
+### Repeat the large-project check
+
+On macOS or Linux, extract the linked archive into a fresh directory without
+adding dependencies or a configuration file. From the Briarpatch repository
+root, run these commands with Python 3.9 or later.
+
+```sh
+cargo build --locked --release
+python3 -B research/calibration/nextcloud.py /path/to/extracted/server
+```
+
+This offline check verifies the two diagnostics before narrowing the scan.
+It measures three scoped JSON runs, compares their reports, validates coverage
+and checks that every finding is ranked once. Review the printed first five
+locations and investigate differences before updating expectations. Compare
+timings on the same machine and with the same output format.
