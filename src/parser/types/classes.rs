@@ -137,6 +137,11 @@ impl Collector<'_> {
         };
         match &operand.kind {
             ExprKind::Name(name) => self.named_class(kind, name),
+            // Inline declarations have no runtime name to look up. Keep the
+            // unnamed symbol reference and walk the arguments and body as usual.
+            ExprKind::AnonymousClass(_) if matches!(kind, New) => {
+                self.class_reference(kind, None, operand.span.start);
+            }
             _ => {
                 if let Some(review) = &mut self.class_review {
                     review.computed_class(name_pattern(operand));
