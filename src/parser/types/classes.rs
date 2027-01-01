@@ -229,6 +229,9 @@ fn container_lookup(
         .or_else(|| method.and_then(|call| super::laravel::data_operation(names, call, args)))
     {
         // Confirm package requirements and competing declarations after the scan.
+        if owner == crate::symbols::classes::DB_FACADE && literal_columns(args, review) {
+            review.literal_query_reads += 1;
+        }
         *review.framework.entry(owner).or_default() += 1;
     } else {
         let kind = match method {
@@ -249,4 +252,33 @@ fn container_lookup(
         };
         *review.lookup_blockers.entry(kind).or_default() += 1;
     }
+}
+
+// A mock can change the receiver. Keep only explicit column lists as
+// bounded arguments, preserving decoded words for candidate matching.
+fn literal_columns(args: &[Arg<'_, '_>], review: &mut crate::symbols::classes::Evidence) -> bool {
+    let [arg] = args else { return false };
+    let Some(value) = arg.value() else {
+        return false;
+    };
+    let ExprKind::Array(items) = &unwrapped(value).kind else {
+        return false;
+    };
+    !items.is_empty()
+        && items.iter().all(|item| {
+            if item.key.is_some() || !matches!(item.kind, php_ast::ArrayElementKind::Value(_)) {
+                return false;
+            }
+            let ExprKind::String(text) = &unwrapped(item.value()).kind else {
+                return false;
+            };
+            let Some(column) = text.to_str() else {
+                return false;
+            };
+            if !column.is_ascii() || !column.split('.').all(callbacks::identifier) {
+                return false;
+            }
+            review.observe(column);
+            true
+        })
 }

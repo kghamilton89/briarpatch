@@ -21,6 +21,8 @@ pub struct Evidence {
     #[serde(skip)]
     pub project_psr4: bool,
     #[serde(skip)]
+    production_psr0: bool,
+    #[serde(skip)]
     pub is_drupal: bool,
     #[serde(skip)]
     pub app_namespace: Option<String>,
@@ -275,6 +277,7 @@ pub fn inspect(manifest: Option<Value>, entries: &[Entry]) -> Result<Evidence, S
         requires_laravel,
         is_drupal,
         requires_filament: requires("filament/filament"),
+        production_psr0: manifest["autoload"].get("psr-0").is_some(),
         project_psr4: manifest["type"] == "project" && !production.is_empty(),
         app_namespace: app_namespace(&production),
         psr4: has_psr4.then(|| lookups(&files, names, production, dev)),
