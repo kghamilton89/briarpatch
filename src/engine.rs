@@ -201,6 +201,7 @@ impl Config {
 pub type Location = (u32, u32);
 
 pub struct Finding {
+    pub enclosing_symbol: Option<String>,
     pub rule: &'static str,
     pub symbol: String,
     pub location: Location,
@@ -248,6 +249,7 @@ pub struct Metrics {
 pub fn check_function(
     config: &Config,
     name: &str,
+    enclosing_symbol: Option<&str>,
     location: Location,
     metrics: Metrics,
     findings: &mut Vec<Finding>,
@@ -259,6 +261,7 @@ pub fn check_function(
             findings.push(Finding {
                 rule,
                 symbol: name.to_owned(),
+                enclosing_symbol: enclosing_symbol.map(str::to_owned),
                 location,
                 score,
                 limit,

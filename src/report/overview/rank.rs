@@ -13,6 +13,8 @@ pub(super) enum Group {
     Findings {
         findings: Vec<usize>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        enclosing_symbol: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         primary_copy: Option<usize>,
         #[serde(skip_serializing_if = "Source::is_project")]
         source: Source,
@@ -268,6 +270,7 @@ pub(super) fn rank(
         }
         groups.push(Group::Findings {
             findings: vec![index],
+            enclosing_symbol: f.enclosing_symbol.clone(),
             source,
             primary_copy,
         });

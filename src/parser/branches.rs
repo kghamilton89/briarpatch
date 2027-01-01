@@ -48,6 +48,7 @@ pub(super) fn check(
 
 #[derive(Default)]
 struct Function {
+    owner: Option<String>,
     identity: Option<String>,
     // A try group affects physical nesting. Only its catches add cognitive depth.
     cognitive_depth: u32,
@@ -81,10 +82,6 @@ impl Branches<'_> {
         let result = walk(self);
         self.class = outer;
         result
-    }
-
-    fn needs_names(&self) -> bool {
-        self.config.max_cognitive_complexity.is_some() || self.declarations.is_some()
     }
 
     fn register(&mut self, name: &str, target: Option<&Target>, source: &str) -> Option<String> {
@@ -128,7 +125,19 @@ impl Branches<'_> {
             });
         };
         let identity = self.register(name, target.as_ref(), source);
+        // A callback inherits its nearest named scope, even through other callbacks.
+        // Keep this short display name separate from the stable declaration identity.
+        let owner = match (&target, self.class.as_deref()) {
+            (Some(Target::Method(_)), Some(class)) => {
+                let short = class.rsplit('\\').next().unwrap_or(class);
+                Some(format!("{short}::{name}"))
+            }
+            (Some(_), _) => Some(name.to_owned()),
+            (None, _) => self.current.as_ref().and_then(|f| f.owner.clone()),
+        };
+        let callback = target.is_none();
         let outer = self.current.replace(Function {
+            owner,
             identity,
             recursion_target: self.config.max_cognitive_complexity.and(target),
             ..Function::default()
@@ -156,6 +165,11 @@ impl Branches<'_> {
         check_function(
             self.config,
             function.identity.as_deref().unwrap_or(name),
+            if callback {
+                function.owner.as_deref()
+            } else {
+                None
+            },
             self.location(start),
             function.metrics,
             &mut self.findings,
@@ -172,8 +186,7 @@ impl Branches<'_> {
             method.name.span,
             body.span.end,
             method.params.len(),
-            self.needs_names()
-                .then(|| Target::Method(method.name.or_error().to_owned())),
+            Some(Target::Method(method.name.or_error().to_owned())),
             |v| {
                 let metrics = &mut v.current.as_mut().unwrap().metrics;
                 metrics.simple_promoted_constructor = body.stmts.is_empty()
@@ -388,8 +401,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
                     f.name.span,
                     f.body.span.end,
                     f.params.len(),
-                    self.needs_names()
-                        .then(|| Target::Function(super::qualified(name, &self.names))),
+                    Some(Target::Function(super::qualified(name, &self.names))),
                     |v| v.visit_block(f.body),
                 );
             }

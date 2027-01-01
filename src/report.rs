@@ -604,6 +604,8 @@ impl Report {
 #[derive(Serialize)]
 struct Violation {
     #[serde(skip)]
+    enclosing_symbol: Option<String>,
+    #[serde(skip)]
     route_registration: bool,
     path: String,
     line: u32,
@@ -684,6 +686,7 @@ fn duplicates(tokens: &[Token], files: &[(usize, String)], limit: u32) -> Vec<Vi
             column,
             rule: "duplication",
             symbol: "<project>".into(),
+            enclosing_symbol: None,
             score: group.length as u64,
             previous_score: None,
             limit,
@@ -739,6 +742,7 @@ impl Violation {
             rule: finding.rule,
             route_registration,
             symbol: finding.symbol,
+            enclosing_symbol: finding.enclosing_symbol,
             score: finding.score,
             previous_score: None,
             limit: finding.limit,

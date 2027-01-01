@@ -3248,3 +3248,51 @@ fn literal_foreach_lists_withhold_the_entire_call_beyond_limits() {
         assert_eq!(review(list)["candidates"], 0);
     }
 }
+
+#[test]
+fn overview_identifies_the_nearest_named_callback_owner() {
+    let p = Project::new("callback-context");
+    p.write("briarpatch.toml", "max_parameters=1");
+    p.write(
+        "a.php",
+        r"<?php
+namespace App;
+class Job {
+    function run() {
+        return function ($a, $b) { return fn($c, $d) => $c; };
+    }
+    function other() {
+        return new class { function map() { return fn($x, $y) => $x; } };
+    }
+}
+function build() { return function ($a, $b) {}; }
+$outside = fn($x, $y) => $x;
+function normal($a, $b) {}
+",
+    );
+    let j = p.local_json(&[], 0);
+    let groups = j["priorities"].as_array().unwrap();
+    let findings = j["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 6);
+    for (i, owner) in [
+        Some("Job::run"),
+        Some("Job::run"),
+        Some("map"),
+        Some("build"),
+        None,
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let group = groups.iter().find(|g| g["findings"][0] == i).unwrap();
+        assert_eq!(group["enclosing_symbol"].as_str(), owner);
+    }
+    assert_eq!(findings[0]["symbol"], "{closure}");
+    assert_eq!(findings[1]["symbol"], "{arrow}");
+    assert_eq!(j["findings"], p.json(1)["findings"]);
+    let text = String::from_utf8(p.local(&["--all"], 0).stdout).unwrap();
+    assert!(text.contains("{closure} in Job::run  a.php:5"));
+    assert!(text.contains("{arrow} in Job::run  a.php:5"));
+    assert!(text.contains("{arrow}  a.php:12"));
+}

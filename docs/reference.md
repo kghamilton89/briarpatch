@@ -133,6 +133,11 @@ the `overview` object includes these fields.
   or `route_registration` groups. In development builds after beta.4 the
   first index of a multi-rule group identifies its leading rule. The
   top-level `findings` array stays in source order.
+  In development builds after beta.4, a callback group can include
+  `enclosing_symbol`, the nearest named method or function, as in
+  `{closure} in Invoice::save`. Nested callbacks inherit the same name.
+  Top-level callbacks omit it. This short display name is for navigation
+  only. Keep using the finding's symbol and location for identification.
   For duplicate groups, `primary_copy` is the zero-based index into that
   finding's `evidence` when the selected copy differs from the first one.
   The original evidence always stays in source order. An

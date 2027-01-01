@@ -324,12 +324,15 @@ impl Overview<'_> {
                     Group::Findings {
                         findings: ids,
                         primary_copy,
+                        enclosing_symbol,
                         source,
                     } => {
                         let f = &self.findings[ids[0]];
                         let (path, line) = location(f, *primary_copy);
                         let name = if f.rule == "duplication" {
                             format!("{} copies", f.evidence.len())
+                        } else if let Some(owner) = enclosing_symbol {
+                            format!("{} in {}", single_line(&f.symbol), single_line(owner))
                         } else {
                             single_line(&f.symbol)
                         };
