@@ -14,11 +14,8 @@ use php_ast::{
 };
 
 impl Collector<'_> {
-    pub(super) fn container_request(
-        &self,
-        site: &MethodCallExpr<'_, '_>,
-    ) -> Option<Box<ContainerRequest>> {
-        let ExprKind::FunctionCall(call) = &unwrapped(site.object).kind else {
+    pub(super) fn container_request(&self, value: &Expr<'_, '_>) -> Option<Box<ContainerRequest>> {
+        let ExprKind::FunctionCall(call) = &unwrapped(value).kind else {
             return None;
         };
         let [
@@ -31,9 +28,6 @@ impl Collector<'_> {
         else {
             return None;
         };
-        if !matches!(site.method.kind, ExprKind::Identifier(_)) {
-            return None;
-        }
         let requested = super::classes::class_constant_name(&self.names, value)?;
         let Reference::Function { names, .. } = self.function_reference(call.name) else {
             return None;

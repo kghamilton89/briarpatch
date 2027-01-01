@@ -456,9 +456,29 @@ not affect reachability, unused-code findings or missing-method review.
 A link requires a single positional named class constant, a literal method
 name and a unique public instance method with a body. Briarpatch checks
 imports and competing helper declarations across the scan. It omits the
-link for incomplete scans, interfaces, `self::class`, service strings,
-assigned services and first-class callable references. Only the first
-call in a chain can use this evidence.
+link for incomplete scans, interfaces, `self::class`, service strings and
+first-class callable references. Only the first call in a chain can use
+this evidence.
+
+### Laravel services assigned to local variables
+
+In development builds after beta.4, the same `container_candidate` field
+can appear on a call through a local variable.
+
+```php
+<?php
+function sendInvoice() {
+    $invoice = app(Invoice::class);
+    $invoice->send();
+}
+```
+
+The assignment must be a standalone statement in the outer body of a
+named function or method. Briarpatch checks the entire body. Reassignment,
+passing the variable as an argument or capturing it by reference can
+suppress the link even for earlier calls. Conditional assignments,
+parameters, file scope and assignments inside closures are excluded.
+The method location points to `send`. The receiver stays `dynamic`.
 
 ## First-class callable references
 
