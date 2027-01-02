@@ -29,3 +29,7 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test rules and sample project outcomes in text and JSON
         run: cargo test --locked
+      - name: Verify the refactoring guide against the CLI
+        run: |
+          cargo build --locked
+          python3 -B tests/refactor_guide.py

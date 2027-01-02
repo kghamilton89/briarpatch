@@ -303,6 +303,8 @@ The [contributor guide](CONTRIBUTING.md) explains how to propose a change.
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+cargo build --locked
+python3 -B tests/refactor_guide.py
 ```
 
 ## Licence

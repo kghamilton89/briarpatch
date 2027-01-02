@@ -111,16 +111,46 @@ function and one related duplicate group. Inspect both copies before
 suggesting a shared implementation. Count the duplicate finding once,
 even if both complexity groups link to it.
 
-Return to the original evidence for details. Compare scores with
-`briarpatch audit --base origin/main` when the revision exists locally.
-For a refactor, choose the commit immediately before the work as the base.
-In development builds after beta.4, read
-[`audit.improvements`](reference.md#compare-changes) for lower scores.
-Separate resolved rules from those still over the limit. Check `findings`
-for regressions even when other scores improved. A `previous_score`
-identifies an increase. Investigate unmatched findings and stale entries
-before attributing them to the edit. Discard incomplete comparisons.
-Keep advisory suggestions out of CI enforcement.
+## Verify a refactor
+
+In development builds after beta.4, start with a clean working tree so
+`HEAD` is the version before the edit. From your project root, run
+
+```sh
+briarpatch --format json --top 5
+```
+
+Check for a complete scan. Pick one group from `priorities` and record
+the file, symbol, rule, score and limit. Read the source and identify a
+behaviour test before editing. Run that test before and after the change.
+Keep the same limits and exclusions throughout.
+
+Before committing, compare the working tree with the original commit and
+repeat the overview to check the surrounding code.
+
+```sh
+briarpatch audit --base HEAD --format json
+briarpatch --format json --top 5
+```
+
+If you already committed, replace `HEAD` with the commit immediately
+before the work. For a pull request, use the intended base revision.
+
+- **Exit 2** means the audit is incomplete. Inspect the errors first.
+- **Exit 1** means the audit failed. Read `findings` even if other scores
+  improved. A `previous_score` identifies an increase. A finding without
+  one can be new or unmatched.
+- **Exit 0** means the function audit passed. Check
+  [`audit.improvements`](reference.md#compare-changes) for measured decreases.
+  With a limit of 2, a drop from 3 to 2 has `resolved: true`. A lower score
+  that still exceeds the limit has `resolved: false`.
+
+An edited callback can lose its identity because the source contributes
+to its identifier. Even a lower score above the limit can fail the audit.
+Check `baseline.stale` alongside the new findings and inspect the enclosing
+function in both versions. A stale entry alone cannot prove resolution.
+The same applies to disappearing from the top five. Use a full overview
+to check duplication and advisory findings outside the shortlist.
 
 Before recommending a split, identify which decisions it would remove or
 localise. Check the resulting call sites, argument lists and types. Moving
