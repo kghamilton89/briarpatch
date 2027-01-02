@@ -39,6 +39,26 @@ the [Laravel examples](laravel.md#verified-applications).
 For other platforms, try a [source build](../README.md#build-locally).
 The release workflow tests the three native targets above.
 
+## Preparing to upgrade from beta.4 to beta.5
+
+Keep your existing configuration and version 1 baseline. The first findings
+can change order as the overview gives more weight to nested decisions.
+Compare scores with the same configuration on both builds. New starter
+settings can change which constructors, callbacks and Laravel files
+contribute to findings.
+
+1. With the beta.5 candidate, run `briarpatch config upgrade` to
+   [preview missing settings](reference.md#upgrade-settings). The preview
+   leaves your files untouched. Beta.4 rejects the new keys, so upgrade local
+   and CI binaries before committing them.
+2. Run `briarpatch check --baseline --report-only --format json` before and
+   after adopting settings. Omit `--baseline` if you have no saved baseline.
+   Review stale entries before refreshing it.
+3. If you consume [focused JSON](reference.md#read-the-overview), check
+   `status` first and iterate over `priorities`. The finding arrays can
+   contain extra evidence for the selected groups. Indexes belong to the
+   current response.
+
 ## Upgrading from beta.3 to beta.4
 
 Running `briarpatch` without arguments now scans the current directory.
