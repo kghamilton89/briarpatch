@@ -3,6 +3,12 @@
     "description": "PHP code health checks for CI and local development",
     "license": "MIT",
     "homepage": "https://briarpatch.dev",
+    "authors": [
+        {
+            "name": "Kenneth Gerald Hamilton",
+            "homepage": "https://github.com/kghamilton89"
+        }
+    ],
     "require": {
         "php": ">=8.0"
     },
