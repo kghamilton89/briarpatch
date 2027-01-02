@@ -190,6 +190,13 @@ impl Branches<'_> {
         function.metrics.parameters = parameters;
         self.checked += 1;
         let first = self.findings.len();
+        let measure = self.declarations.as_ref().is_some_and(|counts| {
+            !counts.audit_symbols.is_empty()
+                && function
+                    .identity
+                    .as_ref()
+                    .is_some_and(|name| counts.audit_symbols.contains(&name.to_ascii_lowercase()))
+        });
         check_function(
             self.config,
             function.identity.as_deref().unwrap_or(name),
@@ -200,6 +207,7 @@ impl Branches<'_> {
             },
             self.location(start),
             function.metrics,
+            measure,
             &mut self.findings,
         );
         if let Some(finding) = self.findings[first..]

@@ -290,6 +290,21 @@ An exceeded or expired exception fails the audit even if the score is unchanged.
 return 2. No saved baseline is read or written. Run the overview separately
 for project-wide duplication and advisory review.
 
+In development builds after beta.4, a complete audit also reports lower
+scores for previously over-limit functions in `audit.improvements`. Each
+entry gives the current `path`, `line`, `column`, `symbol` and `rule`, along
+with `previous_score`, `score`, `limit` and `resolved`. For example, with a
+limit of 15, a drop from 24 to 18 is improved (`resolved: false`). A drop
+to 15 is resolved (`resolved: true`). The first still counts as a baseline
+match. The second leaves the baseline without a stale warning. Neither
+changes the exit code.
+
+Both revisions must have a unique matching declaration measured under the
+same rule. Reviewed exceptions are handled separately. Deleting a function,
+renaming it or moving it outside a rule's scope can leave a stale entry.
+Reusing a symbol name can match a different implementation. An incomplete
+audit omits improvements.
+
 ## Check results
 
 Run `briarpatch check /path/to/project` with at least

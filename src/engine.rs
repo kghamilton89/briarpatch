@@ -333,11 +333,12 @@ pub fn check_function(
     enclosing_symbol: Option<&str>,
     location: Location,
     metrics: Metrics,
+    include_passing: bool,
     findings: &mut Vec<Finding>,
 ) {
     let mut check = |rule, limit: Option<u32>, score: u64, evidence| {
         if let Some(limit) = limit
-            && score > u64::from(limit)
+            && (include_passing || score > u64::from(limit))
         {
             findings.push(Finding {
                 guidance: None,
@@ -381,7 +382,9 @@ pub fn check_function(
             Evidence::Parameters,
         );
     }
-    if let Some((depth, deepest)) = metrics.deepest {
+    if metrics.deepest.is_some() || include_passing {
+        // A flat body has depth zero. No evidence is rendered for passing scores.
+        let (depth, deepest) = metrics.deepest.unwrap_or((0, location));
         check(
             "nesting",
             config.max_nesting,

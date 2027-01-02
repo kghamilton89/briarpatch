@@ -1065,6 +1065,93 @@ fn overview_and_audit_skip_only_the_project_phpstan_cache() {
 }
 
 #[test]
+fn audit_reports_lower_scores_without_hiding_new_or_worsened_findings() {
+    let p = Project::new("audit-improvements");
+    p.git(&["init", "-q"]);
+    p.write(
+        "briarpatch.toml",
+        "max_parameters=1\nmax_nesting=0\nmax_cognitive_complexity=1",
+    );
+    p.write(
+        "old.php",
+        "<?php function task($a,$b,$c) { if ($a) { if ($b) run(); } }",
+    );
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "base"]);
+    assert_eq!(
+        p.local_json(&["audit"], 0)["audit"]["improvements"],
+        serde_json::json!([])
+    );
+
+    fs::rename(p.0.join("old.php"), p.0.join("new.php")).unwrap();
+    p.write("new.php", "<?php\nfunction task($a,$b) { run(); }");
+    let result = p.local_json(&["audit"], 0);
+    let items = &result["audit"]["improvements"];
+    assert_eq!(items.as_array().unwrap().len(), 3);
+    assert_eq!(
+        items[0],
+        serde_json::json!({
+            "path":"new.php","line":2,"column":10,"symbol":"task",
+            "rule":"cognitive-complexity","previous_score":3,"score":0,"limit":1,"resolved":true
+        })
+    );
+    assert_eq!(items[1]["rule"], "parameters");
+    assert_eq!(items[1]["resolved"], false);
+    assert_eq!(items[1]["score"], 2);
+    assert_eq!(items[2]["rule"], "nesting");
+    assert_eq!(items[2]["previous_score"], 2);
+    assert_eq!(items[2]["score"], 0);
+    assert_eq!(result["baseline"]["matched"], 1);
+    assert_eq!(result["baseline"]["stale"], serde_json::json!([]));
+    let text = String::from_utf8(p.local(&["audit"], 0).stdout).unwrap();
+    assert!(text.contains("Resolved cognitive-complexity in task from 3 to 0"));
+    assert!(text.contains("Improved parameters in task from 3 to 2"));
+
+    p.write(
+        "new.php",
+        "<?php function task($a,$b,$c,$d) {} function added($x,$y) {}",
+    );
+    let mixed = p.local_json(&["audit"], 1);
+    assert_eq!(mixed["audit"]["improvements"].as_array().unwrap().len(), 2);
+    assert_eq!(mixed["findings"][0]["previous_score"], 3);
+    assert_eq!(mixed["findings"][1]["symbol"], "added");
+    p.write("bad.php", "<?php if (");
+    let partial = p.local_json(&["audit"], 2);
+    assert!(partial["audit"].get("improvements").is_none());
+    assert_eq!(partial["findings"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn audit_requires_a_unique_measured_match_to_claim_resolution() {
+    let p = Project::new("audit-unmatched");
+    p.git(&["init", "-q"]);
+    p.write(
+        "briarpatch.toml",
+        "max_parameters=1\nmax_function_lines=1\nexclude_from_function_lines=['skip.php']",
+    );
+    p.write(
+        "before.php",
+        "<?php function moved($a,$b) {\n}\nfunction old($a,$b) {} function same($a,$b) {}",
+    );
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "base"]);
+    p.write(
+        "before.php",
+        "<?php function renamed() {} function same() {}",
+    );
+    p.write("skip.php", "<?php function moved($a) {} function SAME() {}");
+    let report = p.local_json(&["audit"], 0);
+    let items = report["audit"]["improvements"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["symbol"], "moved");
+    assert_eq!(items[0]["rule"], "parameters");
+    assert_eq!(items[0]["score"], 1);
+    assert_eq!(items[0]["resolved"], true);
+    assert_eq!(report["baseline"]["ambiguous"][0]["symbol"], "same");
+    assert_eq!(report["baseline"]["stale"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn audit_stays_in_project_scope_and_tracks_additions_and_removals() {
     let repo = Project::new("audit-subdir");
     repo.git(&["init", "-q"]);
