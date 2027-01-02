@@ -13,6 +13,9 @@ and `PendingSingletonResourceRegistration`. The match starts and ends
 inside methods. Token boundaries preserve the exact extent of a match,
 which may differ from the code a developer would extract.
 
+See the [six-project duplication benchmark](../benchmarks/duplication/README.md)
+for beta.5 measurements of copies crossing function and method boundaries.
+
 ## Measurements
 
 | Source | Files | Groups | Copies | Longest in tokens | First | Repeat median | Peak RSS |

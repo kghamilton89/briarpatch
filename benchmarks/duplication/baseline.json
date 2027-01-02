@@ -1,0 +1,197 @@
+{
+  "version": "briarpatch 0.9.0-beta.5",
+  "projects": {
+    "laravel": {
+      "repo": "laravel/framework",
+      "rev": "bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97",
+      "roots": [
+        "src",
+        "tests"
+      ],
+      "files": 2215,
+      "groups": 293,
+      "copies": 600,
+      "crossing": 118,
+      "inside": 173,
+      "other": 2,
+      "source": 26,
+      "tests": 266,
+      "mixed": 1,
+      "crossing_by_scope": {
+        "source": 25,
+        "tests": 93,
+        "mixed": 0
+      },
+      "samples": {
+        "crossing": [
+          "src/Illuminate/Auth/DatabaseUserProvider.php:146-180",
+          "src/Illuminate/Auth/EloquentUserProvider.php:140-174"
+        ],
+        "inside": [
+          "src/Illuminate/Routing/ResourceRegistrar.php:102-120",
+          "src/Illuminate/Routing/ResourceRegistrar.php:170-188"
+        ]
+      }
+    },
+    "symfony": {
+      "repo": "symfony/symfony",
+      "rev": "25f2d564c9b8e93f1bfc1afa59c373e0409b599c",
+      "roots": [
+        "src/Symfony"
+      ],
+      "files": 8428,
+      "groups": 808,
+      "copies": 1635,
+      "crossing": 211,
+      "inside": 290,
+      "other": 307,
+      "source": 393,
+      "tests": 394,
+      "mixed": 21,
+      "crossing_by_scope": {
+        "source": 62,
+        "tests": 146,
+        "mixed": 3
+      },
+      "samples": {
+        "crossing": [
+          "src/Symfony/Bridge/Doctrine/Middleware/Debug/Connection.php:27-69",
+          "src/Symfony/Bridge/Doctrine/Middleware/Debug/DBAL3/Connection.php:30-72"
+        ],
+        "inside": [
+          "src/Symfony/Bridge/Doctrine/PropertyInfo/DoctrineExtractor.php:81-109",
+          "src/Symfony/Bridge/Doctrine/PropertyInfo/DoctrineExtractor.php:190-218"
+        ]
+      }
+    },
+    "wordpress": {
+      "repo": "WordPress/WordPress",
+      "rev": "7a06b8b559b6979e66c3d52307c29fc036d262b4",
+      "roots": [
+        "wp-admin",
+        "wp-includes"
+      ],
+      "files": 1051,
+      "groups": 237,
+      "copies": 483,
+      "crossing": 62,
+      "inside": 145,
+      "other": 30,
+      "source": 237,
+      "tests": 0,
+      "mixed": 0,
+      "crossing_by_scope": {
+        "source": 62,
+        "tests": 0,
+        "mixed": 0
+      },
+      "samples": {
+        "inside": [
+          "wp-admin/includes/ajax-actions.php:4196-4226",
+          "wp-admin/includes/ajax-actions.php:4493-4523"
+        ],
+        "crossing": [
+          "wp-admin/includes/class-plugin-installer-skin.php:39-98",
+          "wp-admin/includes/class-theme-installer-skin.php:39-97"
+        ]
+      }
+    },
+    "woocommerce": {
+      "repo": "woocommerce/woocommerce",
+      "rev": "76be1df957374bb931a97a0bd0d3059f1872e5ad",
+      "roots": [
+        "plugins/woocommerce/includes",
+        "plugins/woocommerce/src",
+        "plugins/woocommerce/tests"
+      ],
+      "files": 2475,
+      "groups": 532,
+      "copies": 1077,
+      "crossing": 176,
+      "inside": 336,
+      "other": 20,
+      "source": 231,
+      "tests": 299,
+      "mixed": 2,
+      "crossing_by_scope": {
+        "source": 79,
+        "tests": 96,
+        "mixed": 1
+      },
+      "samples": {
+        "inside": [
+          "plugins/woocommerce/includes/abstracts/abstract-wc-widget.php:335-362",
+          "plugins/woocommerce/includes/widgets/class-wc-widget-brand-nav.php:233-261"
+        ],
+        "crossing": [
+          "plugins/woocommerce/includes/admin/class-wc-admin-api-keys-table-list.php:205-240",
+          "plugins/woocommerce/includes/admin/class-wc-admin-webhooks-table-list.php:274-309"
+        ]
+      }
+    },
+    "doctrine": {
+      "repo": "doctrine/orm",
+      "rev": "2153ccb10d3891fb2d8c25fab5c625b7621717bb",
+      "roots": [
+        "src",
+        "tests"
+      ],
+      "files": 1517,
+      "groups": 130,
+      "copies": 266,
+      "crossing": 25,
+      "inside": 103,
+      "other": 2,
+      "source": 14,
+      "tests": 116,
+      "mixed": 0,
+      "crossing_by_scope": {
+        "source": 5,
+        "tests": 20,
+        "mixed": 0
+      },
+      "samples": {
+        "crossing": [
+          "src/Cache/Persister/Collection/ReadWriteCachedCollectionPersister.php:39-61",
+          "src/Cache/Persister/Entity/ReadWriteCachedEntityPersister.php:45-67"
+        ],
+        "inside": [
+          "src/Internal/Hydration/ArrayHydrator.php:291-307",
+          "src/Internal/Hydration/ArrayHydrator.php:468-484"
+        ]
+      }
+    },
+    "phpunit": {
+      "repo": "sebastianbergmann/phpunit",
+      "rev": "f3f6587947f9f53f009af8d18026776375d59145",
+      "roots": [
+        "src",
+        "tests"
+      ],
+      "files": 1523,
+      "groups": 82,
+      "copies": 179,
+      "crossing": 32,
+      "inside": 49,
+      "other": 1,
+      "source": 20,
+      "tests": 62,
+      "mixed": 0,
+      "crossing_by_scope": {
+        "source": 18,
+        "tests": 14,
+        "mixed": 0
+      },
+      "samples": {
+        "crossing": [
+          "src/Event/Events/Test/HookMethod/AfterLastTestMethodCalled.php:22-65",
+          "src/Event/Events/Test/HookMethod/BeforeFirstTestMethodCalled.php:22-65"
+        ],
+        "inside": [
+          "src/TextUI/Configuration/Cli/Configuration.php:217-238",
+          "src/TextUI/Configuration/Configuration.php:228-249"
+        ]
+      }
+    }
+  }
+}

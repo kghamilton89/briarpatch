@@ -1,0 +1,29 @@
+[laravel]
+repo = "laravel/framework"
+rev = "bd8aeb64d3f9fa4b11690d702bdf289f5f32ae97"
+roots = ["src", "tests"]
+
+[symfony]
+repo = "symfony/symfony"
+rev = "25f2d564c9b8e93f1bfc1afa59c373e0409b599c"
+roots = ["src/Symfony"]
+
+[wordpress]
+repo = "WordPress/WordPress"
+rev = "7a06b8b559b6979e66c3d52307c29fc036d262b4"
+roots = ["wp-admin", "wp-includes"]
+
+[woocommerce]
+repo = "woocommerce/woocommerce"
+rev = "76be1df957374bb931a97a0bd0d3059f1872e5ad"
+roots = ["plugins/woocommerce/includes", "plugins/woocommerce/src", "plugins/woocommerce/tests"]
+
+[doctrine]
+repo = "doctrine/orm"
+rev = "2153ccb10d3891fb2d8c25fab5c625b7621717bb"
+roots = ["src", "tests"]
+
+[phpunit]
+repo = "sebastianbergmann/phpunit"
+rev = "f3f6587947f9f53f009af8d18026776375d59145"
+roots = ["src", "tests"]
