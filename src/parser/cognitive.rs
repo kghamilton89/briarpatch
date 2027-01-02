@@ -3,14 +3,20 @@
 use super::SourceMap;
 use crate::engine::{Decision, Guidance};
 use php_ast::{
-    BinaryOp, Expr, ExprKind, Span, Stmt, StmtKind,
+    BinaryOp, Block, BuiltinType, Expr, ExprKind, Span, Stmt, StmtKind, TypeHint, TypeHintKind,
     resolve::{NameContext, NameResolver, ResolvedName, SpecialClass},
 };
+
+enum Kind {
+    LoopGuard,
+    EarlyReturn,
+    RedundantElse(&'static str),
+}
 
 pub(super) struct Candidate {
     keyword: Span,
     body: Span,
-    exit: Option<&'static str>,
+    kind: Kind,
 }
 
 pub(super) fn redundant_else(stmt: &Stmt<'_, '_>) -> Option<Candidate> {
@@ -39,16 +45,37 @@ pub(super) fn redundant_else(stmt: &Stmt<'_, '_>) -> Option<Candidate> {
     Some(Candidate {
         keyword: branch.else_kw_span?,
         body: otherwise.span,
-        exit: Some(exit),
+        kind: Kind::RedundantElse(exit),
     })
 }
 
-// Only a direct final if can skip to the next iteration without bypassing
-// later statements. Count decisions in its body, never its condition.
+pub(super) fn early_return(
+    block: &Block<'_, '_>,
+    return_type: Option<&TypeHint<'_, '_>>,
+    by_ref: bool,
+) -> Option<Candidate> {
+    // Even nullable and mixed return types forbid a bare return in PHP.
+    if by_ref
+        || !matches!(
+            return_type.map(|t| &t.kind),
+            None | Some(TypeHintKind::Keyword(BuiltinType::Void, _))
+        )
+    {
+        return None;
+    }
+    tail_guard(block, Kind::EarlyReturn)
+}
+
 pub(super) fn loop_guard(body: &Stmt<'_, '_>) -> Option<Candidate> {
     let StmtKind::Block(block) = &body.kind else {
         return None;
     };
+    tail_guard(block, Kind::LoopGuard)
+}
+
+// Only the final statement can skip to the end of this loop or callable.
+// Count decisions in its body, never its condition.
+fn tail_guard(block: &Block<'_, '_>, kind: Kind) -> Option<Candidate> {
     let tail = block.stmts.last()?;
     let StmtKind::If(branch) = &tail.kind else {
         return None;
@@ -59,7 +86,7 @@ pub(super) fn loop_guard(body: &Stmt<'_, '_>) -> Option<Candidate> {
     Some(Candidate {
         keyword: tail.span,
         body: branch.then_branch.span,
-        exit: None,
+        kind,
     })
 }
 
@@ -86,7 +113,7 @@ pub(super) fn best_guidance(
             let count =
                 nested.partition_point(|&p| p < end) - nested.partition_point(|&p| p < start);
             // Removing an else also removes the keyword's own point.
-            let points = count + usize::from(candidate.exit.is_some());
+            let points = count + usize::from(matches!(candidate.kind, Kind::RedundantElse(_)));
             (points > 0).then_some((points, candidate, count))
         })
         .max_by_key(|(points, candidate, _)| {
@@ -95,14 +122,19 @@ pub(super) fn best_guidance(
     let (line, column) = map
         .offset_to_line_col(candidate.keyword.start)
         .to_one_based();
-    Some(match candidate.exit {
-        Some(exit) => Guidance::RedundantElse {
+    Some(match candidate.kind {
+        Kind::RedundantElse(exit) => Guidance::RedundantElse {
             line,
             column,
             exit,
             nested_decisions,
         },
-        None => Guidance::LoopGuard {
+        Kind::EarlyReturn => Guidance::EarlyReturn {
+            line,
+            column,
+            nested_decisions,
+        },
+        Kind::LoopGuard => Guidance::LoopGuard {
             line,
             column,
             nested_decisions,

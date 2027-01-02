@@ -261,6 +261,21 @@ impl Branches<'_> {
         ControlFlow::Continue(())
     }
 
+    fn callable_body(
+        &mut self,
+        body: &php_ast::Block<'_, '_>,
+        return_type: Option<&php_ast::TypeHint<'_, '_>>,
+        by_ref: bool,
+    ) -> Walk {
+        if self.config.max_cognitive_complexity.is_some()
+            && let Some(function) = &mut self.current
+            && let Some(candidate) = cognitive::early_return(body, return_type, by_ref)
+        {
+            function.guard_candidates.push(candidate);
+        }
+        self.visit_block(body)
+    }
+
     fn method(&mut self, method: &MethodDecl<'_, '_>) -> Walk {
         let Some(body) = method.body else {
             return ControlFlow::Continue(());
@@ -279,7 +294,7 @@ impl Branches<'_> {
                         .params
                         .iter()
                         .all(|p| !p.modifiers.is_empty() && !p.by_ref && p.hooks.is_empty());
-                v.visit_block(body)
+                v.callable_body(body, method.return_type.as_ref(), method.by_ref)
             },
         )
     }
@@ -441,7 +456,7 @@ impl Branches<'_> {
                     f.body.span,
                     f.params.len(),
                     None,
-                    |v| v.visit_block(f.body),
+                    |v| v.callable_body(f.body, f.return_type.as_ref(), f.by_ref),
                 );
             }
             ExprKind::ArrowFunction(f) => {
@@ -516,7 +531,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
                     f.body.span,
                     f.params.len(),
                     Some(Target::Function(super::qualified(name, &self.names))),
-                    |v| v.visit_block(f.body),
+                    |v| v.callable_body(f.body, f.return_type.as_ref(), f.by_ref),
                 );
             }
             StmtKind::If(branch) => {
