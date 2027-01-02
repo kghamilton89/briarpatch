@@ -381,6 +381,14 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Scan {
             ExprKind::Throw(_) => self.transfer(Flow::Throw),
             ExprKind::Exit(_) => self.transfer(Flow::Exit),
             ExprKind::Yield(_) => self.transfer(Flow::Yield),
+            // These can observe or replace locals without a variable node,
+            // including after the selected statements.
+            ExprKind::FunctionCall(call)
+                if matches!(&unwrapped(call.name).kind, ExprKind::Name(name)
+                    if ["compact", "extract", "get_defined_vars"].iter().any(|s| name.join_parts().eq_ignore_ascii_case(s))) =>
+            {
+                self.result.unknown.insert(Unknown::DynamicScope);
+            }
             ExprKind::FunctionCall(_)
             | ExprKind::StaticMethodCall(_)
             | ExprKind::StaticMethodCallDynamic(_)
