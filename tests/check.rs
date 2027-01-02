@@ -1200,6 +1200,9 @@ fn overview_bounds_the_shortlist_and_retains_all_evidence() {
     );
     assert!(groups[110]["findings"].is_array());
     assert!(groups[111]["review"].is_number());
+    let filtered = p.local_json(&["--rule", "function"], 0);
+    assert_eq!(filtered["priorities"].as_array().unwrap().len(), 111);
+    assert_eq!(filtered["review"]["findings"], j["review"]["findings"]);
     let render = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
     let first = render(&[]);
     assert!(first.contains("5 of 222 groups") && first.contains("217 more groups"));
@@ -1221,6 +1224,64 @@ fn overview_bounds_the_shortlist_and_retains_all_evidence() {
     p.write("broken.php", "<?php if (");
     assert!(!p.local(&["--quiet"], 2).stderr.is_empty());
     assert_eq!(p.local_json(&[], 2)["priorities"], serde_json::json!([]));
+}
+
+#[test]
+fn focused_json_keeps_ranked_groups_and_project_context() {
+    let p = Project::new("focused-json");
+    p.write(
+        "briarpatch.toml",
+        "max_parameters=1\nmax_cognitive_complexity=1",
+    );
+    p.write("a.php", "<?php function first($a,$b) {}");
+    p.write(
+        "b.php",
+        "<?php function second($a,$b,$c) { if ($a) { if ($b) run(); } }",
+    );
+    let full = p.local_json(&[], 0);
+    assert!(full.get("selection").is_none());
+    let top = p.local_json(&["--top", "1"], 0);
+    assert_eq!(top, p.local_json(&["--top", "1"], 0));
+    assert_eq!(
+        top["selection"],
+        serde_json::json!({
+            "path":null,"rule":null,"top":1,"matching_groups":4,
+            "total_findings":3,"total_review_findings":2
+        })
+    );
+    assert_eq!(top["priorities"].as_array().unwrap().len(), 1);
+    assert_eq!(top["findings"].as_array().unwrap().len(), 2);
+    assert_eq!(top["findings"][0], full["findings"][1]);
+    assert_eq!(top["findings"][1], full["findings"][2]);
+    assert_eq!(top["start_here"], top["priorities"][0]["findings"][0]);
+    assert_eq!(top["review"]["findings"], serde_json::json!([]));
+    assert_eq!(top["review"]["coverage"], full["review"]["coverage"]);
+    assert_eq!(top["review"]["uncertain"], full["review"]["uncertain"]);
+    assert_eq!(top["parsed"], 2);
+
+    let one = p.local_json(
+        &["--path", "./b.php", "--rule", "function", "--top", "1"],
+        0,
+    );
+    assert_eq!(one["selection"]["path"], "b.php");
+    assert_eq!(one["selection"]["rule"], "function");
+    assert_eq!(one["selection"]["matching_groups"], 1);
+    assert_eq!(one["priorities"], serde_json::json!([{"review":0}]));
+    assert_eq!(one["review"]["findings"][0], full["review"]["findings"][1]);
+    assert!(one["start_here"].is_null());
+    assert_eq!(one["findings"], serde_json::json!([]));
+
+    let empty = p.local_json(&["--path", "missing.php"], 0);
+    assert_eq!(empty["selection"]["total_findings"], 3);
+    assert_eq!(empty["selection"]["matching_groups"], 0);
+    assert_eq!(empty["priorities"], serde_json::json!([]));
+    assert_eq!(empty["findings"], serde_json::json!([]));
+    p.write("broken.php", "<?php if (");
+    let broken = p.local_json(&["--path", "a.php"], 2);
+    assert_eq!(broken["status"], "incomplete");
+    assert_eq!(broken["errors"][0]["path"], "broken.php");
+    assert_eq!(broken["priorities"], serde_json::json!([]));
+    assert_eq!(broken["findings"], serde_json::json!([]));
 }
 
 #[test]
@@ -1255,6 +1316,10 @@ fn preview_config_and_explain_without_project_writes() {
         &["--path", "../src"],
         &["--quiet", "--verbose"],
         &["--all", "--format", "json"],
+        &["--format", "json", "--quiet"],
+        &["--format", "json", "--verbose"],
+        &["--similar", "--top", "1", "--format", "json"],
+        &["--format", "json", "--similar", "--path", "src"],
     ] {
         assert!(!p.local(args, 2).stderr.is_empty());
     }
@@ -1307,6 +1372,13 @@ fn missing_references_lead_and_a_clean_rerun_explains_scope() {
         serde_json::json!([{"review":0},{"findings":[0]},{"review":1}])
     );
     assert_eq!(result["start_here"], 0);
+    let first = p.local_json(&["--top", "1"], 0);
+    assert!(first["start_here"].is_null());
+    assert_eq!(first["priorities"], serde_json::json!([{"review":0}]));
+    assert_eq!(first["findings"], serde_json::json!([]));
+    let mixed = p.local_json(&["--top", "2"], 0);
+    assert_eq!(mixed["start_here"], 0);
+    assert_eq!(mixed["review"]["findings"].as_array().unwrap().len(), 1);
     p.write(
         "a.php",
         "<?php class Cart { public static function price() {} } Cart::price();",
@@ -3563,6 +3635,25 @@ function rules() {{ return [1,2,3,4,5,6,7,8]; }} function {name}($x) {{
         copies[link["other_copy"].as_u64().unwrap() as usize]["path"],
         "create.php"
     );
+    let focused = p.local_json(
+        &["--path", "update.php", "--rule", "cognitive-complexity"],
+        0,
+    );
+    let selected = &focused["priorities"][0];
+    let related = &selected["related_duplication"];
+    let item = |id: &serde_json::Value| &focused["findings"][id.as_u64().unwrap() as usize];
+    assert_eq!(focused["findings"].as_array().unwrap().len(), 3);
+    assert_eq!(item(&focused["start_here"])["symbol"], "update");
+    assert_eq!(
+        item(&selected["findings"][0])["rule"],
+        "cognitive-complexity"
+    );
+    assert_eq!(item(&related["other_finding"])["symbol"], "create");
+    assert_eq!(item(&related["finding"])["evidence"], *copies);
+    assert_eq!(related["other_copy"], link["other_copy"]);
+    let both = p.local_json(&["--rule", "cognitive-complexity"], 0);
+    assert_eq!(both["priorities"].as_array().unwrap().len(), 2);
+    assert_eq!(both["findings"].as_array().unwrap().len(), 3);
     let text = String::from_utf8(p.local(&["--path", "update.php", "--all"], 0).stdout).unwrap();
     assert!(
         text.contains("Shared code with create  create.php:3"),
@@ -3992,6 +4083,9 @@ fn overview_groups_exact_shared_blocks_without_changing_checks() {
     assert_eq!(common["evidence"][8]["path"], "f8.php");
     assert_eq!(common["evidence"][8]["line"], 2);
     assert_eq!(common["score"], 19);
+    let selected = p.local_json(&["--path", "f8.php"], 0);
+    assert_eq!(selected["findings"], raw["findings"]);
+    assert_eq!(selected["priorities"][0]["shared_block"]["primary_copy"], 8);
     let text = String::from_utf8(p.local(&["--path", "f8.php", "--verbose"], 0).stdout).unwrap();
     assert!(
         text.contains("9 copies  f8.php:2") && text.contains("19 shared tokens"),

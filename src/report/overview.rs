@@ -26,7 +26,9 @@ struct Overview<'a> {
     settings: Option<&'a Config>,
     start_here: Option<usize>,
     priorities: Vec<Group<'a>>,
-    findings: &'a [Violation],
+    findings: Vec<&'a Violation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection: Option<selection::Selection<'a>>,
     exceptions: &'a [super::exceptions::Review],
     review: ReviewJson<'a>,
     parsed: usize,
@@ -38,6 +40,7 @@ struct Overview<'a> {
 
 mod rank;
 mod related;
+mod selection;
 mod usage;
 use rank::{Group, location, note, rank};
 
@@ -188,12 +191,23 @@ impl Report {
             Err(error) => (Self::config_error(error), None, "invalid"),
         };
         let complete = report.errors.is_empty();
-        let review = report.review_json(false)?;
-        let priorities = if let Some(config) = settings.as_ref().filter(|_| complete) {
+        let mut review = report.review_json(false)?;
+        let mut priorities = if let Some(config) = settings.as_ref().filter(|_| complete) {
             rank(&report, &review, options, config)
         } else {
             Vec::new()
         };
+        let mut findings = report.findings.iter().collect();
+        let selection = (options.json
+            && (options.top.is_some() || options.path.is_some() || options.rule.is_some()))
+        .then(|| {
+            selection::focus(
+                options,
+                &mut priorities,
+                &mut findings,
+                &mut review.findings,
+            )
+        });
         let overview = Overview {
             schema_version: 1,
             kind: "overview",
@@ -211,7 +225,8 @@ impl Report {
                 _ => None,
             }),
             priorities,
-            findings: &report.findings,
+            findings,
+            selection,
             exceptions: &report.exceptions,
             review,
         };
@@ -324,7 +339,7 @@ impl Overview<'_> {
     ) -> io::Result<()> {
         let command = crate::command_hint(root);
         let f = match &self.priorities[0] {
-            Group::Findings { findings, .. } => &self.findings[findings[0]],
+            Group::Findings { findings, .. } => self.findings[findings[0]],
             Group::Review { review } => {
                 let rule = note(&self.review.findings[*review]).rule;
                 return writeln!(out, "      Explain  {command} explain {rule}");
@@ -503,7 +518,7 @@ impl Overview<'_> {
                     } => 'group: {
                         let (f, selected) = match shared_block {
                             Some(shared) => (shared.block, shared.primary_copy),
-                            None => (&self.findings[ids[0]], *primary_copy),
+                            None => (self.findings[ids[0]], *primary_copy),
                         };
                         let (path, line) = location(f, selected);
                         let name = display_name(f);
@@ -530,7 +545,7 @@ impl Overview<'_> {
                         let scores = ids
                             .iter()
                             .map(|&j| {
-                                let f = &self.findings[j];
+                                let f = self.findings[j];
                                 let hint = if f.rule == "cognitive-complexity" {
                                     cognitive_priority.map_or("", rank::Priority::label)
                                 } else {
@@ -557,7 +572,7 @@ impl Overview<'_> {
                             && let Detail::Copy { path, line, .. } =
                                 &self.findings[link.finding].evidence[link.other_copy]
                         {
-                            let other = &self.findings[link.other_finding];
+                            let other = self.findings[link.other_finding];
                             writeln!(
                                 out,
                                 "      ↳ Shared code with {}  {}:{line}",
@@ -579,7 +594,7 @@ impl Overview<'_> {
                         if options.verbose {
                             if let Some(cognitive) = ids
                                 .iter()
-                                .map(|&i| &self.findings[i])
+                                .map(|&i| self.findings[i])
                                 .find(|f| f.rule == "cognitive-complexity")
                             {
                                 cognitive_breakdown(cognitive, out)?;
