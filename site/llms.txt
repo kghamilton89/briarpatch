@@ -1,49 +1,65 @@
 # Briarpatch
 
-Local, offline PHP code health analysis. Run in the PHP project root.
-Prefer vendor/bin/briarpatch when installed through Composer. Check its version and help before choosing a command.
+Local, offline PHP code health analysis. Work from the PHP project root.
+For Composer installs, use `vendor/bin/briarpatch` in place of `briarpatch`
+throughout. On Windows use `vendor\bin\briarpatch.bat`.
 
 - [First run and installation](https://briarpatch.dev/docs/)
+- [Agent workflows](https://briarpatch.dev/docs/agents/)
 - [CLI and JSON contracts](https://briarpatch.dev/docs/reference/)
 - [Limits, baselines and exceptions](https://briarpatch.dev/docs/ci/)
 - [Known limitations](https://briarpatch.dev/docs/symbols/)
 
-If Briarpatch is missing and dependency changes are authorized, install from
-Packagist with `composer require --dev briarpatch/briarpatch:@beta` and run
-`vendor/bin/briarpatch --format json`. For read-only requests, leave project
-dependencies unchanged. See https://briarpatch.dev/docs/composer/ for requirements.
+If Briarpatch is missing and dependency changes are authorized, follow the
+[Composer guide](https://briarpatch.dev/docs/composer/) and run
+`composer require --dev briarpatch/briarpatch:@beta`. Check the installed
+`briarpatch --version` and `briarpatch --help` before choosing a command.
 
 ## Read-only review
 
-With beta.4 or later, run `briarpatch --format json`.
-Read both `findings` and `review.findings`. Report file counts, disabled rules,
-whether limits are suggested or project-defined, and uncertain declarations.
-When present, use `review.coverage` to distinguish reviewed functions and
-private methods from `unreviewed` types and methods. Missing or null coverage
-is unknown. Zero candidates cannot establish that all code is used.
-Report requested `settings.exclude` paths and actual `review.excluded` matches
-when present. Excluded files cannot supply callers or declarations. Keep
-the requested scope on errors unless the user approves narrowing it.
-Read the first five `priorities`. Resolve each group's `findings` indexes into
-`findings` or its `review` index into `review.findings`. Index zero is valid.
-For a duplicate with `primary_copy`, start at that index in the finding's
-`evidence` array. The optional group `source` label explains reading order.
-Inspect source before recommending changes. Use `briarpatch explain <rule>`
-for scoring context. If priorities are absent, `start_here` refers only to
-the first suggested health or duplication finding.
-See [agent and editor workflows](https://briarpatch.dev/docs/agents/).
+Leave dependencies, source, settings and baselines unchanged. Avoid report
+files, shell redirection, init, baseline, defer and config upgrade --apply.
+
+For beta.4 or later, choose one overview command.
+
+- For triage, if the overview usage line containing `--format json` also
+  lists `--top N`, run `briarpatch --format json --top 5`.
+- Otherwise, or for an exhaustive review, run `briarpatch --format json`.
 
 With beta.3, run `briarpatch review . --format json` and, if configured,
 `briarpatch check . --report-only --format json`. Without briarpatch.toml,
 say that function health and duplication were not checked.
 
-Exit 2 or incomplete status means analysis failed. Never call it a clean run.
-Keep potential removals advisory and verify callers. Do not write a policy,
-baseline, hooks or edits as part of a read-only request.
+Check exit status and report status first. Exit 2 or incomplete status
+means analysis failed. Preserve scope on errors unless the user approves
+narrowing it. A complete overview can exit 0 with findings.
+
+In an overview, start with the first five `priorities`. Each group
+indexes `findings` or uses a `review` index
+into `review.findings`. Index zero is valid. When `selection` is present,
+report the filters and matching group count. Linked evidence can fall
+outside the selection. An empty selection does not clear the project.
+For shared duplicates, start with `shared_block` and its own evidence.
+Use `primary_copy` when present. Follow `related_duplication` to inspect
+the other implementation. Count a linked duplicate only once. Use
+`briarpatch explain <rule>` for scoring context.
+
+Report file counts, disabled rules, suggested or configured limits,
+uncertainty and exclusions (`settings.exclude` and `review.excluded`).
+Excluded files cannot supply callers. Read `review.coverage` for reviewed
+and unreviewed declarations. Missing or null coverage is unknown.
+Zero candidates cannot establish that all code is used. Inspect the
+source and verify callers before suggesting removal.
 
 ## Reviewing changes
 
-Where supported, `briarpatch audit --base REVISION --format json` compares
-function scores against a local Git commit. Report the resolved commit.
-Use the team's configured baseline with `briarpatch check --baseline --format json`
-when requested. Exit 1 indicates violations. Never regenerate a baseline to pass.
+With beta.4 or later, run `briarpatch audit --base REVISION --format json`
+against the intended local Git commit. Report `audit.base`. Read `findings`
+even when `audit.improvements` shows decreases. When present, `resolved`
+indicates whether the score now meets its limit. Investigate unmatched
+findings and `baseline.stale` before claiming a fix. Run behaviour tests
+when authorized. Audit excludes duplication and advisory review.
+
+When requested, use `briarpatch check --baseline --format json` with the
+team's saved baseline. Exit 1 indicates violations in an audit or enforced
+check. Never regenerate a baseline to pass.

@@ -17,12 +17,24 @@ require beta.4 or later. Run from your PHP project root.
 The overview ignores saved baselines so you can see existing work. A present
 configuration replaces the suggested limits. Omitted rules stay disabled
 and an invalid file stops the scan. Use `briarpatch init` to create the
-suggested configuration. Only `init` and `baseline` create project files.
+suggested configuration.
 
 ```sh
 briarpatch
 briarpatch --format json
 ```
+
+The overview reads the project without saving changes. For a read-only
+review, print results to the terminal. Shell redirection with `>` can
+overwrite an existing file.
+
+| Command | Files written |
+| --- | --- |
+| `init` | Creates `briarpatch.toml`. Preview with `--dry-run`. |
+| `baseline` | Creates `briarpatch.baseline.json`. |
+| `review --json-report FILE` | Creates a new report and refuses to overwrite an existing one. |
+| `defer` (development builds after beta.4) | Creates or edits `briarpatch.toml`. Preview with `--dry-run`. |
+| `config upgrade --apply` (development builds after beta.4) | Updates `briarpatch.toml`. Omit `--apply` to preview. |
 
 ### Work through a large project
 
@@ -1088,6 +1100,10 @@ resolve. It does not measure unused classes or require application changes.
 Keep possible callers in scope when investigating.
 
 ### Give a review to a coding agent
+
+For complexity, duplication and advisory findings together, use the
+[overview](#read-the-overview) with beta.4 or later. The `review` command
+below covers missing references and potential removals only.
 
 **Requires beta.3 or later.** Run from the project root. Add `--with-vendor`
 if you have installed Composer dependencies.
