@@ -260,6 +260,11 @@ pub struct Hotspot {
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Guidance {
+    EarlyReturn {
+        line: u32,
+        column: u32,
+        nested_decisions: usize,
+    },
     LoopGuard {
         line: u32,
         column: u32,

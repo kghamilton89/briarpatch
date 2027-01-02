@@ -103,6 +103,15 @@ fn cognitive_breakdown(finding: &Violation, out: &mut impl Write) -> io::Result<
         )?;
     }
     match finding.guidance.as_deref() {
+        Some(Guidance::EarlyReturn {
+            line,
+            column,
+            nested_decisions,
+        }) => writeln!(
+            out,
+            "      Try  {line}:{column} · Invert the if and return early to move {nested_decisions} decision{} up one level.",
+            plural(*nested_decisions as u64)
+        )?,
         Some(Guidance::LoopGuard {
             line,
             column,

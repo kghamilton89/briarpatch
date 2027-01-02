@@ -4670,3 +4670,101 @@ function handle() {
     assert_eq!(group["loop_guard"]["line"], 3);
     assert!(group.get("redundant_else").is_none());
 }
+
+#[test]
+fn early_return_flattens_only_the_final_if_body() {
+    let p = Project::new("early-return");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    let source = r"<?php
+class Handler {
+    function run(): void {
+        if (ready()) {
+            while (waiting()) pause();
+            if (safe() && active()) work();
+            register(function () { if (x()) work(); });
+        }
+    }
+}";
+    p.write("a.php", source);
+    let j = p.local_json(&[], 0);
+    assert_eq!(
+        j["priorities"][0]["early_return"],
+        serde_json::json!({
+            "line":4,"column":9,"nested_decisions":2
+        })
+    );
+    assert_eq!(p.json(1)["findings"], j["findings"]);
+    let text = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
+    // if +1, while +2, inner if +2, && +1.
+    let before = text(&["--verbose"]);
+    assert!(before.contains("Cognitive score  6 ="));
+    assert!(
+        before.contains(
+            "Try  4:9 · Invert the if and return early to move 2 decisions up one level."
+        )
+    );
+    assert!(!text(&[]).contains("return early"));
+    p.write(
+        "a.php",
+        &source
+            .replace("if (ready()) {", "if (!ready()) return;")
+            .replace("        }\n    }", "    }"),
+    );
+    let after = text(&["--verbose"]);
+    assert!(after.contains("Cognitive score  4 ="));
+    assert!(!after.contains("return early"));
+}
+
+#[test]
+fn early_return_belongs_to_the_callable_that_can_fall_through() {
+    let p = Project::new("return-closure");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function outer(): int {
+    if (ok()) {
+        register(function () {
+            if (a()) { if (b()) work(); }
+        });
+    }
+    return 1;
+}
+function other() {
+    if (ready()) { while (waiting()) pause(); }
+}",
+    );
+    let j = p.local_json(&[], 0);
+    let mut lines: Vec<_> = j["priorities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|g| g["early_return"]["line"].as_u64())
+        .collect();
+    lines.sort();
+    assert_eq!(lines, [5, 11]);
+}
+
+#[test]
+fn early_return_skips_value_contracts_and_nonterminal_conditions() {
+    let p = Project::new("skip-early-return");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function typed(): ?int { if (a()) { if (b()) return 1; } }
+function neverReturns(): never { if (a()) { if (b()) throw new Exception(); } }
+function mixedValue(): mixed { if (a()) { if (b()) return 1; } }
+function &reference() { if (a()) { if (b()) work(); } }
+function fallback() { if (a()) { if (b()) work(); } return false; }
+function chain() { if (a()) { if (b()) work(); } elseif (c()) work(); }
+function alternate() { if (a()) { if (b()) work(); } else work(); }
+function nested() { while (a()) { if (b()) { if (c()) work(); } } }
+function callback() { if (a() ? b() : c()) { register(function () { if (d()) work(); }); } }
+function flat() { if (a()) { work(b() && c()); } }",
+    );
+    let j = p.local_json(&[], 0);
+    let groups = j["priorities"].as_array().unwrap();
+    assert!(groups.iter().all(|g| g.get("early_return").is_none()));
+    assert!(groups.iter().any(|g| g.get("loop_guard").is_some()));
+}

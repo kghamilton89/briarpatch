@@ -87,6 +87,43 @@ foreach ($items as $item) {       // +1
 Only decisions with nesting points in the body count. The condition and
 nested callbacks are excluded. If none qualify, the loop hint stays hidden.
 
+### Return early
+
+When a function ends with a conditional block, an early return can make the
+main path easier to follow. This example scores three points.
+
+```php
+function publish($post): void {
+    if ($post->ready) {          // +1
+        if ($post->public) {     // +2
+            notify($post);
+        }
+        archive($post);
+    }
+}
+```
+
+Return immediately when the post is not ready. The second check now costs
+one point, so the function scores two.
+
+```php
+function publish($post): void {
+    if (!$post->ready) {         // +1
+        return;
+    }
+    if ($post->public) {         // +1
+        notify($post);
+    }
+    archive($post);
+}
+```
+
+The verbose overview suggests this only for functions, methods and closures with a
+`void` return type or no declared return type. It skips callables returning
+by reference. The `if` must be the final statement directly inside the
+callable, with no `else` or `elseif`. At least one decision in its body
+must lose a level of nesting. Decisions inside callbacks count separately.
+
 ### Remove an unnecessary else
 
 When the first branch ends with a direct `return` or `throw`, execution
