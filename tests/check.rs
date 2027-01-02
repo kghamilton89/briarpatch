@@ -1694,6 +1694,58 @@ fn overview_prioritises_nested_logic_over_flat_path_counts_without_changing_scor
 }
 
 #[test]
+fn overview_json_is_repeatable_across_processes_and_file_creation_orders() {
+    let first = Project::new("overview-first");
+    let second = Project::new("overview-second");
+    let populate = |project: &Project, names: [&str; 3]| {
+        project.write(
+            "briarpatch.toml",
+            "max_cognitive_complexity=1\nmax_cyclomatic_complexity=1\nmax_duplicate_tokens=12",
+        );
+        for name in names {
+            project.write(
+                &format!("{name}.php"),
+                &format!(
+                    "<?php function {name}($a, $b) {{
+    if ($a) {{
+        if ($b) save($a, $b);
+    }}
+}}"
+                ),
+            );
+        }
+    };
+    populate(&first, ["alpha", "bravo", "gamma"]);
+    populate(&second, ["gamma", "bravo", "alpha"]);
+
+    // Compare the wire output before JSON parsing can hide changes in key order.
+    let scan = |p: &Project| String::from_utf8(p.local(&["--format", "json"], 0).stdout).unwrap();
+    let output = scan(&first);
+    assert_eq!(output, scan(&first));
+    assert_eq!(output, scan(&second));
+
+    // Guard against a consistently empty report or a stable but incorrect tie break.
+    let report: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let findings = &report["findings"];
+    let groups = &report["priorities"];
+    for (rank, path) in ["alpha.php", "bravo.php", "gamma.php"].iter().enumerate() {
+        let index = groups[rank]["findings"][0].as_u64().unwrap() as usize;
+        assert_eq!(findings[index]["path"], *path);
+        assert_eq!(findings[index]["rule"], "cognitive-complexity");
+        assert_eq!(findings[index]["evidence"][1]["line"], 3);
+        assert_eq!(findings[index]["evidence"][1]["points"], 2);
+    }
+    let duplicate = findings
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule"] == "duplication")
+        .unwrap();
+    assert_eq!(duplicate["evidence"].as_array().unwrap().len(), 3);
+    assert_eq!(report["review"]["findings"].as_array().unwrap().len(), 3);
+}
+
+#[test]
 fn ranking_rewards_independent_findings_and_retains_source_order_for_ties() {
     let p = Project::new("priority-ties");
     p.write(
