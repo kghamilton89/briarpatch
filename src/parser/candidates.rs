@@ -1,13 +1,14 @@
 //! Test-only discovery for a callable already flagged for cognitive complexity.
-//! Ranges are evidence for review. In particular, argument evaluation, name
-//! resolution and effects of calls must be checked before proposing a rewrite.
+//! Only expose projections that pass the conservative extraction checks.
+//! This remains evidence for review, not a proof of equivalent behavior.
 use super::{
     SourceMap,
     dependencies::{self, Unknown},
 };
 use crate::engine::{Decision, Location};
 use php_ast::{
-    ArgKind, AssignOp, Block, Expr, ExprKind, Name, Param, Stmt, StmtKind, UnaryPrefixOp,
+    ArgKind, AssignOp, Block, Expr, ExprKind, Param, Stmt, StmtKind, UnaryPrefixOp,
+    resolve::NameResolver,
     visitor::{self, Visitor},
 };
 use std::{
@@ -20,7 +21,8 @@ pub(super) struct Candidate {
     pub range: Range<Location>,
     pub inputs: BTreeSet<String>,
     pub output: String,
-    pub unresolved_calls: BTreeSet<String>,
+    pub calls: BTreeSet<String>,
+    temporary: Option<String>,
 }
 
 // Each dependency check walks the enclosing body. Bound the work even for
@@ -42,6 +44,21 @@ pub(super) struct Projection {
 }
 
 pub(super) fn discover(
+    body: &Block<'_, '_>,
+    map: &SourceMap,
+    params: &[Param<'_, '_>],
+    by_ref: bool,
+    decisions: &[Decision],
+    names: &NameResolver,
+) -> Result<Vec<Projection>, SearchLimit> {
+    let mut found = projected(body, map, params, by_ref, decisions)?;
+    if !found.is_empty() {
+        safety::screen(&mut found, body, map, params, names);
+    }
+    Ok(found)
+}
+
+fn projected(
     body: &Block<'_, '_>,
     map: &SourceMap,
     params: &[Param<'_, '_>],
@@ -153,7 +170,8 @@ impl Search<'_, '_, '_> {
             range: at(start)..at(end),
             inputs: d.inputs,
             output: output.to_owned(),
-            unresolved_calls: calls,
+            calls,
+            temporary: d.writes.into_iter().find(|name| name != output),
         })
     }
 
@@ -276,10 +294,10 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Calculation {
                     UnaryPrefixOp::PreIncrement | UnaryPrefixOp::PreDecrement
                 ) => {}
             ExprKind::FunctionCall(call) => {
-                let ExprKind::Name(Name::Simple { value, .. }) = &call.name.kind else {
+                let ExprKind::Name(name) = &call.name.kind else {
                     return ControlFlow::Break(());
                 };
-                self.calls.insert((*value).to_owned());
+                self.calls.insert(name.to_string_repr().into_owned());
                 for arg in call.args.iter() {
                     let ArgKind::Value(value) = &arg.kind else {
                         return ControlFlow::Break(());
@@ -294,4 +312,5 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Calculation {
     }
 }
 
+mod safety;
 mod tests;

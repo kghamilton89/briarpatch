@@ -41,7 +41,7 @@ fn finds_a_local_calculation_without_absorbing_the_loop() {
     assert_eq!(c.range, (3, 9)..(7, 11));
     assert_eq!(c.inputs, BTreeSet::from(["row".into()]));
     assert_eq!(c.output, "result");
-    assert_eq!(c.unresolved_calls, BTreeSet::from(["ord".into()]));
+    assert_eq!(c.calls, BTreeSet::from(["ord".into()]));
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn keeps_shared_or_unrelated_temporaries_in_the_caller() {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].range.start.0, 3);
         assert_eq!(found[0].inputs, BTreeSet::from(["row".into(), "n".into()]));
-        assert!(found[0].unresolved_calls.is_empty());
+        assert!(found[0].calls.is_empty());
     }
 }
 
@@ -88,7 +88,7 @@ fn reports_each_call_for_review_and_maps_original_byte_columns() {
         (1, offset(b"$x"))..(1, offset(b"; return") + 1)
     );
     assert_eq!(
-        found[0].unresolved_calls,
+        found[0].calls,
         BTreeSet::from(["strlen".into(), "substr".into()])
     );
 }
@@ -213,6 +213,14 @@ fn discovery_requires_nesting_that_would_disappear_in_a_helper() {
 }
 
 fn projections(text: &str) -> Vec<Projection> {
+    inspect(text, false)
+}
+
+fn screened(text: &str) -> Vec<Projection> {
+    inspect(text, true)
+}
+
+fn inspect(text: &str, screen: bool) -> Vec<Projection> {
     use crate::{
         engine::{Config, Evidence},
         parser::branches,
@@ -235,18 +243,33 @@ fn projections(text: &str) -> Vec<Projection> {
         None,
     )
     .unwrap_or_else(|e| panic!("{}", e.message));
-    let StmtKind::Function(f) = &parsed.program.stmts[0].kind else {
-        panic!()
-    };
+    let mut names = php_ast::resolve::NameResolver::new();
+    let f = parsed
+        .program
+        .stmts
+        .iter()
+        .find_map(|s| {
+            names.observe_stmt(s);
+            if let StmtKind::Function(f) = &s.kind {
+                Some(f)
+            } else {
+                None
+            }
+        })
+        .unwrap();
     let Evidence::Cognitive(decisions) = &findings[0].evidence else {
         panic!()
     };
     assert!(
-        discover(f.body, &map, &f.params, f.by_ref, &[])
+        discover(f.body, &map, &f.params, f.by_ref, &[], &names)
             .unwrap()
             .is_empty()
     );
-    discover(f.body, &map, &f.params, f.by_ref, decisions).unwrap()
+    if screen {
+        discover(f.body, &map, &f.params, f.by_ref, decisions, &names).unwrap()
+    } else {
+        projected(f.body, &map, &f.params, f.by_ref, decisions).unwrap()
+    }
 }
 
 #[test]
@@ -356,4 +379,116 @@ fn only_surrounding_nesting_changes_with_extraction_depth() {
         assert_eq!(p.saved, 4 * depth as u64);
         assert_eq!(p.helper, 9);
     }
+}
+
+#[test]
+fn function_resolution_requires_an_exact_supported_target() {
+    for (prefix, call, expected) in [
+        ("", "strlen($text)", 1),
+        ("namespace Demo;", "strlen($text)", 0),
+        ("namespace Demo;", r"\StrLen($text)", 1),
+        (
+            "namespace Demo; use function strlen as length;",
+            "length($text)",
+            1,
+        ),
+        (
+            "namespace Demo; use function Other\\change as strlen;",
+            "strlen($text)",
+            0,
+        ),
+        ("", "sort($text)", 0),
+        ("", "strlen($text, 2)", 0),
+        ("", "strlen(string: $text)", 0),
+    ] {
+        let source = format!(
+            "<?php {prefix} function run(string $text, bool $ok) {{
+            if ($ok) {{
+                $result = $ok ? ({call} ? 1 : 2) : 0;
+                return $result;
+            }}
+        }}"
+        );
+        assert_eq!(screened(&source).len(), expected, "{prefix} {call}");
+    }
+}
+
+#[test]
+fn do_not_eagerly_read_an_unavailable_or_mutable_input() {
+    for (signature, prelude, expected) in [
+        ("bool $ok, int $n", "", 1),
+        ("bool $ok", "if ($ok) { $n = 1; }", 0),
+        ("bool $ok, int $n", "$n = other();", 0),
+        ("bool $ok, int $n", "modify($n);", 0),
+        ("bool $ok, mixed $n", "", 0),
+        ("bool $ok, int ...$n", "", 0),
+    ] {
+        let source = format!(
+            "<?php function run({signature}) {{
+            {prelude}
+            if (ready()) {{
+                $result = $ok ? ($n ? 1 : 2) : 0;
+                return $result;
+            }}
+        }}"
+        );
+        assert_eq!(screened(&source).len(), expected, "{signature} {prelude}");
+    }
+}
+
+#[test]
+fn checks_calls_in_the_producer_and_preserves_a_temporary_used_elsewhere() {
+    for (prelude, producer, expected) in [
+        ("", r"\strlen($text)", 1),
+        ("", "change($text)", 0),
+        ("$n = other();", r"\strlen($text)", 0),
+        ("", r"\strlen($text[0])", 0),
+    ] {
+        let source = format!(
+            r"<?php namespace Example;
+            function run(string $text) {{
+                {prelude}
+                if ($text) {{
+                    $n = {producer};
+                    $x = $text ? ($n ? 1 : 2) : 0;
+                    return $x;
+                }}
+            }}"
+        );
+        let raw = projections(&source);
+        assert_eq!(raw.len(), 1);
+        assert_eq!(raw[0].candidate.temporary.as_deref(), Some("n"));
+        assert_eq!(screened(&source).len(), expected, "{prelude} {producer}");
+    }
+}
+
+#[test]
+fn a_later_loop_write_can_change_the_next_iterations_input() {
+    for (update, expected) in [("", 1), ("$text = lookup();", 0), ("update($text);", 0)] {
+        let source = format!(
+            r"<?php function run(string $text, bool $ok) {{
+            while (active()) {{
+                $result = $ok ? (strlen($text) ? 1 : 2) : 0;
+                consume($result);
+                {update}
+            }}
+        }}"
+        );
+        assert_eq!(screened(&source).len(), expected, "{update}");
+    }
+}
+
+#[test]
+fn imported_symbol_table_functions_can_observe_a_removed_temporary() {
+    let source = r"<?php namespace Example;
+        use function compact as gather;
+        function run(string $text) {
+            if ($text) {
+                $n = \strlen($text);
+                $x = $text ? ($n ? 1 : 2) : 0;
+                return [$x, gather('n')];
+            }
+        }";
+    assert_eq!(projections(source).len(), 1);
+    assert!(screened(source).is_empty());
 }
