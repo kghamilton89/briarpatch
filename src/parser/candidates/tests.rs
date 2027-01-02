@@ -194,10 +194,6 @@ fn exceeding_the_budget_never_returns_a_partial_list() {
 
 #[test]
 fn discovery_requires_nesting_that_would_disappear_in_a_helper() {
-    use crate::{
-        engine::{Config, Evidence},
-        parser::branches,
-    };
     let text = r"<?php function run($a,$b) {
         $flat = $a ? ($b ? 1 : 2) : 3;
         try {
@@ -210,6 +206,17 @@ fn discovery_requires_nesting_that_would_disappear_in_a_helper() {
         }
         return $flat;
     }";
+    assert_eq!(find(text.as_bytes()).len(), 3);
+    let found = projections(text);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].candidate.output, "nested");
+}
+
+fn projections(text: &str) -> Vec<Projection> {
+    use crate::{
+        engine::{Config, Evidence},
+        parser::branches,
+    };
     let config: Config = toml::from_str("max_cognitive_complexity = 0").unwrap();
     let mut parser = Parser::new(Analysis::Parse);
     let parsed = parser.context.reparse(text);
@@ -234,13 +241,119 @@ fn discovery_requires_nesting_that_would_disappear_in_a_helper() {
     let Evidence::Cognitive(decisions) = &findings[0].evidence else {
         panic!()
     };
-    assert_eq!(find(text.as_bytes()).len(), 3);
-    let found = discover(f.body, &map, &f.params, f.by_ref, decisions).unwrap();
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].output, "nested");
     assert!(
         discover(f.body, &map, &f.params, f.by_ref, &[])
             .unwrap()
             .is_empty()
     );
+    discover(f.body, &map, &f.params, f.by_ref, decisions).unwrap()
+}
+
+#[test]
+fn skips_a_recursive_call_whose_score_would_change_when_moved() {
+    let source = r"<?php function run($a,$b) {
+        if ($a) {
+            $result = $b ? ($a > 1 ? run($a-1,$b) : 1) : 2;
+            return $result;
+        }
+        return 0;
+    }";
+    assert_eq!(find(source.as_bytes()).len(), 1);
+    assert!(projections(source).is_empty());
+}
+
+fn scores(text: &str) -> Vec<u64> {
+    let config = toml::from_str("max_cognitive_complexity = 0").unwrap();
+    let mut parser = Parser::new(Analysis::Check(&config, None));
+    parser
+        .parse(text.as_bytes())
+        .unwrap_or_else(|e| panic!("{}", e.message))
+        .findings
+        .into_iter()
+        .filter(|f| f.rule == "cognitive-complexity")
+        .map(|f| f.score)
+        .collect()
+}
+
+#[test]
+fn projection_matches_rescoring_a_two_statement_extraction() {
+    let original = r"<?php function run($rows) {
+        if ($rows) {
+            foreach ($rows as $row) {
+                $n = $row[0] ? 1 : 2;
+                $x = match ($row[1]) {
+                    1 => $n && $row[2] || $row[3] ? 3 : 4,
+                    default => $n ? 5 : 6,
+                };
+                consume($x);
+            }
+        }
+    }";
+    let extracted = r"<?php function run($rows) {
+        if ($rows) {
+            foreach ($rows as $row) {
+                $x = compute($row);
+                consume($x);
+            }
+        }
+    }
+    function compute($row) {
+        $n = $row[0] ? 1 : 2;
+        return match ($row[1]) {
+            1 => $n && $row[2] || $row[3] ? 3 : 4,
+            default => $n ? 5 : 6,
+        };
+    }";
+    let found = projections(original);
+    let [p] = found.as_slice() else {
+        panic!("{found:?}")
+    };
+    // Caller keeps if +1 and foreach +2. The helper keeps +1 for each
+    // top-level decision, two nested branches at +2 and two logical runs.
+    assert_eq!((p.before, p.caller, p.helper, p.saved), (19, 3, 8, 8));
+    assert_eq!(scores(original), [p.before]);
+    assert_eq!(scores(extracted), [p.caller, p.helper]);
+}
+
+#[test]
+fn same_line_projections_are_independent_and_use_byte_columns() {
+    let text = r"<?php function run($a,$b) {
+        if ($a) {
+            $x = $a ? ($b ? 1 : 2) : 3; $y = $b ? ($a ? 4 : 5) : 6;
+            return [$x,$y];
+        }
+    }";
+    let found = projections(text);
+    assert_eq!(found.len(), 2);
+    for p in found {
+        assert_eq!((p.before, p.caller, p.helper, p.saved), (11, 6, 3, 2));
+    }
+}
+
+#[test]
+fn only_surrounding_nesting_changes_with_extraction_depth() {
+    // Four branches lose depth. The logical run always contributes one point.
+    let expression = "match ($a) { 1 => $b && ($a ? 1 : 2), default => $a ? ($b ? 3 : 4) : 5 }";
+    for depth in 1..=5 {
+        let caller = |rhs: &str| {
+            format!(
+                "<?php function run($a,$b) {{ {} $x = {rhs}; consume($x); {} }}",
+                "if ($a) {".repeat(depth),
+                "}".repeat(depth)
+            )
+        };
+        let original = caller(expression);
+        let extracted = format!(
+            "{} function compute($a,$b) {{ return {expression}; }}",
+            caller("compute($a,$b)")
+        );
+        let found = projections(&original);
+        let [p] = found.as_slice() else {
+            panic!("{found:?}")
+        };
+        assert_eq!(scores(&original), [p.before]);
+        assert_eq!(scores(&extracted), [p.caller, p.helper]);
+        assert_eq!(p.saved, 4 * depth as u64);
+        assert_eq!(p.helper, 9);
+    }
 }
