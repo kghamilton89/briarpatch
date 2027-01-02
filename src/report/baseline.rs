@@ -113,6 +113,88 @@ pub(super) struct Audit {
     pub base: String,
     pub configuration: &'static str,
     scope: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    improvements: Option<Vec<Improvement>>,
+}
+
+#[derive(Serialize)]
+struct Improvement {
+    path: String,
+    line: u32,
+    column: u32,
+    symbol: String,
+    rule: &'static str,
+    previous_score: u64,
+    score: u64,
+    limit: u32,
+    resolved: bool,
+}
+
+impl Audit {
+    fn collect_improvements(
+        current: &mut [crate::project::Entry],
+        index: &mut Index,
+        counts: &Declarations,
+    ) -> Vec<Improvement> {
+        use crate::project;
+        // Compare only measurements that survived the parser's rule-specific
+        // exclusions. Never infer resolution from a missing violation.
+        let mut improvements = Vec::new();
+        for entry in current {
+            let project::Outcome::Parsed(file) = &mut entry.outcome else {
+                continue;
+            };
+            file.findings.retain(|finding| {
+                let passing = finding.score <= u64::from(finding.limit);
+                let key = (finding.symbol.to_ascii_lowercase(), finding.rule.to_owned());
+                if let Some(saved) = index.get(&key)
+                    && counts.count(&finding.symbol) == 1
+                    && saved.limit == finding.limit
+                    && finding.score < saved.score
+                {
+                    improvements.push(Improvement {
+                        path: project::relative_path(&entry.path),
+                        line: finding.location.0,
+                        column: finding.location.1,
+                        symbol: finding.symbol.clone(),
+                        rule: finding.rule,
+                        previous_score: saved.score,
+                        score: finding.score,
+                        limit: finding.limit,
+                        resolved: passing,
+                    });
+                    if passing {
+                        index.remove(&key);
+                    }
+                }
+                !passing
+            });
+        }
+        improvements
+    }
+
+    pub(super) fn write_improvements(&self, out: &mut impl Write) -> io::Result<()> {
+        for item in self.improvements.iter().flatten() {
+            writeln!(
+                out,
+                "{}:{}:{}: {} {} in {} from {} to {} (limit {})",
+                single_line(&item.path),
+                item.line,
+                item.column,
+                if item.resolved {
+                    "Resolved"
+                } else {
+                    "Improved"
+                },
+                item.rule,
+                single_line(&item.symbol),
+                item.previous_score,
+                item.score,
+                item.limit
+            )?;
+        }
+        Ok(())
+    }
 }
 
 impl Report {
@@ -161,12 +243,17 @@ impl Report {
             }
         }
         let mut counts = Declarations::default();
-        let mut report = Self::from_entries(project::scan(
+        counts
+            .audit_symbols
+            .extend(index.keys().map(|(name, _)| name.clone()));
+        let mut current = project::scan(
             root,
             Analysis::Check(&config, Some(&mut counts)),
             &config.exclude,
             None,
-        ));
+        );
+        let improvements = Audit::collect_improvements(&mut current, &mut index, &counts);
+        let mut report = Self::from_entries(current);
         report.audit = Some(Audit {
             base: commit,
             configuration: if suggested {
@@ -175,6 +262,7 @@ impl Report {
                 "briarpatch.toml"
             },
             scope: "functions",
+            improvements: report.errors.is_empty().then_some(improvements),
         });
         if report.errors.is_empty() {
             report.compare(index, &counts);

@@ -107,6 +107,13 @@ even if both complexity groups link to it.
 
 Return to the original evidence for details. Compare scores with
 `briarpatch audit --base origin/main` when the revision exists locally.
+For a refactor, choose the commit immediately before the work as the base.
+In development builds after beta.4, read
+[`audit.improvements`](reference.md#compare-changes) for lower scores.
+Separate resolved rules from those still over the limit. Check `findings`
+for regressions even when other scores improved. A `previous_score`
+identifies an increase. Investigate unmatched findings and stale entries
+before attributing them to the edit. Discard incomplete comparisons.
 Keep advisory suggestions out of CI enforcement.
 
 Before recommending a split, identify which decisions it would remove or

@@ -25,6 +25,8 @@ use tokens::Dictionary;
 pub struct Declarations {
     names: std::collections::HashMap<String, usize>,
     hints_only: bool,
+    // Only the working side of a Git audit needs passing measurements.
+    pub audit_symbols: std::collections::HashSet<String>,
 }
 
 impl Declarations {

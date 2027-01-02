@@ -550,6 +550,7 @@ impl Report {
                 "Function audit against {} ({} limits). Duplication and advisory review excluded.",
                 audit.base, audit.configuration
             )?;
+            audit.write_improvements(out)?;
         }
         for finding in &self.findings {
             finding.write_text(out)?;
