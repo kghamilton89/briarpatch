@@ -1,5 +1,7 @@
 mod adjacent;
 mod bindings;
+#[cfg(test)]
+pub(super) use bindings::NON_LOCALS;
 mod bound;
 mod callbacks;
 mod classes;
@@ -134,7 +136,9 @@ struct Collector<'a> {
     property_types: HashMap<usize, HashMap<String, String>>,
 }
 
-fn unwrapped<'a, 'arena, 'src>(mut expr: &'a Expr<'arena, 'src>) -> &'a Expr<'arena, 'src> {
+pub(super) fn unwrapped<'a, 'arena, 'src>(
+    mut expr: &'a Expr<'arena, 'src>,
+) -> &'a Expr<'arena, 'src> {
     while let ExprKind::Parenthesized(inner) = &expr.kind {
         expr = inner;
     }

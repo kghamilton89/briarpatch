@@ -1,5 +1,8 @@
 mod branches;
 mod cognitive;
+// Exercise extraction evidence on fixtures before connecting it to reports.
+#[cfg(test)]
+mod dependencies;
 pub mod similar;
 mod source;
 mod tokens;

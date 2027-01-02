@@ -286,7 +286,7 @@ impl Collector<'_> {
     }
 }
 
-const NON_LOCALS: &[&str] = &[
+pub(in crate::parser) const NON_LOCALS: &[&str] = &[
     "this",
     "GLOBALS",
     "_SERVER",
