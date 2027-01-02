@@ -21,7 +21,7 @@ use std::{
 const HELP: &str = "Briarpatch — code health for PHP
 
 Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE] [--verbose | --quiet]
-       briarpatch [--exclude PATH] --format json
+       briarpatch [--exclude PATH] [--top N] [--path PATH] [--rule RULE] --format json
        briarpatch --similar [--path PATH] [--exclude PATH] [--top N | --all] [--verbose]
        briarpatch --similar [--exclude PATH] --format json
        briarpatch explain <rule>
@@ -38,7 +38,8 @@ Usage: briarpatch [--exclude PATH] [--top N | --all] [--path PATH] [--rule RULE]
 
   (no command)       Explore health, duplication and advisory findings without writing files
   --similar          Compare similar named bodies and show differences (experimental)
-  --top N            Show N ranked groups (default 5), or use --all
+  --top N            Show N ranked groups (text defaults to 5, JSON to all)
+  --all              Show every matching group in text output
   --exclude PATH     Skip a project-relative file or directory in overview or init (repeatable)
   --path PATH        Focus on a project-relative file or directory
   --rule RULE        Focus on one rule. Run briarpatch explain for names

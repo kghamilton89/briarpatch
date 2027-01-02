@@ -139,8 +139,17 @@ includes the duplicate group. The `--path` and `--rule` filters select evidence 
 The summary still covers the project. Use `--all` for every matching group,
 `--verbose` for details and `briarpatch explain` for rule names. Use `--quiet`
 alone for errors only. Redirected output is plain text. Set `NO_COLOR` to
-disable terminal colours. JSON always contains all evidence and rejects
-these display options.
+disable terminal colours.
+
+In development builds after beta.4, combine `--top`, `--path` and `--rule`
+with `--format json` for a [focused overview](#read-the-overview).
+JSON includes every matching group unless you set `--top`. The options
+`--all`, `--verbose` and `--quiet` apply only to text.
+
+```sh
+briarpatch --format json --top 5
+briarpatch --format json --path src --rule cognitive-complexity --top 3
+```
 
 In development builds after beta.4, use `briarpatch --verbose --top 1`
 to see the leading finding with its `explain` command. Filtering by path
@@ -207,7 +216,14 @@ the `overview` object includes these fields.
   `settings` lists the limits, with null for disabled rules.
 - `parsed` and `ignored` count files. `callables` counts checked bodies
   and `lines` counts physical source lines in the health scan.
-- `priorities` gives the full reading order. Each group contains either
+- `selection` appears only in focused JSON overviews after beta.4. It records
+  `path`, `rule` and `top` (null when omitted). `matching_groups` counts ranked
+  groups after path and rule filters and before the top limit. `total_findings`
+  and `total_review_findings` count the two original finding arrays before
+  filtering. Scan counts, coverage, uncertainty, exceptions and errors still
+  describe the full scan. An incomplete focused scan returns empty finding
+  arrays and no priorities. Check status before interpreting any counts.
+- `priorities` gives the reading order for the returned groups. Each group contains either
   `{"findings":[1,2]}` pointing into `findings`, or `{"review":0}` pointing into
   `review.findings`. Indexes are zero-based and local to this report. An
   optional `source` label identifies `test`, `generated`, `composer`, `migration`
@@ -250,6 +266,9 @@ the `overview` object includes these fields.
   refer to `findings`. The zero-based `copy` and `other_copy` indexes refer
   to the duplication finding's `evidence`. The link leaves ranking and
   scores unchanged.
+  In a focused overview the linked findings remain available even across
+  path and rule filters. Follow `priorities` to distinguish selected groups
+  from supporting evidence. All indexes refer to this response only.
   For duplicate groups, `primary_copy` is the zero-based index into that
   finding's `evidence` when the selected copy differs from the first one.
   When `shared_block` is present, read its own `score` and `evidence` for
@@ -258,10 +277,11 @@ the `overview` object includes these fields.
   original longer matches, largest first.
   The original evidence always stays in source order. An
   incomplete scan returns no priorities. See [agent and editor workflows](agents.md).
-- `findings` holds all function and duplication evidence. `start_here` is a
+- `findings` holds the returned function and duplication evidence. `start_here` is a
   zero-based index into that array, or null. `exceptions` reports reviewed limits.
 - `review` has the same [advisory JSON](#give-a-review-to-a-coding-agent)
-  as `briarpatch review --format json`. Read both finding arrays. Verify
+  as `briarpatch review --format json`, with `review.findings` limited to
+  selected groups in a focused overview. Read both finding arrays. Verify
   callers before proposing a deletion. Run `review --with-vendor` separately
   when you need installed Composer dependencies.
 

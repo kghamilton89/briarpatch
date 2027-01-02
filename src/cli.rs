@@ -19,6 +19,7 @@ impl<'a> Options<'a> {
         let mut options = Self::default();
         let mut args = args.iter().map(|arg| arg.to_str().unwrap_or_default());
         let mut formatted = false;
+        let mut all = false;
         while let Some(flag) = args.next() {
             match flag {
                 "--format" if !formatted => {
@@ -37,7 +38,10 @@ impl<'a> Options<'a> {
                             .ok_or("Use a positive number, for example --top 20.")?,
                     )
                 }
-                "--all" if options.top.is_none() => options.top = Some(usize::MAX),
+                "--all" if options.top.is_none() => {
+                    all = true;
+                    options.top = Some(usize::MAX);
+                }
                 "--exclude" => {
                     let path = exclusion(args.next())?;
                     if !options.exclude.contains(&path) {
@@ -76,14 +80,11 @@ impl<'a> Options<'a> {
         if options.similar && options.rule.is_some() {
             return Err("Use --similar without --rule. Narrow comparisons with --path.");
         }
-        if options.json
-            && (options.quiet
-                || options.verbose
-                || options.top.is_some()
-                || options.path.is_some()
-                || options.rule.is_some())
-        {
-            return Err("JSON includes all evidence in scope. Omit text display options.");
+        if options.json && (options.quiet || options.verbose || all) {
+            return Err("Omit --quiet, --verbose and --all with JSON.");
+        }
+        if options.json && options.similar && (options.top.is_some() || options.path.is_some()) {
+            return Err("Omit --top and --path with --similar --format json.");
         }
         if options.quiet
             && (options.verbose
