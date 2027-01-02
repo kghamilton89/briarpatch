@@ -1,9 +1,59 @@
 //! PHP-specific recognition for cognitive complexity. The main visitor owns
 //! traversal so the other rules see each expression exactly once.
+use super::SourceMap;
+use crate::engine::{Decision, LoopGuard};
 use php_ast::{
-    BinaryOp, Expr, ExprKind, StmtKind,
+    BinaryOp, Expr, ExprKind, Span, Stmt, StmtKind,
     resolve::{NameContext, NameResolver, ResolvedName, SpecialClass},
 };
+
+// Only a direct final if can skip to the next iteration without bypassing
+// later statements. Count decisions in its body, never its condition.
+pub(super) fn loop_guard(body: &Stmt<'_, '_>) -> Option<(Span, Span)> {
+    let StmtKind::Block(block) = &body.kind else {
+        return None;
+    };
+    let tail = block.stmts.last()?;
+    let StmtKind::If(branch) = &tail.kind else {
+        return None;
+    };
+    if branch.else_branch.is_some() || !branch.elseif_branches.is_empty() {
+        return None;
+    }
+    Some((tail.span, branch.then_branch.span))
+}
+
+pub(super) fn best_loop_guard(
+    map: &SourceMap,
+    candidates: Vec<(Span, Span)>,
+    decisions: &[Decision],
+) -> Option<LoopGuard> {
+    if candidates.is_empty() {
+        return None;
+    }
+    // Decisions are sorted and belong only to this callable. A guard
+    // removes one level from each nested structure in the then body.
+    let nested: Vec<_> = decisions
+        .iter()
+        .filter(|d| d.nesting > 0)
+        .map(|d| d.location)
+        .collect();
+    candidates
+        .into_iter()
+        .filter_map(|(tail, body)| {
+            let start = map.offset_to_line_col(body.start).to_one_based();
+            let end = map.offset_to_line_col(body.end).to_one_based();
+            let nested_decisions =
+                nested.partition_point(|&p| p < end) - nested.partition_point(|&p| p < start);
+            let (line, column) = map.offset_to_line_col(tail.start).to_one_based();
+            (nested_decisions > 0).then_some(LoopGuard {
+                line,
+                column,
+                nested_decisions,
+            })
+        })
+        .max_by_key(|g| (g.nested_decisions, std::cmp::Reverse((g.line, g.column))))
+}
 
 pub(super) fn logical(op: BinaryOp) -> Option<&'static str> {
     match op {

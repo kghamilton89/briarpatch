@@ -54,6 +54,42 @@ loop, so moving this block won’t necessarily save three points.
 Briarpatch skips single decisions and blocks that account for the entire
 score. If two branches split the score evenly, neither gets a hotspot.
 
+### Flatten a loop
+
+The verbose overview can suggest an early `continue` when the last statement
+in a loop block is an `if` without `else` or `elseif`. For example, the
+inner `if` below sits two levels deep.
+
+```php
+foreach ($items as $item) {       // +1
+    if (eligible($item)) {       // +2
+        if (ready($item)) {      // +3
+            process($item);
+        }
+    }
+}
+```
+
+Skip the iteration when the original condition is false. The inner `if`
+moves up one level and the score drops from six to five.
+
+```php
+foreach ($items as $item) {       // +1
+    if (!eligible($item)) {      // +2
+        continue;
+    }
+    if (ready($item)) {          // +2
+        process($item);
+    }
+}
+```
+
+Briarpatch suggests at most one guard per cognitive finding. It picks the
+one that moves the most decisions up a level, breaking ties in source order.
+Only decisions with nesting points in the body count. The condition and
+nested callbacks are excluded. If none qualify, the hint stays hidden.
+Review the change and run your tests before adopting it.
+
 ## What adds points
 
 - **One plus the current depth** for each `if`, loop, ternary (including

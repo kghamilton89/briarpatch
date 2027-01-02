@@ -101,6 +101,16 @@ fn cognitive_breakdown(finding: &Violation, out: &mut impl Write) -> io::Result<
             percentage(h.points)
         )?;
     }
+    if let Some(g) = &finding.loop_guard {
+        writeln!(
+            out,
+            "      Try  {}:{} · Invert the if and continue early to move {} decision{} up one level.",
+            g.line,
+            g.column,
+            g.nested_decisions,
+            plural(g.nested_decisions as u64)
+        )?;
+    }
     if decisions > 3 && nesting > 0 {
         writeln!(out, "      Largest contributions")?;
         for (points, line, column, kind) in largest {
@@ -466,6 +476,7 @@ impl Overview<'_> {
                         findings: ids,
                         shared_block,
                         cognitive_priority,
+                        loop_guard,
                         primary_copy,
                         related_duplication,
                         parameter_usage,
@@ -561,8 +572,13 @@ impl Overview<'_> {
                             ) {
                                 writeln!(
                                     out,
-                                    "      Cognitive complexity reached the review threshold of {}. Check whether a split would simplify the logic.",
-                                    config.cognitive_priority.review
+                                    "      Cognitive complexity reached the review threshold of {}.{}",
+                                    config.cognitive_priority.review,
+                                    if loop_guard.is_some() {
+                                        ""
+                                    } else {
+                                        " Check whether a split would simplify the logic."
+                                    }
                                 )?;
                             } else if ids.len() > 1 {
                                 writeln!(

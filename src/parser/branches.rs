@@ -60,6 +60,7 @@ struct Function {
     // A try group affects physical nesting. Only its catches add cognitive depth.
     cognitive_depth: u32,
     cognitive_points: u64,
+    guard_candidates: Vec<(Span, Span)>,
     blocks: Vec<(&'static str, Span, u64)>,
     recursion_target: Option<Target>,
     depth: u32,
@@ -201,26 +202,33 @@ impl Branches<'_> {
             function.metrics,
             &mut self.findings,
         );
-        // Blocks finish inside out. Two disjoint blocks cannot both hold
-        // a strict majority, so the first match is the innermost one.
         if let Some(finding) = self.findings[first..]
             .iter_mut()
             .find(|f| f.rule == "cognitive-complexity")
-            && let Some((kind, span, points)) = function
+        {
+            if let crate::engine::Evidence::Cognitive(decisions) = &finding.evidence {
+                finding.loop_guard =
+                    cognitive::best_loop_guard(self.map, function.guard_candidates, decisions)
+                        .map(Box::new);
+            }
+            // Blocks finish inside out. Two disjoint blocks cannot both hold
+            // a strict majority, so the first match is the innermost one.
+            if let Some((kind, span, points)) = function
                 .blocks
                 .into_iter()
                 .find(|&(_, _, points)| points > finding.score / 2 && points < finding.score)
-        {
-            let (line, column) = self.map.offset_to_line_col(span.start).to_one_based();
-            let (end_line, end_column) = self.map.offset_to_line_col(span.end).to_one_based();
-            finding.hotspot = Some(Box::new(Hotspot {
-                kind,
-                line,
-                column,
-                end_line,
-                end_column,
-                points,
-            }));
+            {
+                let (line, column) = self.map.offset_to_line_col(span.start).to_one_based();
+                let (end_line, end_column) = self.map.offset_to_line_col(span.end).to_one_based();
+                finding.hotspot = Some(Box::new(Hotspot {
+                    kind,
+                    line,
+                    column,
+                    end_line,
+                    end_column,
+                    points,
+                }));
+            }
         }
         if self.config.max_duplicate_tokens.is_some() {
             if let Some(parent) = &mut self.current {
@@ -468,7 +476,7 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
 
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
         self.names.observe_stmt(stmt);
-        let kind = match &stmt.kind {
+        let (kind, body) = match &stmt.kind {
             StmtKind::Use(_) if self.config.max_duplicate_tokens.is_some() => {
                 self.ranges.separators.push(stmt.span);
                 return ControlFlow::Continue(());
@@ -502,10 +510,10 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
             StmtKind::If(branch) => {
                 return self.control("if", stmt.span, |v| v.conditional(stmt.span, branch));
             }
-            StmtKind::While(_) => "while",
-            StmtKind::DoWhile(_) => "do-while",
-            StmtKind::For(_) => "for",
-            StmtKind::Foreach(_) => "foreach",
+            StmtKind::While(s) => ("while", s.body),
+            StmtKind::DoWhile(s) => ("do-while", s.body),
+            StmtKind::For(s) => ("for", s.body),
+            StmtKind::Foreach(s) => ("foreach", s.body),
             StmtKind::Switch(switch) => {
                 for case in switch.body.cases.iter().filter(|case| case.value.is_some()) {
                     self.path("case", case.span);
@@ -522,6 +530,12 @@ impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
                 return visitor::walk_stmt(self, stmt);
             }
         };
+        if self.config.max_cognitive_complexity.is_some()
+            && let Some(function) = &mut self.current
+            && let Some(candidate) = cognitive::loop_guard(body)
+        {
+            function.guard_candidates.push(candidate);
+        }
         self.path(kind, stmt.span);
         self.control(kind, stmt.span, |v| visitor::walk_stmt(v, stmt))
     }
