@@ -3,6 +3,7 @@
 from hashlib import sha256
 from html import escape
 from pathlib import Path
+import json
 import posixpath
 import re
 import shutil
@@ -174,6 +175,8 @@ def build(output):
     demo.mkdir()
     (demo / "index.html").write_text(Template(read("site/demo.html")).substitute(
         repo=REPO, style=asset("style.css"), demo_style=asset("demo.css"),
+        sources=escape(json.dumps({path.name: read(str(path))
+                                   for path in sorted(Path("examples/demo").glob("*.php"))})),
         script=asset("demo.js"), report=escape(read("site/static/demo.json")),
     ), encoding="utf-8")
     home = Template(read("site/index.html")).substitute(
