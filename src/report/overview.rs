@@ -50,6 +50,51 @@ fn display_name(f: &Violation) -> String {
     }
 }
 
+fn cognitive_breakdown(finding: &Violation, out: &mut impl Write) -> io::Result<()> {
+    // Every recorded decision costs one point plus its nesting surcharge.
+    // Keep only the three largest entries, preserving source order for ties.
+    let mut largest: Vec<(u64, u32, u32, &str)> = Vec::with_capacity(3);
+    let mut nesting = 0u64;
+    for detail in &finding.evidence {
+        let Detail::Decision {
+            line,
+            column,
+            kind,
+            points,
+            nesting: depth,
+        } = *detail
+        else {
+            continue;
+        };
+        nesting += u64::from(depth);
+        let at = largest.partition_point(|&(cost, ..)| cost >= points);
+        if at < 3 {
+            if largest.len() == 3 {
+                largest.pop();
+            }
+            largest.insert(at, (points, line, column, kind));
+        }
+    }
+    let score = finding.score;
+    // A finding always exceeds a nonnegative limit.
+    let percent = (100 * nesting + score / 2) / score;
+    let decisions = finding.evidence.len();
+    let plural = |n: u64| if n == 1 { "" } else { "s" };
+    writeln!(
+        out,
+        "      Cognitive score  {score} = {decisions} decision point{} + {nesting} nesting point{} ({percent}%)",
+        plural(decisions as u64),
+        plural(nesting)
+    )?;
+    if decisions > 3 && nesting > 0 {
+        writeln!(out, "      Largest contributions")?;
+        for (points, line, column, kind) in largest {
+            writeln!(out, "        {line}:{column} {kind} +{points}")?;
+        }
+    }
+    Ok(())
+}
+
 impl Report {
     pub fn overview(root: &Path, options: &Options, out: &mut impl Write) -> io::Result<ExitCode> {
         if options.similar {
@@ -488,6 +533,13 @@ impl Overview<'_> {
                             writeln!(out, "      ↳ {}:{at}", single_line(other))?;
                         }
                         if options.verbose {
+                            if let Some(cognitive) = ids
+                                .iter()
+                                .map(|&i| &self.findings[i])
+                                .find(|f| f.rule == "cognitive-complexity")
+                            {
+                                cognitive_breakdown(cognitive, out)?;
+                            }
                             if matches!(
                                 cognitive_priority,
                                 Some(rank::Priority::Review | rank::Priority::Critical)

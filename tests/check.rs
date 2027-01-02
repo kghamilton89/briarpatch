@@ -443,10 +443,60 @@ function flat($user) { return $user?->name ?? 'guest'; }",
     assert!(report.contains("choose scored 6")); // switch 1, match 2, ternary 3
     assert!(report.contains("Violations: 2"));
 
+    let verbose = String::from_utf8(
+        project
+            .local(&["--rule", "cognitive-complexity", "--verbose"], 0)
+            .stdout,
+    )
+    .unwrap();
+    assert!(
+        verbose.contains("15 = 9 decision points + 6 nesting points (40%)"),
+        "{verbose}"
+    );
+    assert!(verbose.contains("6 = 3 decision points + 3 nesting points (50%)"));
+    // The +3 ties keep source order. The first +2 wins the final place.
+    assert_eq!(verbose.matches("Largest contributions").count(), 1);
+    let top = verbose.split_once("Largest contributions").unwrap().1;
+    assert_eq!(
+        top.lines()
+            .skip(1)
+            .take(3)
+            .map(str::trim)
+            .collect::<Vec<_>>(),
+        ["8:20 while +3", "10:13 if +3", "5:13 if +2"]
+    );
+    assert!(top.contains("catch +2 (1 decision, 1 nesting)"));
+    assert!(!report.contains("decision points"));
+    assert!(!String::from_utf8_lossy(&project.local(&[], 0).stdout).contains("decision points"));
+
     project.write("briarpatch.toml", "max_cognitive_complexity = 15");
     project.check(0);
     project.write("briarpatch.toml", "max_cognitive_complexity = 14");
     project.check(1);
+}
+
+#[test]
+fn verbose_breakdown_rounds_nesting_and_separates_nested_callables() {
+    let p = Project::new("breakdown");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function handle($a) {
+    if ($a) {
+        if ($a->active) { if ($a->ready) { save(); } }
+        $callback = fn ($row) => $row ? 1 : 0;
+    }
+    if (!$a) { return; }
+}",
+    );
+    // Outer decisions cost 1 + 2 + 3 + 1. The arrow starts at depth zero.
+    let text = String::from_utf8(p.local(&["--verbose"], 0).stdout).unwrap();
+    assert!(
+        text.contains("7 = 4 decision points + 3 nesting points (43%)"),
+        "{text}"
+    );
+    assert!(text.contains("1 = 1 decision point + 0 nesting points (0%)"));
 }
 
 #[test]
@@ -3481,6 +3531,11 @@ fn cognitive_priority_changes_navigation_only() {
         "args.php",
         "<?php function many($a,$b,$c,$d,$e,$f,$g,$h) {}",
     );
+    let flat = String::from_utf8(p.local(&["--top", "1", "--verbose"], 0).stdout).unwrap();
+    assert!(flat.contains("40 = 40 decision points + 0 nesting points (0%)"));
+    assert!(!flat.contains("Largest contributions"));
+    let other = p.local(&["--rule", "parameters", "--verbose"], 0);
+    assert!(!String::from_utf8_lossy(&other.stdout).contains("decision points"));
     let before = p.json(1);
     let overview = p.local_json(&[], 0);
     assert_eq!(overview["findings"], before["findings"]);

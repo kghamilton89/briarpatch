@@ -29,6 +29,23 @@ The total is **4**. The loop costs one. The conditional costs two because
 the reader is already inside the loop. The logical sequence adds one at
 any depth. Neither return costs a point.
 
+### Inspect a finding
+
+In development builds after beta.4, run
+`briarpatch --rule cognitive-complexity --verbose --top 1` to see how
+much of the leading score comes from nesting. For example, with
+`max_cognitive_complexity = 3`, the function above shows this breakdown.
+
+```text
+Cognitive score  4 = 3 decision points + 1 nesting point (25%)
+```
+
+Each recorded decision contributes one base point. The percentage is the
+share of the total score added by nesting, rounded to the nearest whole
+percent. If there are more than three decisions and nesting adds points,
+the overview lists the three highest individual contributions first.
+Ties follow source order. The full list below stays in source order.
+
 ## What adds points
 
 - **One plus the current depth** for each `if`, loop, ternary (including
