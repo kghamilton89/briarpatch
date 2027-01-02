@@ -626,7 +626,10 @@ briarpatch parse /path/to/project --list
   A non-UTF-8 file with a NUL byte or without a recognised PHP opening
   tag still makes the scan incomplete.
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
-  and directories named `.git`, `vendor` or `node_modules`. Each skipped
+  and directories named `.git`, `vendor` or `node_modules`. Development builds after beta.4
+  also skip `storage/framework/cache/phpstan` directly under the scan root
+  in both the working tree and the Git revision used by `audit`. Other PHPStan
+  cache locations require an explicit exclusion. Each skipped
   directory counts once. Git ignore rules do not affect selection.
   [Opt-in class review](#laravel-and-blade) also reads Laravel views
   for possible callers. They remain outside the PHP file counts.

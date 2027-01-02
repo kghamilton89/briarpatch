@@ -1028,6 +1028,43 @@ fn audit_compares_git_blobs_to_working_files_without_saving_a_baseline() {
 }
 
 #[test]
+fn overview_and_audit_skip_only_the_project_phpstan_cache() {
+    let p = Project::new("phpstan-cache");
+    p.git(&["init", "-q"]);
+    p.write("briarpatch.toml", "max_parameters=1");
+    for dir in [
+        "storage/framework/cache/phpstan/cache",
+        "storage/framework/cache/phpstan-tools",
+        "src/storage/framework/cache/phpstan",
+    ] {
+        fs::create_dir_all(p.0.join(dir)).unwrap();
+    }
+    p.write(
+        "storage/framework/cache/phpstan/resultCache.php",
+        "<?php if (",
+    );
+    p.write(
+        "storage/framework/cache/phpstan/cache/Container.php",
+        "<?php function generated($a,$b) {}",
+    );
+    let sibling = "storage/framework/cache/phpstan-tools/App.php";
+    let nested = "src/storage/framework/cache/phpstan/App.php";
+    p.write(sibling, "<?php function app($a) {}");
+    p.write(nested, "<?php function nested($a) {}");
+    p.git(&["add", "-f", "."]);
+    p.git(&["commit", "-qm", "cached files"]);
+    let overview = p.local_json(&[], 0);
+    assert_eq!(overview["parsed"], 2);
+    assert_eq!(overview["callables"], 2);
+    p.local_json(&["audit"], 0);
+    p.write(sibling, "<?php function app($a,$b) {}");
+    p.write(nested, "<?php function nested($a,$b) {}");
+    let audit = p.local_json(&["audit"], 1);
+    assert_eq!(audit["findings"][0]["path"], nested);
+    assert_eq!(audit["findings"][1]["path"], sibling);
+}
+
+#[test]
 fn audit_stays_in_project_scope_and_tracks_additions_and_removals() {
     let repo = Project::new("audit-subdir");
     repo.git(&["init", "-q"]);
