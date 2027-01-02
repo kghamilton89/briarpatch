@@ -1152,6 +1152,113 @@ fn audit_requires_a_unique_measured_match_to_claim_resolution() {
 }
 
 #[test]
+fn audit_tracks_body_only_closure_edits_without_changing_saved_baselines() {
+    let p = Project::new("closure-scores");
+    p.git(&["init", "-q"]);
+    p.write(
+        "briarpatch.toml",
+        "max_cognitive_complexity=1\nmax_nesting=0",
+    );
+    let source = |body: &str| {
+        format!(
+            "<?php\nclass Cart {{ function save($x) {{ return db(function () use ($x) {{ {body} }}); }} }}"
+        )
+    };
+    p.write("a.php", &source("if ($x) { if (ok()) run(); }"));
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "base"]);
+    p.baseline(0);
+    fs::rename(p.0.join("a.php"), p.0.join("b.php")).unwrap();
+    p.write(
+        "b.php",
+        &source("if (!$x) return; if (ok()) run();").replace('\n', "\r\n"),
+    );
+    let improved = p.local_json(&["audit"], 0);
+    assert_eq!(improved, p.local_json(&["audit"], 0));
+    let items = &improved["audit"]["improvements"];
+    assert_eq!(items[0]["path"], "b.php");
+    assert_eq!(items[0]["previous_score"], 3);
+    assert_eq!(items[0]["score"], 2);
+    assert_eq!(items[0]["resolved"], false);
+    assert_eq!(items[1]["previous_score"], 2);
+    assert_eq!(items[1]["score"], 1);
+    assert_eq!(
+        p.against_baseline(1)["baseline"]["stale"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    p.write("b.php", &source("run();"));
+    let resolved = p.local_json(&["audit"], 0);
+    let items = resolved["audit"]["improvements"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(
+        items
+            .iter()
+            .all(|i| i["resolved"] == true && i["score"] == 0)
+    );
+
+    p.write(
+        "b.php",
+        &source("if ($x) { if (ok()) { if (ready()) run(); } }"),
+    );
+    let worse = p.local_json(&["audit"], 1);
+    assert_eq!(worse["findings"][0]["previous_score"], 3);
+    assert_eq!(worse["findings"][0]["score"], 6);
+    assert_eq!(worse["findings"][1]["previous_score"], 2);
+    assert_eq!(worse["audit"]["improvements"], serde_json::json!([]));
+}
+
+#[test]
+fn audit_does_not_transfer_scores_between_unproven_closure_sites() {
+    let p = Project::new("closure-ambiguity");
+    p.git(&["init", "-q"]);
+    p.write("briarpatch.toml", "max_cognitive_complexity=1");
+    let source = "<?php function task($x) { return queue(function () use ($x) { if ($x) { if (ok()) run(); } }); }";
+    p.write("a.php", source);
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "base"]);
+    let edit = source.replace(
+        "if ($x) { if (ok()) run(); }",
+        "if (!$x) return; if (ok()) run();",
+    );
+    for changed in [
+        edit.replace("queue(", "other("),
+        edit.replace("});", "}, 3);"),
+        edit.replace("use ($x)", "use (&$x)"),
+        edit.replace("task(", "other("),
+        edit.replace("function ()", "function ($arg)"),
+        format!("{edit} function TASK() {{}}"),
+        edit.replace(
+            "return queue",
+            "$copy = function () use ($x) { if (!$x) return; if (ok()) run(); }; return queue",
+        ),
+    ] {
+        p.write("a.php", &changed);
+        let audit = p.local_json(&["audit"], 1);
+        assert!(audit["findings"][0].get("previous_score").is_none());
+        assert_eq!(audit["audit"]["improvements"], serde_json::json!([]));
+    }
+    // Even an unchanged, below-limit sibling prevents a fallback match.
+    let siblings = source.replace("return queue", "$other = function () {}; return queue");
+    p.write("a.php", &siblings);
+    p.git(&["commit", "-qam", "two closures"]);
+    p.write(
+        "a.php",
+        &siblings.replace(
+            "if ($x) { if (ok()) run(); }",
+            "if (!$x) return; if (ok()) run();",
+        ),
+    );
+    p.local_json(&["audit"], 1);
+    // Exact fingerprints continue to work when a sibling is removed.
+    p.write("a.php", source);
+    p.local_json(&["audit"], 0);
+}
+
+#[test]
 fn audit_stays_in_project_scope_and_tracks_additions_and_removals() {
     let repo = Project::new("audit-subdir");
     repo.git(&["init", "-q"]);

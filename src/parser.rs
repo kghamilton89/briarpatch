@@ -26,10 +26,86 @@ pub struct Declarations {
     names: std::collections::HashMap<String, usize>,
     hints_only: bool,
     // Only the working side of a Git audit needs passing measurements.
-    pub audit_symbols: std::collections::HashSet<String>,
+    audit_symbols: std::collections::HashSet<String>,
+    // None disables collection outside Git audits. A second direct closure
+    // invalidates the site even when it scores below every rule limit.
+    closures: Option<std::collections::HashMap<String, Option<ClosureSite>>>,
+}
+
+struct ClosureSite {
+    symbol: String,
+    prefix: u128,
+    suffix: u128,
 }
 
 impl Declarations {
+    pub fn for_audit() -> Self {
+        Self {
+            closures: Some(Default::default()),
+            ..Self::default()
+        }
+    }
+
+    pub fn audit_worktree(&self, symbols: impl Iterator<Item = String>) -> Self {
+        let mut current = Self::for_audit();
+        current.audit_symbols.extend(symbols);
+        // Keep passing measurements for possible replacements as well. A
+        // measurement alone never establishes a match.
+        for (owner, site) in self.closures.iter().flatten() {
+            if let Some(site) = site
+                && current.audit_symbols.contains(&site.symbol)
+            {
+                current.audit_symbols.insert(owner.clone());
+            }
+        }
+        current
+    }
+
+    fn closure_site(&mut self, owner: &str, symbol: &str, prefix: &str, suffix: &str) {
+        let Some(sites) = &mut self.closures else {
+            return;
+        };
+        if !crate::engine::named_symbol(owner) {
+            return;
+        }
+        let fingerprint = |s: &str| xxhash_rust::xxh3::xxh3_128(s.replace("\r\n", "\n").as_bytes());
+        let owner = owner.to_ascii_lowercase();
+        if self.audit_symbols.contains(&owner) {
+            self.audit_symbols.insert(symbol.to_ascii_lowercase());
+        }
+        sites
+            .entry(owner)
+            .and_modify(|site| *site = None)
+            .or_insert_with(|| {
+                Some(ClosureSite {
+                    symbol: symbol.to_ascii_lowercase(),
+                    prefix: fingerprint(prefix),
+                    suffix: fingerprint(suffix),
+                })
+            });
+    }
+
+    pub fn edited_closures<'a>(
+        &'a self,
+        old: &'a Self,
+    ) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.closures
+            .iter()
+            .flatten()
+            .filter_map(move |(owner, site)| {
+                let current = site.as_ref()?;
+                let prior = old.closures.as_ref()?.get(owner)?.as_ref()?;
+                (current.symbol != prior.symbol
+                    && current.prefix == prior.prefix
+                    && current.suffix == prior.suffix
+                    && self.count(owner) == 1
+                    && old.count(owner) == 1
+                    && self.count(&current.symbol) == 1
+                    && old.count(&prior.symbol) == 1)
+                    .then_some((prior.symbol.as_str(), current.symbol.as_str()))
+            })
+    }
+
     pub fn for_hints() -> Self {
         Self {
             hints_only: true,

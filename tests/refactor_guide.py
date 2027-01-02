@@ -92,7 +92,7 @@ allowed(true, false);
         self.source.write_text("<?php if (")
         self.assertEqual(self.report(AUDIT, 2)["status"], "incomplete")
 
-    def test_edited_callback_is_unmatched_even_when_its_score_drops(self):
+    def test_edited_closure_keeps_its_score_at_the_same_site(self):
         self.commit("<?php function check() { return function ($a, $b, $c) {"
                     "if ($a) { if ($b) { if ($c) run(); } } }; }")
         before = self.report(BEFORE)
@@ -102,11 +102,19 @@ allowed(true, false);
     if (!$b) return;
     if ($c) run();
 }; }""")
-        audit = self.report(AUDIT, 1)
-        self.assertEqual(audit["baseline"]["stale"][0]["score"], 6)
-        self.assertEqual(audit["findings"][0]["score"], 3)
-        self.assertNotIn("previous_score", audit["findings"][0])
-        self.assertEqual(audit["audit"]["improvements"], [])
+        audit = self.report(AUDIT)
+        improvement, = audit["audit"]["improvements"]
+        self.assertEqual(improvement["previous_score"], 6)
+        self.assertEqual(improvement["score"], 3)
+        self.assertFalse(improvement["resolved"])
+        self.assertEqual(audit["baseline"]["stale"], [])
+
+        # Changing the enclosing code removes the evidence for a match.
+        self.source.write_text(self.source.read_text().replace("return function", "yield function"))
+        unmatched = self.report(AUDIT, 1)
+        self.assertEqual(unmatched["baseline"]["stale"][0]["score"], 6)
+        self.assertNotIn("previous_score", unmatched["findings"][0])
+        self.assertEqual(unmatched["audit"]["improvements"], [])
 
 
 if __name__ == "__main__":

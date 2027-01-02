@@ -145,8 +145,10 @@ before the work. For a pull request, use the intended base revision.
   With a limit of 2, a drop from 3 to 2 has `resolved: true`. A lower score
   that still exceeds the limit has `resolved: false`.
 
-An edited callback can lose its identity because the source contributes
-to its identifier. Even a lower score above the limit can fail the audit.
+Development builds after beta.4 can compare an edited closure when only
+its body changed and it is the sole direct closure in a unique named
+function or method. See [closure matching](reference.md#compare-changes).
+Other edits can break the match even when a score dropped.
 Check `baseline.stale` alongside the new findings and inspect the enclosing
 function in both versions. A stale entry alone cannot prove resolution.
 The same applies to disappearing from the top five. Use a full overview

@@ -54,6 +54,7 @@ pub(super) fn check(
 
 #[derive(Default)]
 struct Function {
+    source_range: std::ops::Range<usize>,
     children: Vec<(u32, u32)>,
     owner: Option<String>,
     identity: Option<String>,
@@ -152,6 +153,19 @@ impl Branches<'_> {
             ));
         }
         let identity = self.register(name, target.as_ref(), source);
+        // Keep the entire named context, including the closure signature
+        // and captures. Only the closure body may differ between revisions.
+        if name == "{closure}"
+            && let Some(counts) = self.declarations.as_mut()
+            && let Some(parent) = &self.current
+            && let (Some(owner), Some(symbol)) = (&parent.identity, &identity)
+            && let Some(prefix) = self
+                .source
+                .get(parent.source_range.start..body.start as usize)
+            && let Some(suffix) = self.source.get(body.end as usize..parent.source_range.end)
+        {
+            counts.closure_site(owner, symbol, prefix, suffix);
+        }
         // A callback inherits its nearest named scope, even through other callbacks.
         // Keep this short display name separate from the stable declaration identity.
         let owner = match (&target, self.class.as_deref()) {
@@ -164,6 +178,7 @@ impl Branches<'_> {
         };
         let callback = target.is_none();
         let outer = self.current.replace(Function {
+            source_range: start.start as usize..end as usize,
             owner,
             identity,
             recursion_target: self.config.max_cognitive_complexity.and(target),

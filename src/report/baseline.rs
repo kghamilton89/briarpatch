@@ -209,7 +209,7 @@ impl Report {
             return Self::config_error("audit needs at least one function limit".into());
         }
         config.max_duplicate_tokens = None;
-        let mut old = Declarations::default();
+        let mut old = Declarations::for_audit();
         let (commit, entries) = match project::revision::scan(
             base,
             Analysis::Check(&config, Some(&mut old)),
@@ -242,16 +242,22 @@ impl Report {
                 }
             }
         }
-        let mut counts = Declarations::default();
-        counts
-            .audit_symbols
-            .extend(index.keys().map(|(name, _)| name.clone()));
+        let mut counts = old.audit_worktree(index.keys().map(|(name, _)| name.clone()));
         let mut current = project::scan(
             root,
             Analysis::Check(&config, Some(&mut counts)),
             &config.exclude,
             None,
         );
+        // Only rekey the temporary Git comparison. Saved baselines keep
+        // exact source fingerprints and never inherit these allowances.
+        for (previous, edited) in counts.edited_closures(&old) {
+            for (rule, _) in config.limits() {
+                if let Some(saved) = index.remove(&(previous.to_owned(), rule.to_owned())) {
+                    index.insert((edited.to_owned(), rule.to_owned()), saved);
+                }
+            }
+        }
         let improvements = Audit::collect_improvements(&mut current, &mut index, &counts);
         let mut report = Self::from_entries(current);
         report.audit = Some(Audit {
