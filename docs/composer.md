@@ -51,9 +51,11 @@ vendor/bin/briarpatch --version
 vendor/bin/briarpatch
 ```
 
-On Windows, use `vendor\bin\briarpatch.bat`. The check reads your
-[briarpatch.toml](../README.md#function-health) and returns the same
-[exit codes](ci.md#json-report) as the native command.
+On Windows, use `vendor\bin\briarpatch.bat`. The overview exits 0 on a
+complete scan, even with findings. An incomplete scan exits 2. To enforce
+[configured limits](../README.md#function-health), run
+`vendor/bin/briarpatch check`. A [check](ci.md#json-report) exits 1 for
+violations unless you use `--report-only`.
 
 Keep the verified ZIP available at the same relative path on every machine
 that runs Composer. Commit it alongside `composer.json` and `composer.lock`

@@ -135,8 +135,10 @@ path before extracting the fallback logic. The two complexity findings
 point to the same method.
 
 Use [`briarpatch --format json`](docs/reference.md#first-run) for the full
-evidence in scripts and coding agents. A complete overview exits 0 even
-with findings. An incomplete scan exits 2.
+evidence in scripts and coding agents. For a shorter report, check whether
+`briarpatch --help` lists `--top N` on the same usage line as `--format json`.
+If so, try [`briarpatch --format json --top 5`](docs/agents.md#give-a-coding-agent-a-scoped-task).
+A complete overview exits 0 even with findings. An incomplete scan exits 2.
 
 If tooling stubs cause parse errors, inspect them first. With beta.4 you can
 [exclude a specific path](docs/reference.md#exclude-files) for one scan or
@@ -191,10 +193,11 @@ without removing those files from the scan.
 
 ## In pull requests
 
-In beta.4, [`briarpatch audit --base origin/main`](docs/reference.md#compare-changes)
+With beta.4 or later, [`briarpatch audit --base origin/main`](docs/reference.md#compare-changes)
 compares function scores in your working tree with a local Git revision.
-It writes no baseline. For a lasting team policy, record existing
-function findings **once** on your main branch.
+It writes no baseline. For a lasting team policy, choose your
+[function limits](#function-health) in `briarpatch.toml` first. Record
+existing function findings **once** on your main branch.
 
 ```sh
 briarpatch baseline .
@@ -209,11 +212,22 @@ Then run this command locally and in your [pull request workflow](docs/ci.md#bas
 briarpatch check . --baseline
 ```
 
-When you shorten a function, lower its [recorded limit](docs/ci.md#baselines)
-to keep the improvement. When splitting a function would make it harder to
-read, [record an exception](docs/ci.md#reviewed-exceptions) with a reason
-and a limit for that function. Development builds after beta.4 can
-[save the current score](docs/reference.md#defer-a-finding) in one step.
+Suppose you shorten `calculateTotal` from 112 lines to 95. To keep the
+improvement, update the matching entry in `briarpatch.baseline.json`.
+Set `score` to the new measurement and leave `limit` at the project threshold.
+
+```json
+{"symbol":"calculateTotal","rule":"function-lines","score":95,"limit":80}
+```
+
+A change to 96 lines now fails. At 80 lines or fewer, remove the entry.
+See [baselines](docs/ci.md#baselines) for how to handle stale entries.
+
+If splitting a function would make it harder to read, consider a
+[reviewed exception](docs/ci.md#reviewed-exceptions). Remove any baseline
+entry for that symbol and rule before adding the exception. Development
+builds after beta.4 can [save the current score](docs/reference.md#defer-a-finding)
+with a reason. Add `--dry-run` to preview the change.
 
 ```sh
 briarpatch defer src/Reader.php:12 "Required by the interface"

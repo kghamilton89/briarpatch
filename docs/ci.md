@@ -224,8 +224,10 @@ Review changes to the baseline as carefully as changes to the limits. A plain
 
 Suppose a method scores 22 against a limit of 15. With a saved ceiling of 22,
 a score of 20 passes and 23 fails. A new violation in another method or rule
-also fails. To preserve the improvement to 20, lower the saved score to 20
-in the same review. Remove the entry when the method meets the limit.
+also fails. To preserve the improvement to 20, change the baseline entry’s
+`score` to 20 in the same review. Keep `limit` at 15. Changing that field
+makes the entry stale because it no longer matches the configured rule.
+Remove the entry when the method meets the limit.
 The check never rewrites ceilings automatically.
 
 - Names include the PHP namespace and, for methods, the declaring class,

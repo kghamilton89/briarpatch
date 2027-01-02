@@ -55,11 +55,13 @@ recommend deleting it on that evidence.
 > review, or say when coverage is unavailable. Verify callers before recommending removal. Leave
 > my files, dependencies and policy unchanged.
 
-For the top five groups in development builds after beta.4, run
-`briarpatch --format json --top 5`. For beta.4 or the entire report, run
-`briarpatch --format json`. When `selection` is present, follow `priorities`
-to find the requested groups. The report can include linked evidence from
-other files. An empty selection says nothing about the rest of the project.
+For beta.4 or later, check the installed `briarpatch --help`. If the
+overview usage line containing `--format json` also lists `--top N`, run
+`briarpatch --format json --top 5` for triage. Otherwise, or for a full
+report, run `briarpatch --format json`. When `selection` is present, follow
+`priorities` to find the requested groups. The report can include linked
+evidence from other files. An empty selection says nothing about the rest
+of the project.
 
 Check exit status and the
 [overview fields](reference.md#read-the-overview) before selecting evidence.

@@ -26,8 +26,11 @@ brew test briarpatch/local/briarpatch
 ```
 
 Homebrew checks the archive against the SHA-256 digest in the verified
-formula. Create [`briarpatch.toml`](../README.md#function-health) in your PHP
-project, then run `briarpatch check .`.
+formula. With beta.4 or later, run `briarpatch` from your PHP project
+root for a [first scan](../README.md#try-the-first-check). No settings
+file is required. To enforce limits, run `briarpatch init` if you have
+no configuration, [review the settings](../README.md#function-health),
+then run `briarpatch check .`.
 
 The local tap stays on the version you downloaded. To upgrade, verify
 the newer formula, replace the local copy and run

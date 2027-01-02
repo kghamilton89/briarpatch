@@ -42,6 +42,46 @@ class RefactorGuide(unittest.TestCase):
         self.assertEqual(result.returncode, expected, result)
         return json.loads(result.stdout)
 
+    def test_readme_baseline_preserves_the_new_score(self):
+        readme = Path("README.md").read_text(encoding="utf-8")
+        section = readme.split("## In pull requests", 1)[1].split("### Duplication", 1)[0]
+        entry, = re.findall(r"```json\n(.*?)\n```", section, re.DOTALL)
+        (self.root / "briarpatch.toml").write_text("max_function_lines = 80\n")
+
+        def write_function(lines):
+            self.source.write_text("<?php function calculateTotal() {\n" + "\n" * (lines - 2) + "}\n")
+
+        write_function(112)
+        subprocess.run([BINARY, "baseline", "."], cwd=self.root, check=True, capture_output=True)
+        path = self.root / "briarpatch.baseline.json"
+        baseline = json.loads(path.read_text())
+        original, = baseline["entries"]
+        self.assertEqual(original["score"], 112)
+        updated = json.loads(entry)
+        self.assertEqual(updated, {**original, "score": 95})
+        baseline["entries"] = [updated]
+        path.write_text(json.dumps(baseline))
+        check = "briarpatch check . --baseline --format json"
+        write_function(95)
+        self.assertEqual(self.report(check)["baseline"]["matched"], 1)
+        write_function(96)
+        self.assertEqual(self.report(check, 1)["findings"][0]["previous_score"], 95)
+        write_function(80)
+        self.assertEqual(self.report(check)["baseline"]["stale"], [updated])
+
+    def test_agent_discovery_uses_supported_overview_commands(self):
+        guide = Path("site/llms.txt").read_text(encoding="utf-8")
+        focused, full = re.findall(r"`(briarpatch --format json[^`]*)`", guide)
+        usage = subprocess.check_output([BINARY, "--help"], cwd=self.root, text=True)
+        supports_top = any("--format json" in line and "--top N" in line
+                           for line in usage.splitlines())
+        self.source.write_text("<?php function example() {}")
+        report = self.report(focused if supports_top else full)
+        self.assertEqual(report["status"], "complete")
+        if supports_top:
+            self.assertEqual(report["selection"]["top"], 5)
+        self.assertNotIn("selection", self.report(full))
+
     def test_refactor_and_verify(self):
         self.commit("""<?php
 function allowed($member, $active) {
