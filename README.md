@@ -77,7 +77,7 @@ The standalone binary runs without PHP. The Composer launcher needs PHP CLI 8.0 
 - **Review code for removal.** Find functions and private methods with no
   apparent callers, including groups of private methods that only call each other.
   The default [review](docs/reference.md#read-unused-code-coverage) skips
-  whole classes and public and protected methods. Development builds add
+  whole classes and public and protected methods. Beta.5 adds
   [opt-in internal class review](docs/reference.md#review-internal-classes).
 - **Follow a request through a project.** Trace a [Laravel route](docs/symbols.md#laravel-route-discovery)
   to its controller or see how [Composer loads a helper](docs/symbols.md#file-includes).
@@ -140,12 +140,11 @@ path before extracting the fallback logic. The two complexity findings
 point to the same method.
 
 Use [`briarpatch --format json`](docs/reference.md#first-run) for the full
-evidence in scripts and coding agents. For a shorter report, check whether
-`briarpatch --help` lists `--top N` on the same usage line as `--format json`.
-If so, try [`briarpatch --format json --top 5`](docs/agents.md#give-a-coding-agent-a-scoped-task).
+evidence in scripts and coding agents. For a shorter report on beta.5 or later,
+try [`briarpatch --format json --top 5`](docs/agents.md#give-a-coding-agent-a-scoped-task).
 A complete overview exits 0 even with findings. An incomplete scan exits 2.
 
-If tooling stubs cause parse errors, inspect them first. With beta.4 you can
+If tooling stubs cause parse errors, inspect them first. With beta.4 or later you can
 [exclude a specific path](docs/reference.md#exclude-files) for one scan or
 save the same scope in your project settings.
 
@@ -165,7 +164,7 @@ limits. Preview with `briarpatch init --dry-run`. If you want to adopt a
 function baseline before tackling duplication, use `briarpatch init --functions-only`.
 Neither variant overwrites your settings. Inspect the active limits with
 `briarpatch config show` and check your file with `briarpatch config validate`.
-Development builds after beta.4 can [preview new starter settings](docs/reference.md#upgrade-settings)
+Beta.5 can [preview new starter settings](docs/reference.md#upgrade-settings)
 with `briarpatch config upgrade`. Add `--apply` to save them.
 
 With beta.3, create
@@ -188,10 +187,10 @@ briarpatch check . --report-only
 This shows every finding without failing the check. If Briarpatch can't
 finish the scan, it still reports an error. See [what each rule counts](docs/reference.md#function-health).
 
-Development builds after beta.4 adjust the suggested settings for
+Beta.5 adjusts the suggested settings for
 [nested callables](docs/reference.md#nested-callables) and property-only
-constructors. They also skip length for [Laravel registration blocks and migration methods](docs/reference.md#laravel-registrations-and-migrations)
-and skip duplication inside recognised migration methods.
+constructors. Beta.5 also skips length for [Laravel registration blocks and migration methods](docs/reference.md#laravel-registrations-and-migrations)
+and skips duplication inside recognised migration methods.
 Existing configuration files keep their scoring. You can also
 [exclude paths from one rule](docs/reference.md#exclude-paths-from-one-rule)
 without removing those files from the scan.
@@ -230,8 +229,7 @@ See [baselines](docs/ci.md#baselines) for how to handle stale entries.
 
 If splitting a function would make it harder to read, consider a
 [reviewed exception](docs/ci.md#reviewed-exceptions). Remove any baseline
-entry for that symbol and rule before adding the exception. Development
-builds after beta.4 can [save the current score](docs/reference.md#defer-a-finding)
+entry for that symbol and rule before adding the exception. Beta.5 can [save the current score](docs/reference.md#defer-a-finding)
 with a reason. Add `--dry-run` to preview the change.
 
 ```sh
@@ -245,7 +243,7 @@ more PHP tokens. Names, operators and punctuation count. Spaces and comments
 don't. [Duplicate checks](docs/reference.md#duplication) cover the whole
 project, including existing copies, even with a baseline.
 
-In development builds after beta.4, use `briarpatch --similar` to
+In beta.5, use `briarpatch --similar` to
 [compare similar functions and methods](docs/reference.md#similar-bodies).
 It shows both locations and what changed. This experimental view runs
 only when requested and leaves CI checks unchanged.

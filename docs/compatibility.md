@@ -39,7 +39,7 @@ the [Laravel examples](laravel.md#verified-applications).
 For other platforms, try a [source build](../README.md#build-locally).
 The release workflow tests the three native targets above.
 
-## Preparing to upgrade from beta.4 to beta.5
+## Upgrading from beta.4 to beta.5
 
 Keep your existing configuration and version 1 baseline. The first findings
 can change order as the overview gives more weight to nested decisions.
@@ -47,7 +47,7 @@ Compare scores with the same configuration on both builds. New starter
 settings can change which constructors, callbacks and Laravel files
 contribute to findings.
 
-1. With the beta.5 candidate, run `briarpatch config upgrade` to
+1. With beta.5, run `briarpatch config upgrade` to
    [preview missing settings](reference.md#upgrade-settings). The preview
    leaves your files untouched. Beta.4 rejects the new keys, so upgrade local
    and CI binaries before committing them.

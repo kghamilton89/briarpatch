@@ -31,7 +31,7 @@ any depth. Neither return costs a point.
 
 ### Inspect a finding
 
-In development builds after beta.4, run
+In beta.5, run
 `briarpatch --rule cognitive-complexity --verbose --top 1` to see how
 much of the leading score comes from nesting. For example, with
 `max_cognitive_complexity = 3`, the function above shows this breakdown.
