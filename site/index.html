@@ -60,11 +60,18 @@
     </div>
     <h1>Catch tangled PHP before you merge.</h1>
     <p>Find complex functions, duplicate blocks and possible dead code in one local scan.</p>
-    <pre aria-label="Install and run from your PHP project root"><code>composer require --dev briarpatch/briarpatch:@beta
-<span>vendor/bin/briarpatch</span></code></pre>
+    <div class="quickstart" role="group" aria-label="From your PHP project root">
+      <input type="radio" class="sr" name="step" id="install" checked>
+      <label for="install">1. Install</label>
+      <span aria-hidden="true">→</span>
+      <input type="radio" class="sr" name="step" id="run">
+      <label for="run">2. Run</label>
+      <pre aria-label="Install with Composer"><code>composer require --dev briarpatch/briarpatch:@beta</code></pre>
+      <pre aria-label="Run from your PHP project root"><code>vendor/bin/briarpatch</code></pre>
+    </div>
     <div class="controls">
       <a class="key primary" href="docs/">First run guide <span aria-hidden="true">→</span></a>
-      <a class="key" href="demo/">Explore a report</a>
+      <a class="key" href="demo/">Take the tour</a>
     </div>
     <span class="sr" role="status"></span>
   </main>

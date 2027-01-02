@@ -12,26 +12,44 @@
   <script defer src="../$script"></script>
 </head>
 <body>
-  <header><a href="../"><img src="../static/briarpatch-dark.svg" width="172" alt="Briarpatch"></a>
-    <a href="../docs/">Run your first check →</a></header>
+  <header>
+    <a href="../"><img src="../static/briarpatch-dark.svg" width="166" alt="Briarpatch"></a>
+    <a href="../docs/">First run guide →</a>
+  </header>
   <main>
-    <p class="eyebrow">Advisory report</p>
-    <h1>Start here</h1>
-    <p>Pick a finding to see the evidence behind it. Try the <a href="$repo/tree/main/examples/demo">sample checkout</a> or open a local overview.</p>
-    <div class="toolbar">
-      <button id="sample" data-report="$report">Load sample</button>
-      <label class="picker">Open JSON<input type="file" accept=".json,application/json" id="file"></label>
-      <input type="search" id="filter" placeholder="Filter by file, symbol or rule" aria-label="Filter by file, symbol or rule">
+    <div class="hero">
+      <div>
+        <h1>Report explorer</h1>
+        <p id="stats"></p>
+      </div>
+      <div class="actions">
+        <button id="sample" data-report="$report" data-sources="$sources">Restart tour</button>
+        <label class="picker">Open JSON<input type="file" accept=".json,application/json" id="file"></label>
+      </div>
     </div>
     <p id="error" role="alert"></p>
-    <p id="scope" hidden></p>
-    <p id="stats" role="status"></p>
+    <p id="selection" hidden></p>
     <div class="workspace">
-      <section aria-label="Ranked findings" id="list"></section>
-      <section aria-label="Evidence" id="detail" aria-live="polite"></section>
+      <aside>
+        <h2>Review queue <span id="count" role="status"></span></h2>
+        <input type="search" id="filter" placeholder="Filter by file, symbol or rule" aria-label="Filter by file, symbol or rule">
+        <section aria-label="Ranked findings" id="list"></section>
+        <details><summary>Scan coverage</summary><div id="scope"></div></details>
+      </aside>
+      <article>
+        <div id="detail" tabindex="-1" aria-live="polite"></div>
+        <nav aria-label="Report navigation">
+          <button id="back">← Back</button>
+          <span id="progress"></span>
+          <button id="next"></button>
+        </nav>
+      </article>
     </div>
-    <footer>Generate an overview in your project with <code>briarpatch --format json &gt; report.json</code>.
-      Files stay in this tab. <a href="../docs/reference/#first-run">How ranking works</a></footer>
+    <footer>
+      <p>Open your own report locally. Files stay in this tab.</p>
+      <code>vendor/bin/briarpatch --format json &gt; report.json</code>
+      <p><a href="$repo/tree/main/examples/demo">Sample PHP</a> · <a href="../docs/reference/#first-run">How ranking works</a></p>
+    </footer>
     <noscript>Enable JavaScript to explore a report or read the <a href="../docs/reference/">CLI guide</a>.</noscript>
   </main>
 </body>

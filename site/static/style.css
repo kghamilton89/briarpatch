@@ -94,23 +94,34 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
 }
 .links a { text-decoration: none; padding-block: 14px; }
 .links a:hover { color: var(--mint); }
+.quickstart { margin-top: 12px; color: #b8bfdd; }
+.quickstart label {
+  display: inline-block;
+  padding: 9px 14px;
+  cursor: pointer;
+  font: 600 15px/1.2 system-ui, sans-serif;
+}
+.quickstart input:focus-visible + label { outline: 2px solid var(--cream); }
+.quickstart input:checked + label, .quickstart label:hover { color: var(--mint); }
+.quickstart input:checked + label { box-shadow: inset 0 -2px; }
+#install:checked ~ pre:last-child, #run:checked ~ pre:first-of-type { display: none; }
 .home pre {
   display: flex;
   align-items: center;
   width: fit-content;
   max-width: 100%;
-  margin: clamp(14px, 2.5svh, 26px) auto 0;
-  padding: 5px 4px 5px 15px;
+  margin: 8px auto 0;
+  padding: 3px 4px;
   background: #0e1028;
   border: 1px solid #515986;
   border-radius: 9px;
   color: var(--mint);
-  text-align: left;
+  text-align: center;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.home pre code { font-size: clamp(13px, 2vw, 15px); line-height: 1.65; }
-.home pre span { color: var(--cream); }
+.home pre::before { content: "$"; flex: 0 0 42px; color: #a4afcd; }
+.home pre code { flex: 1; font-size: clamp(13px, 2vw, 14px); line-height: 1.65; }
 .home .copy { align-self: center; }
 .controls {
   display: flex;
@@ -341,6 +352,7 @@ code { font: .91em ui-monospace, "SFMono-Regular", Consolas, monospace; }
   .home svg { width: 17px; }
 }
 @media (max-width: 370px) {
+  .home pre::before { display: none; }
   .links { gap: 12px; }
   .links a span { display: none; }
   .controls { flex-direction: column; align-items: center; gap: 16px; }

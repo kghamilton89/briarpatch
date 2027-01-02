@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'site/**'
+      - 'examples/demo/**'
+      - 'tests/demo.cjs'
       - 'docs/**'
       - 'assets/**'
       - 'README.md'
@@ -12,7 +14,7 @@ on:
       - 'tests/installer.py'
   push:
     branches: [main]
-    paths: ['site/**', 'docs/**', 'assets/**', 'README.md', '.github/workflows/site.yml']
+    paths: ['site/**', 'examples/demo/**', 'docs/**', 'assets/**', 'README.md', '.github/workflows/site.yml']
   workflow_dispatch:
 
 permissions:
@@ -33,6 +35,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/website"
           "$RUNNER_TEMP/website/bin/pip" install --require-hashes --only-binary=:all: -r site/requirements.txt
           "$RUNNER_TEMP/website/bin/python" site/build.py
+      - run: node --test tests/demo.cjs
       - name: Test the one-off runner, installation and checksum rejection
         run: python3 -B tests/installer.py
       - name: Parse the Windows installer

@@ -45,6 +45,11 @@ macOS, Linux x64 with glibc or Windows x64. On Windows, run
 wherever you see `briarpatch`. For a [standalone installation](#build-locally)
 or [Homebrew](docs/homebrew.md), run `briarpatch` directly.
 
+[Take the report tour](https://briarpatch.dev/demo/) to see how three sample
+findings map to PHP source. To explore your own results, run
+`vendor/bin/briarpatch --format json > report.json` and choose **Open JSON**.
+Your report stays in the browser tab.
+
 ## How baselines work
 
 Briarpatch records where your PHP project
