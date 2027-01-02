@@ -226,6 +226,10 @@ the `overview` object includes these fields.
   Groups with labelled cognitive findings include `cognitive_priority`
   (`high`, `review` or `critical`). The thresholds are available under
   `settings.cognitive_priority`. Both `review` and `critical` receive priority.
+  The optional [`cognitive_hotspot`](cognitive-complexity.md#inspect-a-finding)
+  identifies one control structure by `kind`, `points` and a source range.
+  The range starts at `line`, `column` and ends just before `end_line`,
+  `end_column`. Lines and byte columns are one-based.
   A complexity group may also carry one `related_duplication` link when
   two distinct callables with complexity findings contain copies from the
   same duplicate group. The terminal points to the other copy, even when

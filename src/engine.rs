@@ -247,7 +247,18 @@ impl Config {
 /// One-based line and original byte column.
 pub type Location = (u32, u32);
 
+#[derive(Serialize)]
+pub struct Hotspot {
+    pub kind: &'static str,
+    pub line: u32,
+    pub column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
+    pub points: u64,
+}
+
 pub struct Finding {
+    pub hotspot: Option<Box<Hotspot>>,
     pub body_ranges: Vec<std::ops::Range<Location>>,
     pub enclosing_symbol: Option<String>,
     pub rule: &'static str,
@@ -307,6 +318,7 @@ pub fn check_function(
             && score > u64::from(limit)
         {
             findings.push(Finding {
+                hotspot: None,
                 body_ranges: Vec::new(),
                 rule,
                 symbol: name.to_owned(),

@@ -4,7 +4,9 @@ use super::{
     cognitive::{self, Target},
     tokens::TokenRanges,
 };
-use crate::engine::{Branch, Config, Decision, Finding, Location, Metrics, check_function};
+use crate::engine::{
+    Branch, Config, Decision, Finding, Hotspot, Location, Metrics, check_function,
+};
 use php_ast::{
     AssignOp, CatchClause, ClassMember, ClassMemberKind, EnumMember, EnumMemberKind, Expr,
     ExprKind, IfStmt, MatchArm, MethodDecl, Program, Span, Stmt, StmtKind,
@@ -57,6 +59,8 @@ struct Function {
     identity: Option<String>,
     // A try group affects physical nesting. Only its catches add cognitive depth.
     cognitive_depth: u32,
+    cognitive_points: u64,
+    blocks: Vec<(&'static str, Span, u64)>,
     recursion_target: Option<Target>,
     depth: u32,
     metrics: Metrics,
@@ -197,6 +201,27 @@ impl Branches<'_> {
             function.metrics,
             &mut self.findings,
         );
+        // Blocks finish inside out. Two disjoint blocks cannot both hold
+        // a strict majority, so the first match is the innermost one.
+        if let Some(finding) = self.findings[first..]
+            .iter_mut()
+            .find(|f| f.rule == "cognitive-complexity")
+            && let Some((kind, span, points)) = function
+                .blocks
+                .into_iter()
+                .find(|&(_, _, points)| points > finding.score / 2 && points < finding.score)
+        {
+            let (line, column) = self.map.offset_to_line_col(span.start).to_one_based();
+            let (end_line, end_column) = self.map.offset_to_line_col(span.end).to_one_based();
+            finding.hotspot = Some(Box::new(Hotspot {
+                kind,
+                line,
+                column,
+                end_line,
+                end_column,
+                points,
+            }));
+        }
         if self.config.max_duplicate_tokens.is_some() {
             if let Some(parent) = &mut self.current {
                 parent.children.push((start.start, end));
@@ -283,11 +308,13 @@ impl Branches<'_> {
         if self.config.max_cognitive_complexity.is_some()
             && let Some(function) = &mut self.current
         {
-            function.metrics.cognitive.push(Decision {
+            let decision = Decision {
                 location: self.map.offset_to_line_col(span.start).to_one_based(),
                 kind,
                 nesting,
-            });
+            };
+            function.cognitive_points += decision.points();
+            function.metrics.cognitive.push(decision);
         }
     }
 
@@ -309,13 +336,20 @@ impl Branches<'_> {
         walk: impl FnOnce(&mut Self) -> Walk,
     ) -> Walk {
         let depth = self.current.as_ref().map_or(0, |f| f.cognitive_depth);
+        let before = self.current.as_ref().map_or(0, |f| f.cognitive_points);
         self.point(kind, span, depth);
+        let after = self.current.as_ref().map_or(0, |f| f.cognitive_points);
         if let Some(function) = &mut self.current {
             function.cognitive_depth += 1;
         }
         walk(self)?;
         if let Some(function) = &mut self.current {
             function.cognitive_depth -= 1;
+            let points = function.cognitive_points - before;
+            // A lone decision already appears in the individual breakdown.
+            if function.cognitive_points > after {
+                function.blocks.push((kind, span, points));
+            }
         }
         ControlFlow::Continue(())
     }

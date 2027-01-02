@@ -38,6 +38,7 @@ much of the leading score comes from nesting. For example, with
 
 ```text
 Cognitive score  4 = 3 decision points + 1 nesting point (25%)
+Hotspot  lines 4–6 · if · 3/4 points (75%)
 ```
 
 Each recorded decision contributes one base point. The percentage is the
@@ -45,6 +46,13 @@ share of the total score added by nesting, rounded to the nearest whole
 percent. If there are more than three decisions and nesting adds points,
 the overview lists the three highest individual contributions first.
 Ties follow source order. The full list below stays in source order.
+
+When a control structure contains more than half the score, the verbose
+overview highlights the innermost qualifying block. Here the `if` contributes
+two points and `&&` adds one. The total includes nesting from the surrounding
+loop, so moving this block won’t necessarily save three points.
+Briarpatch skips single decisions and blocks that account for the entire
+score. If two branches split the score evenly, neither gets a hotspot.
 
 ## What adds points
 
