@@ -30,25 +30,68 @@ const MAX_CHECKS: usize = 32;
 #[derive(Debug)]
 pub(super) struct SearchLimit;
 
+/// One hypothetical extraction, independent of other candidates in the caller.
+/// Assume a fresh helper name, unchanged expressions and plain variable arguments.
+#[derive(Debug)]
+pub(super) struct Projection {
+    pub candidate: Candidate,
+    pub before: u64,
+    pub caller: u64,
+    pub helper: u64,
+    pub saved: u64,
+}
+
 pub(super) fn discover(
     body: &Block<'_, '_>,
     map: &SourceMap,
     params: &[Param<'_, '_>],
     by_ref: bool,
     decisions: &[Decision],
-) -> Result<Vec<Candidate>, SearchLimit> {
-    let mut candidates = calculations(body, map, params, by_ref)?;
-    // A calculation at depth zero keeps its full score in a helper. Use
-    // this callable's recorded nesting, since not every block adds depth.
-    candidates.retain(|c| {
-        decisions
-            .iter()
-            .filter(|d| c.range.contains(&d.location) && matches!(d.kind, "match" | "ternary"))
-            .map(|d| d.nesting)
-            .min()
-            .is_some_and(|depth| depth > 0)
-    });
-    Ok(candidates)
+) -> Result<Vec<Projection>, SearchLimit> {
+    let candidates = calculations(body, map, params, by_ref)?;
+    let before = decisions.iter().map(Decision::points).sum();
+    Ok(candidates
+        .into_iter()
+        .filter_map(|candidate| project(candidate, decisions, before))
+        .collect())
+}
+
+fn project(candidate: Candidate, decisions: &[Decision], before: u64) -> Option<Projection> {
+    let mut moved = 0;
+    let mut branches = 0;
+    let mut outer = u32::MAX;
+    let mut deepest = 0;
+    for d in decisions
+        .iter()
+        .filter(|d| candidate.range.contains(&d.location))
+    {
+        match d.kind {
+            "match" | "ternary" => {
+                branches += 1;
+                outer = outer.min(d.nesting);
+                deepest = deepest.max(d.nesting);
+            }
+            // Logical sequences keep their base point in the helper.
+            "&&" | "||" | "and" | "or" | "xor" if d.nesting == 0 => {}
+            // A direct self-call can lose its recursion point or shift it to
+            // another call. Withhold estimates for any unmodelled decision.
+            _ => return None,
+        }
+        moved += d.points();
+    }
+    // Require evidence of both the surrounding depth and a nested branch.
+    // Every match and ternary loses only the layers outside the selection.
+    if outer == 0 || deepest <= outer {
+        return None;
+    }
+    let saved = u64::from(outer) * branches;
+    Some(Projection {
+        candidate,
+        before,
+        caller: before - moved,
+        helper: moved - saved,
+        saved,
+    })
 }
 
 fn calculations(
