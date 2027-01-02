@@ -77,7 +77,8 @@ fn cognitive_breakdown(finding: &Violation, out: &mut impl Write) -> io::Result<
     }
     let score = finding.score;
     // A finding always exceeds a nonnegative limit.
-    let percent = (100 * nesting + score / 2) / score;
+    let percentage = |points: u64| (100 * points + score / 2) / score;
+    let percent = percentage(nesting);
     let decisions = finding.evidence.len();
     let plural = |n: u64| if n == 1 { "" } else { "s" };
     writeln!(
@@ -86,6 +87,20 @@ fn cognitive_breakdown(finding: &Violation, out: &mut impl Write) -> io::Result<
         plural(decisions as u64),
         plural(nesting)
     )?;
+    if let Some(h) = &finding.hotspot {
+        let range = if h.line == h.end_line {
+            format!("line {}", h.line)
+        } else {
+            format!("lines {}–{}", h.line, h.end_line)
+        };
+        writeln!(
+            out,
+            "      Hotspot  {range} · {} · {}/{score} points ({}%)",
+            h.kind,
+            h.points,
+            percentage(h.points)
+        )?;
+    }
     if decisions > 3 && nesting > 0 {
         writeln!(out, "      Largest contributions")?;
         for (points, line, column, kind) in largest {

@@ -4392,3 +4392,78 @@ fn similar_uses_one_representative_and_keeps_focused_output_bounded() {
     assert!(render(&["--similar", "--help"]).contains("#similar-bodies"));
     assert!(render(&["--similar", "--quiet"]).is_empty());
 }
+
+#[test]
+fn cognitive_hotspot_selects_innermost_majority_and_excludes_callbacks() {
+    let p = Project::new("hotspot");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function handle($items) {
+    if (!$items) return;
+    foreach ($items as $item) {
+        if ($item) {
+            while (ready()) consume();
+            register(function () { if (ok()) work(); });
+        }
+    }
+}",
+    );
+    let j = p.local_json(&[], 0);
+    // Guard +1, foreach +1, if +2, while +3. The callback scores separately.
+    assert_eq!(
+        j["priorities"][0]["cognitive_hotspot"],
+        serde_json::json!({
+            "kind":"if","line":5,"column":9,"end_line":8,"end_column":10,"points":5
+        })
+    );
+    assert_eq!(
+        j["priorities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g.get("cognitive_hotspot").is_some())
+            .count(),
+        1
+    );
+    assert_eq!(p.json(1)["findings"], j["findings"]);
+    let text = String::from_utf8(p.local(&["--verbose"], 0).stdout).unwrap();
+    assert!(
+        text.contains("Hotspot  lines 5–8 · if · 5/7 points (71%)"),
+        "{text}"
+    );
+    assert!(
+        !String::from_utf8(p.local(&[], 0).stdout)
+            .unwrap()
+            .contains("Hotspot")
+    );
+}
+
+#[test]
+fn cognitive_hotspot_omits_ties_whole_scores_and_single_decisions() {
+    let p = Project::new("no-hotspot");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function tied() {
+    if (a()) { if (b()) work(); }
+    if (c()) { if (d()) work(); }
+}
+function whole() { if (a()) { if (b()) work(); } }
+function flat() { if (a()) return; if (b()) return; if (c()) work(); }",
+    );
+    let j = p.local_json(&[], 0);
+    let groups = j["priorities"].as_array().unwrap();
+    assert_eq!(
+        j["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == "cognitive-complexity")
+            .count(),
+        3
+    );
+    assert!(groups.iter().all(|g| g.get("cognitive_hotspot").is_none()));
+}

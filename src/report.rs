@@ -610,6 +610,8 @@ impl Report {
 #[derive(Serialize)]
 struct Violation {
     #[serde(skip)]
+    hotspot: Option<Box<crate::engine::Hotspot>>,
+    #[serde(skip)]
     shared: Option<std::sync::Arc<Violation>>,
     #[serde(skip)]
     body_ranges: Vec<std::ops::Range<Location>>,
@@ -697,6 +699,7 @@ fn duplicates(
             .collect();
         Violation {
             shared: None,
+            hotspot: None,
             body_ranges: Vec::new(),
             route_registration: false,
             path: path(first),
@@ -768,6 +771,7 @@ impl Violation {
             route_registration,
             shared: None,
             symbol: finding.symbol,
+            hotspot: finding.hotspot,
             body_ranges: finding.body_ranges,
             enclosing_symbol: finding.enclosing_symbol,
             score: finding.score,
