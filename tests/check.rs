@@ -4467,3 +4467,101 @@ function flat() { if (a()) return; if (b()) return; if (c()) work(); }",
     );
     assert!(groups.iter().all(|g| g.get("cognitive_hotspot").is_none()));
 }
+
+#[test]
+fn loop_guard_explains_the_nesting_removed_by_continue() {
+    let p = Project::new("loop-guard");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    let source = r"<?php
+function handle($items) {
+    foreach ($items as $item) {
+        if (eligible($item)) {
+            if (ready() && safe()) work();
+            while (waiting()) pause();
+            register(function () { if (ok()) work(); });
+        }
+    }
+}";
+    p.write("a.php", source);
+    let j = p.local_json(&[], 0);
+    let group = &j["priorities"][0];
+    assert_eq!(
+        group["loop_guard"],
+        serde_json::json!({"line":4,"column":9,"nested_decisions":2})
+    );
+    assert_eq!(p.json(1)["findings"], j["findings"]);
+    let score = |j: &serde_json::Value| {
+        j["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["rule"] == "cognitive-complexity" && f["line"] == 2)
+            .unwrap()["score"]
+            .as_u64()
+            .unwrap()
+    };
+    // foreach +1, if +2, inner if +3, && +1, while +3.
+    assert_eq!(score(&j), 10);
+    let text = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
+    assert!(
+        text(&["--verbose"]).contains(
+            "Try  4:9 · Invert the if and continue early to move 2 decisions up one level."
+        )
+    );
+    assert!(!text(&[]).contains("continue early"));
+    p.write(
+        "a.php",
+        &source
+            .replace("if (eligible($item)) {", "if (!eligible($item)) continue;")
+            .replace("        }\n    }", "    }"),
+    );
+    let flat = p.local_json(&[], 0);
+    assert_eq!(score(&flat), 8);
+    assert!(flat["priorities"][0].get("loop_guard").is_none());
+}
+
+#[test]
+fn loop_guard_requires_a_final_if_with_no_alternative_and_nested_control_flow() {
+    let p = Project::new("skip-loop-guard");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function skip($items) {
+    foreach ($items as $x) { if (a()) { if (b()) work(); } finish(); }
+    while (a()) { if (b()) { if (c()) work(); } else stop(); }
+    for (;;) { if (b()) { if (c()) work(); } elseif (d()) stop(); }
+    do { if (a() ? b() : c()) { register(function () { if (d()) work(); }); } } while (ok());
+    foreach ($items as $x) { if (a()) { work(b() && c()); } }
+    if (a()) { if (b()) work(); }
+}",
+    );
+    let j = p.local_json(&[], 0);
+    assert!(
+        j["priorities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g.get("loop_guard").is_none())
+    );
+}
+
+#[test]
+fn loop_guard_prefers_more_nested_decisions_then_source_order() {
+    let p = Project::new("rank-loop-guard");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function handle() {
+    while (a()) { if (b()) { if (c()) work(); } }
+    for (;;) { if (a()) { if (b()) work(); if (c()) stop(); } }
+    do { if (d()) { if (e()) work(); if (f()) stop(); } } while (ok());
+}",
+    );
+    let j = p.local_json(&[], 0);
+    assert_eq!(
+        j["priorities"][0]["loop_guard"],
+        serde_json::json!({"line":4,"column":16,"nested_decisions":2})
+    );
+}
