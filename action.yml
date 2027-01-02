@@ -1,9 +1,15 @@
 name: Briarpatch
-description: Check PHP code health and annotate pull requests with the configured limits
+description: Check PHP code health or compare function scores with a Git revision
 inputs:
   path:
     description: PHP project directory relative to the checkout
     default: '.'
+  mode:
+    description: Use check for configured project limits or audit for function regressions
+    default: 'check'
+  base:
+    description: Local Git revision for audit (defaults to the tested pull request merge's first parent)
+    default: ''
   report-only:
     description: Warn about violations while still failing incomplete scans
     default: 'false'

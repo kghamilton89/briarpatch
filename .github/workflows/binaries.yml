@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - name: Identify the native target
@@ -44,6 +45,13 @@ jobs:
         with:
           path: examples/php
           review: 'true'
+      - name: Audit the tested PR merge through the GitHub Action
+        if: github.event_name == 'pull_request'
+        uses: ./
+        with:
+          path: examples/php
+          mode: audit
+          report-only: 'true'
       - name: Test annotations and failure handling on a separate checkout
         if: runner.os == 'Linux'
         run: node --test tests/action.cjs

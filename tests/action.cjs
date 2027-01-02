@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -113,4 +113,91 @@ test('nested projects keep annotations separate from advisory reviews and fail i
   assert.equal(broken.reviewJson, undefined);
   assert.equal(broken.reviewFindings, undefined);
   assert.equal(broken.reviewStatus, undefined);
+});
+
+test('audit compares the tested merge with its first parent and reports every change', t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'briarpatch-audit-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const workspace = path.join(temp, 'checkout');
+  const project = path.join(workspace, 'php app');
+  fs.mkdirSync(project, { recursive: true });
+  const git = (...args) => execFileSync('git', [
+    '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args,
+  ], { cwd: workspace, encoding: 'utf8' }).trim();
+  const file = path.join(project, 'methods.php');
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(file, '<?php function kept($a, $b) {} function improved($a, $b) {}');
+  fs.writeFileSync(path.join(project, 'briarpatch.toml'), 'max_parameters = 1');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('checkout', '-qb', 'change');
+  fs.writeFileSync(file, '<?php function kept($a, $b) {} function improved($a) {}');
+  git('commit', '-qam', 'change');
+  git('checkout', '-q', 'main');
+  git('merge', '--no-ff', '-qm', 'test merge', 'change');
+  const head = git('rev-parse', 'HEAD');
+
+  function run(expected, inputs = {}) {
+    const summary = path.join(temp, 'summary');
+    const output = path.join(temp, 'output');
+    fs.writeFileSync(summary, '');
+    fs.writeFileSync(output, '');
+    const result = spawnSync(process.execPath, [path.join(__dirname, '../scripts/action.cjs')], {
+      cwd: workspace, encoding: 'utf8',
+      env: {
+        ...process.env, RUNNER_TEMP: temp, GITHUB_WORKSPACE: workspace,
+        GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary,
+        GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/42/merge', GITHUB_SHA: head,
+        INPUT_PATH: 'php app', INPUT_MODE: 'audit', INPUT_BASE: '', INPUT_BASELINE: 'false',
+        INPUT_REVIEW: 'false', 'INPUT_REPORT-ONLY': 'true', ...inputs,
+      },
+    });
+    assert.equal(result.status, expected, result.stdout + result.stderr);
+    const outputs = fs.readFileSync(output, 'utf8');
+    const report = outputs.match(/^report=(.+)$/m)?.[1];
+    return { stdout: result.stdout, summary: fs.readFileSync(summary, 'utf8'), outputs,
+      report: report && JSON.parse(fs.readFileSync(report, 'utf8')) };
+  }
+
+  const clean = run(0);
+  assert.equal(clean.report.audit.base, base);
+  assert.equal(clean.report.findings.length, 0);
+  assert.match(clean.summary, /improved.*2 → 1.*resolved/);
+  assert.doesNotMatch(clean.summary, /kept/);
+  const shallow = path.join(temp, 'shallow');
+  git('clone', '--quiet', '--depth=1', require('node:url').pathToFileURL(workspace).href, shallow);
+  assert.match(run(2, { GITHUB_WORKSPACE: shallow }).stdout, /fetch-depth: 2/);
+  assert.match(run(2, { GITHUB_SHA: base }).stdout, /merge/i);
+  assert.match(run(2, { GITHUB_EVENT_NAME: 'push' }).stdout, /base/i);
+  assert.match(run(2, { INPUT_BASELINE: 'true' }).stdout, /baseline/i);
+  assert.match(run(2, { INPUT_MODE: 'other' }).stdout, /mode/i);
+  assert.match(run(2, { INPUT_MODE: 'check', INPUT_BASE: base }).stdout, /base/i);
+  assert.equal(run(2, { INPUT_BASE: 'missing-revision' }).report.status, 'incomplete');
+
+  fs.writeFileSync(file, '<?php function kept($a, $b, $c) {} function improved($a) {}');
+  const extra = path.join(project, 'more%,:\n## heading.php');
+  fs.writeFileSync(extra, '<?php\n' + Array.from({ length: 12 }, (_, i) =>
+    `function added${i}($a, $b) {}`).join('\n'));
+  const advisory = run(0, { INPUT_REVIEW: 'true' });
+  assert.equal(advisory.report.findings.length, 13);
+  assert.match(advisory.outputs, /^status=violations\nfindings=13\n/);
+  assert.match(advisory.stdout, /^::warning .*file=php app\/methods.php,line=1::.*previously 2/m);
+  assert.match(advisory.summary, /heading.php:13.*added11/);
+  assert.doesNotMatch(advisory.summary, /^## heading/m);
+  assert.match(advisory.summary, /advisory review/);
+  const strict = run(1, { INPUT_BASE: base, GITHUB_EVENT_NAME: 'push', 'INPUT_REPORT-ONLY': 'false' });
+  assert.match(strict.stdout, /^::error .*kept/m);
+  assert.deepEqual(strict.report, advisory.report);
+  // Without a config the audit still uses suggested limits, while check requires one.
+  fs.unlinkSync(path.join(project, 'briarpatch.toml'));
+  const suggested = run(0);
+  assert.equal(suggested.report.audit.configuration, 'suggested');
+  assert.equal(suggested.report.findings.length, 0);
+  fs.writeFileSync(path.join(project, 'briarpatch.toml'), 'max_parameters = 1');
+  fs.writeFileSync(file, '<?php function (');
+  const broken = run(2, { INPUT_REVIEW: 'true' });
+  assert.equal(broken.report.status, 'incomplete');
+  assert.doesNotMatch(broken.stdout, /^::warning/m);
+  assert.doesNotMatch(broken.outputs, /^review-status=/m);
 });
