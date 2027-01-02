@@ -310,6 +310,20 @@ An exceeded or expired exception fails the audit even if the score is unchanged.
 return 2. No saved baseline is read or written. Run the overview separately
 for project-wide duplication and advisory review.
 
+In development builds after beta.4, Git audits can also compare an edited
+PHP closure when both revisions have one direct closure in the same unique
+named function or method. Briarpatch fingerprints the source from the
+enclosing name through the end of its body, omitting only the closure
+body and normalising CRLF. This includes the call site, signature and
+captured variables. Moving the file preserves the match. Replacing a
+closure body at the same site counts as editing that site, so inspect the
+diff and test the behaviour.
+
+Top-level closures, closures inside callbacks, arrow functions and multiple
+direct closures keep exact matching. An unmatched violation can still fail
+the audit. [Saved baselines](ci.md#baselines) always use the original
+source fingerprint.
+
 In development builds after beta.4, a complete audit also reports lower
 scores for previously over-limit functions in `audit.improvements`. Each
 entry gives the current `path`, `line`, `column`, `symbol` and `rule`, along
