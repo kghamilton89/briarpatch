@@ -441,7 +441,7 @@ The scanner has no evidence here about the type of `$invoice`.
 
 ### Direct Laravel container calls
 
-Development builds after beta.4 can link a direct call such as
+Beta.5 can link a direct call such as
 `app(Invoice::class)->send()` or `resolve(Invoice::class)?->send()` to
 a possible declaration. Run `briarpatch parse . --symbols` in a project
 that requires `laravel/framework` in Composer.
@@ -462,7 +462,7 @@ this evidence.
 
 ### Laravel services assigned to local variables
 
-In development builds after beta.4, the same `container_candidate` field
+In beta.5, the same `container_candidate` field
 can appear on a call through a local variable.
 
 ```php
@@ -1236,7 +1236,7 @@ Briarpatch keeps evidence for the original object too, since a later
 by reference, other intervening statements and unknown object types can
 hide uses.
 
-In development builds after beta.4, a full ternary such as
+In beta.5, a full ternary such as
 `$this->{$ok ? 'success' : 'warning'}()` records both possible names in
 `possible_names` in true-branch then false-branch order. The call stays
 `dynamic` with a null `name` and no target. Both names remain protected

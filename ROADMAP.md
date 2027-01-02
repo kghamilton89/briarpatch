@@ -14,7 +14,7 @@ now keep matching methods off the list when the class is known.
 [CI can report candidates](docs/ci.md#dead-code-review)
 while still failing incomplete scans.
 [Unused-code coverage](research/unused-coverage.md) sets the precision target
-for expanding review. Development builds add experimental
+for expanding review. Beta.5 adds experimental
 [internal class review](docs/reference.md#review-internal-classes).
 
 - [Controlled changes](research/private-methods.md#listing-methods-through-reflection)

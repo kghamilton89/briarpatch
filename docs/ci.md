@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: kghamilton89/briarpatch@c61ae9c6e4ef6438d0bcb1ceb3d793b673689477
+      - uses: kghamilton89/briarpatch@0bbc889ce02966c4bcea7400e627cd7fdc8314d1
         id: health
         with:
           report-only: 'true'
@@ -39,7 +39,7 @@ jobs:
 Commit both files and open a pull request. Look for warnings on the
 diff and [possible dead code](#dead-code-review) in the job summary.
 
-The workflow pins [Briarpatch v0.9.0-beta.4](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.4)
+The workflow pins [Briarpatch v0.9.0-beta.5](https://github.com/kghamilton89/briarpatch/releases/tag/v0.9.0-beta.5)
 to the same commit as the [local install](../README.md#build-locally).
 To upgrade, review the changes and replace the commit after `@`.
 
@@ -62,7 +62,7 @@ For example, to try a baseline in a subdirectory without blocking merges
 on violations, use this step after checkout.
 
 ```yaml
-      - uses: kghamilton89/briarpatch@c61ae9c6e4ef6438d0bcb1ceb3d793b673689477
+      - uses: kghamilton89/briarpatch@0bbc889ce02966c4bcea7400e627cd7fdc8314d1
         id: health
         with:
           path: apps/api
@@ -246,7 +246,7 @@ The check never rewrites ceilings automatically.
 
 ## Reviewed exceptions
 
-In development builds after beta.4, [defer a finding](reference.md#defer-a-finding)
+In beta.5, [defer a finding](reference.md#defer-a-finding)
 to fill in the table below automatically. An optional `until = "2030-06-01"`
 restores enforcement at the start of that day in UTC. Upgrade CI before
 adding this field because beta.4 rejects unknown settings.
@@ -341,7 +341,7 @@ Each finding includes `path`, `line`, `column`, `rule`, `symbol`, `score`,
 | --- | --- |
 | `cognitive-complexity` | Each `decision` gives its location, kind, points and nesting cost. |
 | `cyclomatic-complexity` | Each `path` gives its location, kind and points, including the entry point. |
-| `function-lines` | `lines` gives the inclusive first and last lines. In development builds after beta.4, subtract `nested_lines` when present. |
+| `function-lines` | `lines` gives the inclusive first and last lines. In beta.5, subtract `nested_lines` when present. |
 | `nesting` | `deepest` gives the first location at maximum depth. |
 | `parameters` | The score is the count. The evidence array is empty. |
 | `duplication` | The score is the token count per copy. Each `copy` has a path, line, column, end_line and end_column. The end is exclusive. |

@@ -33,8 +33,8 @@ overwrite an existing file.
 | `init` | Creates `briarpatch.toml`. Preview with `--dry-run`. |
 | `baseline` | Creates `briarpatch.baseline.json`. |
 | `review --json-report FILE` | Creates a new report and refuses to overwrite an existing one. |
-| `defer` (development builds after beta.4) | Creates or edits `briarpatch.toml`. Preview with `--dry-run`. |
-| `config upgrade --apply` (development builds after beta.4) | Updates `briarpatch.toml`. Omit `--apply` to preview. |
+| `defer` (beta.5+) | Creates or edits `briarpatch.toml`. Preview with `--dry-run`. |
+| `config upgrade --apply` (beta.5+) | Updates `briarpatch.toml`. Omit `--apply` to preview. |
 
 ### Work through a large project
 
@@ -61,26 +61,26 @@ must have both the expected path ending (`composer/ClassLoader.php` or
 Directories named `Testing` retain normal priority. These are hints about
 where to start reading.
 
-**Development builds after beta.4** rank whole directories named `migrations`
+**Beta.5** ranks whole directories named `migrations`
 alongside tests and fixtures, regardless of case. Use `--path database/migrations`
 to concentrate on that directory. A file named `migrations.php` keeps normal
 priority.
 
-These builds also change how a group earns its place. With a cognitive limit
+With a cognitive limit
 enabled, cyclomatic complexity breaks ties. A long string of guards can create
 many paths while staying easy to read. A function over only its cyclomatic
 limit therefore follows groups with other violations at the same source level.
 Run `briarpatch --rule cyclomatic-complexity` to rank by path count. With no
 cognitive limit, cyclomatic complexity competes like any other rule.
 
-In development builds after beta.4, the overview also treats a file ending
+In beta.5, the overview also treats a file ending
 in `Test.php` as a test when it declares a class directly extending
 `Tests\TestCase` or `PHPUnit\Framework\TestCase`. This includes imported
 aliases. The filename alone is insufficient.
 
 ### Cognitive priority
 
-Development builds after beta.4 use these defaults for the overview.
+Beta.5 uses these defaults for the overview.
 To customise them, put the top-level limit before any TOML tables.
 
 ```toml
@@ -123,7 +123,7 @@ For example, with both limits set to 2, three nested conditions score 6
 for cognitive complexity and 4 for paths. They rank ahead of a flat guard
 scoring 3 and 12 respectively. Both scores remain visible and enforceable.
 
-In development builds after beta.4, [starter settings](#laravel-registrations-and-migrations)
+In beta.5, [starter settings](#laravel-registrations-and-migrations)
 skip length for closures that only register Laravel routes. When length
 checking is enabled for them, they rank alongside tests if length is
 their only finding. This recognises common HTTP verbs, groups and
@@ -153,7 +153,7 @@ The summary still covers the project. Use `--all` for every matching group,
 alone for errors only. Redirected output is plain text. Set `NO_COLOR` to
 disable terminal colours.
 
-In development builds after beta.4, combine `--top`, `--path` and `--rule`
+In beta.5, combine `--top`, `--path` and `--rule`
 with `--format json` for a [focused overview](#read-the-overview).
 JSON includes every matching group unless you set `--top`. The options
 `--all`, `--verbose` and `--quiet` apply only to text.
@@ -163,7 +163,7 @@ briarpatch --format json --top 5
 briarpatch --format json --path src --rule cognitive-complexity --top 3
 ```
 
-In development builds after beta.4, use `briarpatch --verbose --top 1`
+In beta.5, use `briarpatch --verbose --top 1`
 to see the leading finding with its `explain` command. Filtering by path
 or rule down to one displayed group also shows the hint. For a unique
 named function or method you may see a [defer command](#defer-a-finding).
@@ -189,7 +189,7 @@ to include duplication. [Baselines](ci.md#baselines) cover function rules only.
 
 ### Upgrade settings
 
-In development builds after beta.4, preview new starter settings from the
+In beta.5, preview new starter settings from the
 project root. Run the second command only if you want all proposed changes.
 
 ```sh
@@ -228,7 +228,7 @@ the `overview` object includes these fields.
   `settings` lists the limits, with null for disabled rules.
 - `parsed` and `ignored` count files. `callables` counts checked bodies
   and `lines` counts physical source lines in the health scan.
-- `selection` appears only in focused JSON overviews after beta.4. It records
+- `selection` appears only in focused JSON overviews from beta.5 onward. It records
   `path`, `rule` and `top` (null when omitted). `matching_groups` counts ranked
   groups after path and rule filters and before the top limit. `total_findings`
   and `total_review_findings` count the two original finding arrays before
@@ -239,10 +239,10 @@ the `overview` object includes these fields.
   `{"findings":[1,2]}` pointing into `findings`, or `{"review":0}` pointing into
   `review.findings`. Indexes are zero-based and local to this report. An
   optional `source` label identifies `test`, `generated`, `composer`, `migration`
-  or `route_registration` groups. In development builds after beta.4 the
+  or `route_registration` groups. In beta.5, the
   first index of a multi-rule group identifies its leading rule. The
   top-level `findings` array stays in source order.
-  In development builds after beta.4, a callback group can include
+  In beta.5, a callback group can include
   `enclosing_symbol`, the nearest named method or function, as in
   `{closure} in Invoice::save`. Nested callbacks inherit the same name.
   Top-level callbacks omit it. This short display name is for navigation
@@ -322,7 +322,7 @@ An exceeded or expired exception fails the audit even if the score is unchanged.
 return 2. No saved baseline is read or written. Run the overview separately
 for project-wide duplication and advisory review.
 
-In development builds after beta.4, Git audits can also compare an edited
+In beta.5, Git audits can also compare an edited
 PHP closure when both revisions have one direct closure in the same unique
 named function or method. Briarpatch fingerprints the source from the
 enclosing name through the end of its body, omitting only the closure
@@ -336,7 +336,7 @@ direct closures keep exact matching. An unmatched violation can still fail
 the audit. [Saved baselines](ci.md#baselines) always use the original
 source fingerprint.
 
-In development builds after beta.4, a complete audit also reports lower
+In beta.5, a complete audit also reports lower
 scores for previously over-limit functions in `audit.improvements`. Each
 entry gives the current `path`, `line`, `column`, `symbol` and `rule`, along
 with `previous_score`, `score`, `limit` and `resolved`. For example, with a
@@ -390,7 +390,7 @@ change during the beta. [Compare results before upgrading](compatibility.md#upgr
 
 ### Defer a finding
 
-In development builds after beta.4, copy the declaration location from
+In beta.5, copy the declaration location from
 a function finding and give a short reason from the project root.
 The location can include the column printed by `check`.
 
@@ -449,7 +449,7 @@ constructs. Using the old key returns exit 2 with migration instructions.
 
 ### Method arguments
 
-In development builds after beta.4, try `briarpatch --rule parameters --verbose`
+In beta.5, try `briarpatch --rule parameters --verbose`
 to see how callers use a method with a long signature.
 
 ```text
@@ -477,7 +477,7 @@ summary says nothing about whether the method is used.
 
 ### Nested callables
 
-**Development builds after beta.4.** Suggested settings and new `init` files
+**New in beta.5.** Suggested settings and new `init` files
 enable `ignore_nested_callable_lines = true`. Existing configurations that omit
 the key retain inclusive counting. A nested callable still has its own score.
 For the enclosing function, subtract only lines strictly between the nested
@@ -508,7 +508,7 @@ ignore_promoted_constructor_parameters = true
 ignore_promoted_constructor_lines = true
 ```
 
-Development builds after beta.4 enable both options in suggested settings
+Beta.5 enables both options in suggested settings
 and new `init` files. Existing configurations can opt into each separately.
 These skip the parameter and length checks respectively when the constructor
 has at least one parameter, the body is empty apart from comments
@@ -520,7 +520,7 @@ exceptions that become stale after enabling the option.
 
 ### Laravel registrations and migrations
 
-Development builds after beta.4 use these top-level options in suggested
+Beta.5 uses these top-level options in suggested
 settings and new `init` files. Existing projects keep their current checks
 unless they enable the options. Use `briarpatch config show` to see them.
 
@@ -595,7 +595,7 @@ should change together. Shared syntax alone can be intentional boilerplate.
 
 ### Shared duplicate blocks
 
-Development builds after beta.4 can show several exact matches together
+Beta.5 can show several exact matches together
 in the overview. For example, four pairs might share a shorter sequence
 with a ninth file. Use `briarpatch --rule duplication --all --verbose` to
 see the common range in all nine locations followed by the longer matches.
@@ -614,7 +614,7 @@ An additional location in a shared block creates no new CI violation.
 
 ### Similar bodies
 
-**Experimental in development builds after beta.4.** Use this advisory
+**Experimental in beta.5.** Use this advisory
 view to find related code when changing a function or method.
 
 ```sh
@@ -687,8 +687,8 @@ briarpatch parse /path/to/project --list
   A non-UTF-8 file with a NUL byte or without a recognised PHP opening
   tag still makes the scan incomplete.
 - Inside the supplied directory, it skips symlinks, `.blade.php` templates
-  and directories named `.git`, `vendor` or `node_modules`. Development builds after beta.4
-  also skip `storage/framework/cache/phpstan` directly under the scan root
+  and directories named `.git`, `vendor` or `node_modules`. Beta.5
+  also skips `storage/framework/cache/phpstan` directly under the scan root
   in both the working tree and the Git revision used by `audit`. Other PHPStan
   cache locations require an explicit exclusion. Each skipped
   directory counts once. Git ignore rules do not affect selection.
@@ -710,7 +710,7 @@ briarpatch parse /path/to/project --list
 
 ### Exclude paths from one rule
 
-**Development builds after beta.4.** To keep files available for other
+**New in beta.5.** To keep files available for other
 checks, add either top-level setting alongside the corresponding limit.
 Neither list excludes paths by default.
 
@@ -733,7 +733,7 @@ Review baselines and exceptions after changing the scope or scoring options.
 
 ### Exclude files
 
-In beta.4, if a project includes tooling stubs with alternative declarations,
+If a project includes tooling stubs with alternative declarations,
 inspect the files before deciding whether they belong in the scan. The default
 scan still reports any parse errors. To try a narrower scope without writing
 settings, run the following from the project root.
@@ -825,7 +825,7 @@ Zero candidates only describes the declarations Briarpatch reviewed.
 A class can have a reviewed private method while the class itself, its public
 API and other methods remain outside the unused-code check.
 
-**Development builds after beta.4** show counts in the overview and
+**Beta.5** shows counts in the overview and
 `briarpatch review`. Read `review.coverage` in overview JSON or `coverage`
 in review JSON. Older reports omit the field. An incomplete scan sets it to
 `null`. In either case, coverage is unknown.
@@ -849,7 +849,7 @@ and dependency types loaded for inheritance lookup do not contribute.
 
 ### Review internal classes
 
-**Experimental in development builds after beta.4.** Use this only for an
+**Experimental in beta.5.** Use this only for an
 application directory whose classes have no external consumers, automatic
 discovery or registration outside the scanned PHP. For example, from a
 Composer application root with a private `src/Internal` directory, run
@@ -894,7 +894,7 @@ object still covers functions and private methods only.
 
 #### Public method name evidence
 
-In development builds after beta.4, the same option adds
+In beta.5, the same option adds
 `coverage.classes.public_methods`. This measures how often a name appears.
 Public methods remain in `coverage.unreviewed.public_methods` for dead-code
 analysis. This evidence never produces findings or changes the exit code.
@@ -941,7 +941,7 @@ out production use. Verify the caller and any external registration.
 
 #### Direct references under tests/
 
-Development builds after beta.4 include a separate list in
+Beta.5 includes a separate list in
 `coverage.classes.test_only_references`. These classes have direct PHP
 references only under the project-root `tests/` directory. A reference
 can be a type hint, an inheritance relationship or a class constant.

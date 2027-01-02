@@ -2,7 +2,7 @@
 
 From a PHP project root, run `briarpatch --version`. Prefer
 `vendor/bin/briarpatch` for a project-local installation. The overview
-and ranked groups require beta.4. On beta.3 run `briarpatch review . --format json`
+and ranked groups require beta.4 or later. On beta.3 run `briarpatch review . --format json`
 and, if configured, `briarpatch check . --report-only --format json`.
 
 If installation is part of the task, use [Composer](composer.md) from the
@@ -13,13 +13,12 @@ composer require --dev briarpatch/briarpatch:@beta
 vendor/bin/briarpatch --format json
 ```
 
-For read-only reviews, leave project settings unchanged. Development builds
-after beta.4 support [`defer --dry-run`](reference.md#defer-a-finding)
+For read-only reviews, leave project settings unchanged. Beta.5 supports [`defer --dry-run`](reference.md#defer-a-finding)
 to preview an exception when a developer asks for one.
 
 ## Class review
 
-In development builds after beta.4, use [internal class review](reference.md#review-internal-classes)
+In beta.5, use [internal class review](reference.md#review-internal-classes)
 only when the developer identifies an application-only directory with
 statically visible callers. Preserve project scope. Report all
 `coverage.classes.withheld` reasons and the possible container call counts
@@ -106,7 +105,7 @@ For [shared duplicates](reference.md#shared-duplicate-blocks), compare the
 common range across copies. Inspect the longer individual matches in
 `findings` before deciding how much code could be shared.
 
-In development builds after beta.4, [cognitive priority](reference.md#cognitive-priority)
+In beta.5, [cognitive priority](reference.md#cognitive-priority)
 guides reading order. Even a critical score needs judgement before editing.
 The overview may include the enclosing method or
 function and one related duplicate group. Inspect both copies before
@@ -115,7 +114,7 @@ even if both complexity groups link to it.
 
 ## Verify a refactor
 
-In development builds after beta.4, start with a clean working tree so
+In beta.5, start with a clean working tree so
 `HEAD` is the version before the edit. From your project root, run
 
 ```sh
@@ -147,7 +146,7 @@ before the work. For a pull request, use the intended base revision.
   With a limit of 2, a drop from 3 to 2 has `resolved: true`. A lower score
   that still exceeds the limit has `resolved: false`.
 
-Development builds after beta.4 can compare an edited closure when only
+Beta.5 can compare an edited closure when only
 its body changed and it is the sole direct closure in a unique named
 function or method. See [closure matching](reference.md#compare-changes).
 Other edits can break the match even when a score dropped.
