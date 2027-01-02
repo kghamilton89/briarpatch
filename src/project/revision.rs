@@ -94,6 +94,7 @@ fn read_tree(
         if !header.starts_with("100")
             || !has_extension(path, "php")
             || is_blade(path)
+            || path.starts_with(super::PHPSTAN_CACHE)
             || name
                 .split('/')
                 .any(|part| matches!(part, "vendor" | "node_modules" | ".git"))

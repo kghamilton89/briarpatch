@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
+const PHPSTAN_CACHE: &str = "storage/framework/cache/phpstan";
 const COMMAND_HEADER_BYTES: usize = 256;
 
 pub struct Entry {
@@ -63,7 +64,8 @@ pub fn scan(
                     Outcome::Ignored(EXCLUDED)
                 }
                 Ok(kind) if kind.is_dir() => {
-                    if Some(path.as_path()) != vendor
+                    if path != Path::new(PHPSTAN_CACHE)
+                        && Some(path.as_path()) != vendor
                         && !matches!(
                             entry.file_name().to_str(),
                             Some(".git" | "vendor" | "node_modules")
