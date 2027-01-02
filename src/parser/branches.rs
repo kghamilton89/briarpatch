@@ -60,7 +60,7 @@ struct Function {
     // A try group affects physical nesting. Only its catches add cognitive depth.
     cognitive_depth: u32,
     cognitive_points: u64,
-    guard_candidates: Vec<(Span, Span)>,
+    guard_candidates: Vec<cognitive::Candidate>,
     blocks: Vec<(&'static str, Span, u64)>,
     recursion_target: Option<Target>,
     depth: u32,
@@ -207,8 +207,8 @@ impl Branches<'_> {
             .find(|f| f.rule == "cognitive-complexity")
         {
             if let crate::engine::Evidence::Cognitive(decisions) = &finding.evidence {
-                finding.loop_guard =
-                    cognitive::best_loop_guard(self.map, function.guard_candidates, decisions)
+                finding.guidance =
+                    cognitive::best_guidance(self.map, function.guard_candidates, decisions)
                         .map(Box::new);
             }
             // Blocks finish inside out. Two disjoint blocks cannot both hold
@@ -473,6 +473,18 @@ impl Branches<'_> {
 
 impl<'arena, 'src> Visitor<'arena, 'src> for Branches<'_> {
     type Break = Diagnostic;
+
+    fn visit_block(&mut self, block: &php_ast::Block<'arena, 'src>) -> Walk {
+        // Only direct block children can safely expand into sibling statements.
+        if self.config.max_cognitive_complexity.is_some()
+            && let Some(function) = &mut self.current
+        {
+            function
+                .guard_candidates
+                .extend(block.stmts.iter().filter_map(cognitive::redundant_else));
+        }
+        visitor::walk_block(self, block)
+    }
 
     fn visit_stmt(&mut self, stmt: &Stmt<'arena, 'src>) -> Walk {
         self.names.observe_stmt(stmt);

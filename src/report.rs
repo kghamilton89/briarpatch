@@ -610,7 +610,7 @@ impl Report {
 #[derive(Serialize)]
 struct Violation {
     #[serde(skip)]
-    loop_guard: Option<Box<crate::engine::LoopGuard>>,
+    guidance: Option<Box<crate::engine::Guidance>>,
     #[serde(skip)]
     hotspot: Option<Box<crate::engine::Hotspot>>,
     #[serde(skip)]
@@ -701,7 +701,7 @@ fn duplicates(
             .collect();
         Violation {
             shared: None,
-            loop_guard: None,
+            guidance: None,
             hotspot: None,
             body_ranges: Vec::new(),
             route_registration: false,
@@ -774,7 +774,7 @@ impl Violation {
             route_registration,
             shared: None,
             symbol: finding.symbol,
-            loop_guard: finding.loop_guard,
+            guidance: finding.guidance,
             hotspot: finding.hotspot,
             body_ranges: finding.body_ranges,
             enclosing_symbol: finding.enclosing_symbol,
