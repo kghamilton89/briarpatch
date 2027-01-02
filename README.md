@@ -199,7 +199,11 @@ without removing those files from the scan.
 
 With beta.4 or later, [`briarpatch audit --base origin/main`](docs/reference.md#compare-changes)
 compares function scores in your working tree with a local Git revision.
-It writes no baseline. For a lasting team policy, choose your
+It writes no baseline. Development builds after beta.5 can run this
+[comparison in GitHub Actions](docs/ci.md#audit-pull-request-changes)
+and show improvements alongside new findings.
+
+For a lasting team policy, choose your
 [function limits](#function-health) in `briarpatch.toml` first. Record
 existing function findings **once** on your main branch.
 

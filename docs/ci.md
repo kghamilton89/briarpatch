@@ -53,7 +53,9 @@ You can also [record exceptions](#reviewed-exceptions) for specific decisions.
 
 | Input | Default | Effect |
 | --- | --- | --- |
-| `path` | `.` | Select a directory inside the checkout, such as `apps/api`. Its root must contain `briarpatch.toml`. |
+| `path` | `.` | Select a directory inside the checkout, such as `apps/api`. Check mode requires `briarpatch.toml` there. |
+| `mode` | `check` | In development builds after beta.5, set `audit` for [PR function changes](#audit-pull-request-changes). |
+| `base` | PR merge first parent | In audit mode, optionally select a local Git revision. Required outside a standard PR merge checkout. |
 | `report-only` | `false` | Set to `true` to show violations as warnings. Incomplete scans still fail. |
 | `baseline` | `false` | Set to `true` to compare against `briarpatch.baseline.json` in the project directory. A missing baseline fails the check. |
 | `review` | `false` | Add a [dead code review](#dead-code-review) to the job summary. |
@@ -84,6 +86,44 @@ Later steps can read `steps.health.outputs.status` (including `violations`
 in report-only mode), `findings` and `errors` (counts), and `report`
 (a JSON file path on the same runner). Use `if: always()` when a step
 needs to run after a failure. Setup failures can leave these outputs empty.
+
+### Audit pull request changes
+
+**Development builds after beta.5 only.** The published beta.5 Action
+does not recognise `mode` or `base`. Use a reviewed commit containing
+these inputs. In the starter workflow above, set `fetch-depth: 2` under
+the checkout step's `with`, update the Briarpatch pin to that commit
+and use these inputs on the Briarpatch step.
+
+```yaml
+        with:
+          mode: audit
+          report-only: 'true'
+```
+
+The Action checks that the checkout is the event's PR merge commit and
+compares the working tree against its first parent. That parent is the
+base GitHub actually merged, even if the target branch moved. A shallow
+checkout missing the parents fails. For a custom checkout or another event,
+set `base` to a revision you have fetched. The Action never fetches it.
+Use `path: apps/api` to compare a nested project. Run
+`briarpatch audit --base HEAD^1` there to reproduce the default comparison
+on the same merge checkout.
+
+The [Git audit](reference.md#compare-changes) uses the current function
+limits on both revisions, falling back to suggested limits without a config.
+It includes untracked PHP, so run it before generating files. It does not
+read a saved baseline. Combining `baseline: 'true'` with audit fails.
+Duplication stays outside the function audit. Add `review: 'true'` for
+a separate project-wide advisory review.
+
+New or worsening over-limit findings and violated exceptions produce
+warnings with `report-only: 'true'` and fail the step by default.
+An incomplete comparison always fails. The summary shows the base,
+findings and improvements, including locations beyond the inline annotation
+limit. Large summaries are shortened. Read `steps.health.outputs.report`
+for the full JSON, including `audit.improvements`. Check `status` first.
+An incomplete report can contain partial scores without a valid comparison.
 
 ## Manual build
 
@@ -156,15 +196,15 @@ possibly unused functions and private methods in the **job summary**.
 Remove that line to skip the review.
 
 The Action runs `briarpatch review` on the same project after a complete
-check. It reuses the build and scans the project a second time.
+check or audit. It reuses the build and scans the project a second time.
 Candidates never fail the job. An incomplete review fails it even in
-report-only mode. An incomplete check skips the review.
+report-only mode. An incomplete check or audit skips the review.
 
 The summary previews up to 64 KiB. Later steps can read the full text
 file on the runner at `steps.health.outputs.review-report` and the
 outcome at `steps.health.outputs.review-status` (`complete` or
 `incomplete`). The original `status`, counts and JSON report describe
-the check alone.
+the primary check or audit alone.
 
 **With the Action pinned to beta.3 or later**, the same review produces two more outputs.
 

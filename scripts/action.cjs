@@ -51,7 +51,7 @@ function annotate(level, prefix, item, message) {
   console.log(`::${level} ${properties.join(',')}::${escapeData(message)}`);
 }
 
-function publish(report, file, prefix, advisory) {
+function publish(report, file, prefix, advisory, audit) {
   const { status, findings, errors } = report;
   if (report.schema_version !== 1 || !['passed', 'violations', 'incomplete'].includes(status)
       || !Array.isArray(findings) || !Array.isArray(errors)) {
@@ -59,7 +59,9 @@ function publish(report, file, prefix, advisory) {
   }
 
   for (const error of errors) annotate('error', prefix, error, error.message);
-  for (const finding of findings) {
+  // A partial audit has no comparison. Its raw scores are not PR regressions.
+  const comparable = !audit || status !== 'incomplete';
+  for (const finding of comparable ? findings : []) {
     const { rule, symbol, score, limit, previous_score, evidence } = finding;
     const previous = previous_score === undefined ? '' : `, previously ${previous_score}`;
     const message = rule === 'duplication'
@@ -90,14 +92,14 @@ function writeReviewSummary(file) {
     '## Briarpatch advisory review\n\n    ' + text.replaceAll('\n', '\n    ') + note + '\n');
 }
 
-function scan(binary, args, file) {
+function scan(binary, args, file, cwd = source) {
   // Review diagnostics can contain project-controlled text. Keep them
   // with the review, away from the runner's workflow command channel.
   const fd = fs.openSync(file, 'wx');
   let result;
   try {
     const stderr = args[0] === 'review' ? fd : 'pipe';
-    result = spawnSync(binary, args, { cwd: source, stdio: ['ignore', fd, stderr] });
+    result = spawnSync(binary, args, { cwd, stdio: ['ignore', fd, stderr] });
   } finally {
     fs.closeSync(fd);
   }
@@ -130,22 +132,82 @@ function review(binary, root, temp) {
   if (status === 2) throw new Error('Advisory review incomplete. See the job summary.');
 }
 
+function auditBase(root) {
+  const base = process.env.INPUT_BASE;
+  if (base) {
+    if (base.startsWith('-')) throw new Error('Expected a Git revision for base');
+    return base;
+  }
+  // The target may have advanced since the event payload was generated.
+  // Compare only the actual PR merge with its first parent.
+  if (process.env.GITHUB_EVENT_NAME === 'pull_request' &&
+      /^refs\/pull\/\d+\/merge$/.test(process.env.GITHUB_REF)) {
+    const [head, parent, second] = execFileSync('git', ['rev-list', '--parents', '-1', 'HEAD'],
+      { cwd: root, encoding: 'utf8' }).trim().split(' ');
+    if (head === process.env.GITHUB_SHA && parent && second) return parent;
+  }
+  throw new Error('Audit needs the pull request merge checkout with fetch-depth: 2 or an explicit base revision.');
+}
+
+function writeAuditSummary(report, prefix) {
+  const { findings, audit } = report;
+  let text = '## Briarpatch function audit\n\n';
+  if (report.status === 'incomplete') {
+    text += 'Incomplete audit. Check the errors before interpreting any scores.\n';
+  } else {
+    text += `Base ${audit.base} · Findings: ${findings.length} · Improvements: ${audit.improvements.length}\n`;
+    // Keep room for the review and GitHub's 1 MiB step summary limit.
+    let remaining = 768 * 1024;
+    for (const [heading, items] of [['Findings', findings], ['Improvements', audit.improvements]]) {
+      if (!items.length) continue;
+      text += `\n### ${heading}\n\n`;
+      for (const item of items) {
+        const { line, symbol, rule, score, previous_score, limit, resolved } = item;
+        const file = prefix ? `${prefix}/${item.path}` : item.path;
+        const change = previous_score == null ? score : `${previous_score} → ${score}`;
+        const row = `${file}:${line}  ${symbol} · ${rule} ${change} (limit ${limit})${resolved ? ' · resolved' : ''}`;
+        const literal = row.replace(/^/gm, '    ') + '\n';
+        remaining -= Buffer.byteLength(literal);
+        if (remaining < 0) break;
+        text += literal;
+      }
+      if (remaining < 0) {
+        text += '\nSummary shortened. The report output points to the full JSON file.\n';
+        break;
+      }
+    }
+  }
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
+}
+
 function run() {
   const { root, prefix } = projectDirectory();
   const advisory = enabled('REPORT-ONLY');
   const includeReview = enabled('REVIEW');
-  const args = ['check', root, '--format', 'json'];
-  if (advisory) args.push('--report-only');
-  if (enabled('BASELINE')) args.push('--baseline');
+  const baseline = enabled('BASELINE');
+  const mode = process.env.INPUT_MODE ?? 'check';
+  const audit = mode === 'audit';
+  if (!audit && mode !== 'check') throw new Error('Expected mode to be check or audit');
+  if (audit && baseline) throw new Error('Cannot combine audit with a saved baseline');
+  if (!audit && process.env.INPUT_BASE) throw new Error('base requires audit mode');
+  const args = audit
+    ? ['audit', '--base', auditBase(root), '--format', 'json']
+    : ['check', root, '--format', 'json'];
+  if (!audit && advisory) args.push('--report-only');
+  if (baseline) args.push('--baseline');
 
   const binary = build();
   const temp = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'briarpatch-'));
   const file = path.join(temp, 'report.json');
-  const status = scan(binary, args, file);
+  const status = scan(binary, args, file, audit ? root : source);
   const report = JSON.parse(fs.readFileSync(file, 'utf8'));
-  publish(report, file, prefix, advisory);
+  if (audit && report.status !== ['passed', 'violations', 'incomplete'][status]) {
+    throw new Error('Inconsistent Briarpatch audit status');
+  }
+  publish(report, file, prefix, advisory, audit);
+  if (audit) writeAuditSummary(report, prefix);
   if (includeReview && status !== 2) review(binary, root, temp);
-  return status;
+  return audit && advisory && status === 1 ? 0 : status;
 }
 
 try {
