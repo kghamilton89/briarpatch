@@ -258,14 +258,23 @@ pub struct Hotspot {
 }
 
 #[derive(Serialize)]
-pub struct LoopGuard {
-    pub line: u32,
-    pub column: u32,
-    pub nested_decisions: usize,
+#[serde(rename_all = "snake_case")]
+pub enum Guidance {
+    LoopGuard {
+        line: u32,
+        column: u32,
+        nested_decisions: usize,
+    },
+    RedundantElse {
+        line: u32,
+        column: u32,
+        exit: &'static str,
+        nested_decisions: usize,
+    },
 }
 
 pub struct Finding {
-    pub loop_guard: Option<Box<LoopGuard>>,
+    pub guidance: Option<Box<Guidance>>,
     pub hotspot: Option<Box<Hotspot>>,
     pub body_ranges: Vec<std::ops::Range<Location>>,
     pub enclosing_symbol: Option<String>,
@@ -326,7 +335,7 @@ pub fn check_function(
             && score > u64::from(limit)
         {
             findings.push(Finding {
-                loop_guard: None,
+                guidance: None,
                 hotspot: None,
                 body_ranges: Vec::new(),
                 rule,

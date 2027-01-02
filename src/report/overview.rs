@@ -5,6 +5,7 @@ use super::{
 };
 use crate::{
     cli::{GUIDE, Options, label},
+    engine::Guidance,
     parser::Declarations,
 };
 use serde::Serialize;
@@ -101,15 +102,23 @@ fn cognitive_breakdown(finding: &Violation, out: &mut impl Write) -> io::Result<
             percentage(h.points)
         )?;
     }
-    if let Some(g) = &finding.loop_guard {
-        writeln!(
+    match finding.guidance.as_deref() {
+        Some(Guidance::LoopGuard {
+            line,
+            column,
+            nested_decisions,
+        }) => writeln!(
             out,
-            "      Try  {}:{} · Invert the if and continue early to move {} decision{} up one level.",
-            g.line,
-            g.column,
-            g.nested_decisions,
-            plural(g.nested_decisions as u64)
-        )?;
+            "      Try  {line}:{column} · Invert the if and continue early to move {nested_decisions} decision{} up one level.",
+            plural(*nested_decisions as u64)
+        )?,
+        Some(Guidance::RedundantElse {
+            line, column, exit, ..
+        }) => writeln!(
+            out,
+            "      Try  {line}:{column} · Drop the else after {exit} and move its body up one level."
+        )?,
+        None => {}
     }
     if decisions > 3 && nesting > 0 {
         writeln!(out, "      Largest contributions")?;
@@ -476,7 +485,7 @@ impl Overview<'_> {
                         findings: ids,
                         shared_block,
                         cognitive_priority,
-                        loop_guard,
+                        guidance,
                         primary_copy,
                         related_duplication,
                         parameter_usage,
@@ -574,7 +583,7 @@ impl Overview<'_> {
                                     out,
                                     "      Cognitive complexity reached the review threshold of {}.{}",
                                     config.cognitive_priority.review,
-                                    if loop_guard.is_some() {
+                                    if guidance.is_some() {
                                         ""
                                     } else {
                                         " Check whether a split would simplify the logic."

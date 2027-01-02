@@ -4565,3 +4565,108 @@ function handle() {
         serde_json::json!({"line":4,"column":16,"nested_decisions":2})
     );
 }
+
+#[test]
+fn else_after_return_counts_only_nesting_in_the_same_callable() {
+    let p = Project::new("else-return");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    let source = r"<?php
+function handle($ok) {
+    if (!$ok) {
+        logFailure();
+        return;
+    } else {
+        if (ready() && safe()) work();
+        register(function () { if (ok()) work(); });
+    }
+}";
+    p.write("a.php", source);
+    let j = p.local_json(&[], 0);
+    assert_eq!(
+        j["priorities"][0]["redundant_else"],
+        serde_json::json!({
+            "line":6,"column":7,"exit":"return","nested_decisions":1
+        })
+    );
+    assert_eq!(p.json(1)["findings"], j["findings"]);
+    let text = |args: &[&str]| String::from_utf8(p.local(args, 0).stdout).unwrap();
+    // if +1, else +1, nested if +2, && +1.
+    let before = text(&["--verbose"]);
+    assert!(before.contains("Cognitive score  5 ="));
+    assert!(
+        before.contains("Try  6:7 · Drop the else after return and move its body up one level.")
+    );
+    assert!(!text(&[]).contains("Drop the else"));
+    p.write(
+        "a.php",
+        &source.replace("} else {", "}").replace("    }\n}", "}"),
+    );
+    let after = text(&["--verbose"]);
+    assert!(after.contains("Cognitive score  3 ="));
+    assert!(!after.contains("Drop the else"));
+}
+
+#[test]
+fn else_after_throw_can_remove_a_single_point() {
+    let p = Project::new("else-throw");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function handle() {
+    if (bad()) { throw new Exception(); } else { work(); }
+}",
+    );
+    let j = p.local_json(&[], 0);
+    assert_eq!(j["priorities"][0]["redundant_else"]["exit"], "throw");
+    assert_eq!(j["priorities"][0]["redundant_else"]["nested_decisions"], 0);
+}
+
+#[test]
+fn else_guidance_skips_fallthrough_chains_and_unbraced_parents() {
+    let p = Project::new("else-skip");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    p.write(
+        "a.php",
+        r"<?php
+function skip() {
+    if (a()) { if (b()) return; } else { work(); }
+    if (a()) { register(function () { return; }); } else { work(); }
+    if (a()) { ready() || throw new Exception(); } else { work(); }
+    if (a()) { return; } elseif (b()) { work(); } else { stop(); }
+    if (a()) { return; } else if (b()) { work(); } else { stop(); }
+    if (a()) if (b()) { return; } else { work(); }
+    if (a()): return; else: work(); endif;
+}",
+    );
+    let j = p.local_json(&[], 0);
+    assert!(
+        j["priorities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g.get("redundant_else").is_none())
+    );
+}
+
+#[test]
+fn guidance_ranks_else_and_loop_guards_together() {
+    let p = Project::new("else-and-loop");
+    p.write("briarpatch.toml", "max_cognitive_complexity = 0");
+    let source = r"<?php
+function handle() {
+    while (a()) { if (b()) { if (c()) work(); } }
+    if (bad()) return false; else { if (ready()) work(); }
+}";
+    p.write("a.php", source);
+    let j = p.local_json(&[], 0);
+    let group = &j["priorities"][0];
+    assert_eq!(group["redundant_else"]["line"], 4);
+    assert!(group.get("loop_guard").is_none());
+    // With no nested if in the else, both changes remove one point.
+    p.write("a.php", &source.replace("if (ready()) ", ""));
+    let j = p.local_json(&[], 0);
+    let group = &j["priorities"][0];
+    assert_eq!(group["loop_guard"]["line"], 3);
+    assert!(group.get("redundant_else").is_none());
+}

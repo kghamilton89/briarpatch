@@ -233,7 +233,11 @@ the `overview` object includes these fields.
   An optional [`loop_guard`](cognitive-complexity.md#flatten-a-loop) gives the
   one-based `line` and byte `column` of a final `if` in a loop and the number
   of `nested_decisions` that an early `continue` could move up one level.
-  This suggestion can appear independently of a hotspot.
+  Alternatively, [`redundant_else`](cognitive-complexity.md#remove-an-unnecessary-else)
+  locates the `else` keyword by `line` and `column`, identifies the preceding
+  `exit` (`return` or `throw`) and counts `nested_decisions` in the body.
+  Removing the keyword itself saves one additional point. A group can carry
+  one of these suggestions independently of a hotspot.
   A complexity group may also carry one `related_duplication` link when
   two distinct callables with complexity findings contain copies from the
   same duplicate group. The terminal points to the other copy, even when

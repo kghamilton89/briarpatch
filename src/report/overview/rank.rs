@@ -24,8 +24,8 @@ pub(super) enum Group<'a> {
         shared_block: Option<SharedBlock<'a>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         cognitive_priority: Option<Priority>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        loop_guard: Option<&'a crate::engine::LoopGuard>,
+        #[serde(flatten)]
+        guidance: Option<&'a crate::engine::Guidance>,
         #[serde(skip_serializing_if = "Option::is_none")]
         cognitive_hotspot: Option<&'a crate::engine::Hotspot>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -354,7 +354,7 @@ pub(super) fn rank<'a>(
             findings: vec![index],
             shared_block,
             cognitive_priority: None,
-            loop_guard: None,
+            guidance: None,
             cognitive_hotspot: None,
             enclosing_symbol: f.enclosing_symbol.clone(),
             related_duplication: None,
@@ -392,12 +392,12 @@ pub(super) fn rank<'a>(
             findings: ids,
             cognitive_priority,
             cognitive_hotspot,
-            loop_guard,
+            guidance,
             related_duplication,
             ..
         } = group
         {
-            *loop_guard = ids.iter().find_map(|&i| findings[i].loop_guard.as_deref());
+            *guidance = ids.iter().find_map(|&i| findings[i].guidance.as_deref());
             *cognitive_hotspot = ids.iter().find_map(|&i| findings[i].hotspot.as_deref());
             *cognitive_priority = ids
                 .iter()

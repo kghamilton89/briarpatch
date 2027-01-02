@@ -84,11 +84,44 @@ foreach ($items as $item) {       // +1
 }
 ```
 
-Briarpatch suggests at most one guard per cognitive finding. It picks the
-one that moves the most decisions up a level, breaking ties in source order.
 Only decisions with nesting points in the body count. The condition and
-nested callbacks are excluded. If none qualify, the hint stays hidden.
-Review the change and run your tests before adopting it.
+nested callbacks are excluded. If none qualify, the loop hint stays hidden.
+
+### Remove an unnecessary else
+
+When the first branch ends with a direct `return` or `throw`, execution
+can only reach the following code if that branch was skipped.
+
+```php
+if (!$user) {                  // +1
+    return;
+} else {                      // +1
+    if ($user->active) {      // +2
+        notify($user);
+    }
+}
+```
+
+Moving the second check after the early return drops the score from four
+to two. Removing `else` saves one point and lifting the inner `if` saves
+one nesting point.
+
+```php
+if (!$user) {                 // +1
+    return;
+}
+if ($user->active) {          // +1
+    notify($user);
+}
+```
+
+The hint requires an `if` directly inside a block and a nonempty braced
+`else`. Briarpatch skips chains, alternative syntax and exits inside nested
+conditions. A return inside a callback only exits that callback.
+
+The verbose overview shows at most one refactoring hint per cognitive
+finding. It picks the change that would remove the most points, breaking
+ties in source order. Review the change and run your tests before adopting it.
 
 ## What adds points
 
